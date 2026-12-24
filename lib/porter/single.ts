@@ -36,7 +36,11 @@ const script = (js: string): string => js.replace(/<\/(?=script)/gi, '<\\/').rep
 export function toBase64(d: Uint8Array): string { let s = ''; for (let i = 0; i < d.length; i += 0x4000) s += String.fromCharCode(...d.subarray(i, i + 0x4000)); return btoa(s); }
 export function fromBase64(t: string): Uint8Array<ArrayBuffer> { const s = atob(t.trim()), out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; }
 
-const pipe = async (d: Uint8Array, t: CompressionStream | DecompressionStream): Promise<Uint8Array<ArrayBuffer>> => new Uint8Array(await new Response(new Blob([d as BlobPart]).stream().pipeThrough(t as unknown as ReadableWritablePair<Uint8Array, Uint8Array>) as unknown as BodyInit).arrayBuffer());
+// Written straight into the stream: a detour through Blob.stream() makes Safari log a cancelled read when the player closes.
+const pipe = (d: Uint8Array, t: CompressionStream | DecompressionStream): Promise<Uint8Array<ArrayBuffer>> => {
+  const w = (t.writable as WritableStream<Uint8Array>).getWriter(), quiet = () => undefined; w.write(d).catch(quiet); w.close().catch(quiet); // a broken file is reported by the reading side
+  return new Response(t.readable as unknown as BodyInit).arrayBuffer().then((b) => new Uint8Array(b));
+};
 
 function crc32(d: Uint8Array): number { let c = -1; for (let i = 0; i < d.length; i++) { c ^= d[i]; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); } return ~c >>> 0; }
 

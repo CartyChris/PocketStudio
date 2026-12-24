@@ -44,7 +44,8 @@ for (const engine of engines) {
     await starter(chip, card); await until(/Game started: /, 90000); await page.waitForTimeout(2500); assert.doesNotMatch(await logs(), /^error/m); assert.match(await page.locator('.pane-preview').innerText(), phone ? /./ : /Running(?! with)/); await shot(sys.toLowerCase());
   });
   test(name + ': Nintendo DS and N64 run in EmulatorJS', opt, async () => {
-    const run = async () => { const f = () => frame().locator('body').evaluate(() => EJS_emulator.gameManager.getFrameNum()); const a = await f(); await page.waitForTimeout(4000); const b = await f(); console.log('  frames in 4 s: ' + (b - a)); assert.ok(b - a > 10, 'it runs'); };
+    const run = async () => { const f = () => frame().locator('body').evaluate(() => EJS_emulator.gameManager.getFrameNum()); const a = await f(); await page.waitForTimeout(4000); const b = await f(); console.log('  frames in 4 s: ' + (b - a)); assert.ok(b - a > 10, 'it runs');
+      if (phone) { const r = await page.locator('.pane-preview iframe.frame').boundingBox(); await page.touchscreen.tap(r.x + r.width / 2, r.y + 110); await frame().locator('.ejs_virtualGamepad_button.b_start').waitFor({ timeout: 8000 }); await page.waitForTimeout(1500); } }; // a finger brings the buttons up
     await tpl('New Nintendo DS game'); await opened('Nintendo DS'); await until(/Emulator started: melonds/, 90000); await run(); await shot('ds');
     await starter('N64', 'Coral Hop'); await until(/Emulator started: mupen/, 90000); await run(); await page.waitForTimeout(3000); await shot('n64'); assert.doesNotMatch(await logs(), /^error/m);
   });
