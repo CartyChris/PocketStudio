@@ -147,3 +147,9 @@ Not verified: real Unity and Godot exports were not available, real iPhone, the 
 - In the artifact, licence texts open inside Settings (the viewer does not open an artifact's own files in a tab) and the microphone button is hidden (never allowed there).
 - Final run on the shipped build: unit 161, E2E 33, emulator 8, kits 13, ROM boot 6, preview 40, terminal 21, React Native 10, HTML port 2, artifact 36, WebKit 17; all pass.
 - Still not verified: a live model driving the agent, a real iPhone or Android phone, real consoles, sound by ear, Firefox, a real Vercel deployment.
+
+## 2026-12-24 GitHub and Vercel
+- Repo CartyChris/PocketStudio, Vercel project pocket-studio, live at https://pocket-studio-one.vercel.app. Every push to main deploys and is tested twice: `check` (build, types, unit tests) and `live` (the deployed site in desktop Chrome and an iPhone profile in WebKit).
+- The live test found what mocks could not: every EmulatorJS game stopped in browsers without MediaRecorder; its touch buttons stay hidden when maxTouchPoints is 0; the offline cache missed whatever loaded before the service worker took over, and could pair a new deployment with old vendor files (now one cache per deployment). Also: a zero-core bug in scripts/build-assets.mjs, and a closing emulator's error landing in the next game's log.
+- From here the Vercel connection cannot see the project, so environment variables (PF_ACCESS_CODE, PF_FREE_AI_KEY) are set by hand in Vercel.
+- Still not verified: a live model driving the agent, a real iPhone, the cloud terminal on Vercel (needs PF_ACCESS_CODE), sound by ear, Firefox.

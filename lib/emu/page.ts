@@ -21,6 +21,8 @@ function boot(o: { core: string; saveKey: string; state?: string; srm?: string; 
   if (wl && typeof wl.request === 'function') { var req = wl.request.bind(wl); wl.request = function (t: string) { return req(t).catch(function () { return { released: true, release: function () { return Promise.resolve(); }, addEventListener: function () {}, removeEventListener: function () {} }; }); }; }
   // Safari throws when a framed page asks for game controllers without permission, and EmulatorJS then never starts.
   try { if (navigator.getGamepads) navigator.getGamepads(); } catch (e) { try { Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: function () { return []; } }); } catch (x) { /* locked */ } }
+  // It shows its touch buttons only when maxTouchPoints is above 0. Some touch browsers report 0 (WebViews, privacy settings): believe the pointer type and touch events too.
+  try { if (!navigator.maxTouchPoints && ('ontouchstart' in w || w.matchMedia('(any-pointer: coarse)').matches)) Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 1 }); } catch (e) { /* locked */ }
   // EmulatorJS asks which video formats it could record before it starts a game. A browser without a recorder (older iPhones, Lockdown Mode) must still play.
   if (typeof w.MediaRecorder === 'undefined') { w.MediaRecorder = function () { throw new Error('This browser cannot record video.'); }; w.MediaRecorder.isTypeSupported = function () { return false; }; }
   // Claude artifact: the stock 7z/zip extractors build code with eval(), which the artifact's security policy

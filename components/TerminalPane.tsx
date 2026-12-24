@@ -90,7 +90,7 @@ function Start({ access, onBox, onAccess }: { access: { enabled: boolean; unlock
       <h2>A real Linux terminal</h2>
       <p className="muted">Run npm, Python, git, dev servers and CLI agents like Claude Code, Codex, Gemini or Kimi in an isolated cloud computer. Your project syncs in and out.</p>
       {!access ? <p className="muted">Checking this deployment…</p> : !access.enabled || !access.sandbox ? (
-        <p className="note">Cloud terminals are not turned on for this deployment. The owner sets <code>PF_ACCESS_CODE</code> and enables Vercel Sandbox (see the README).</p>
+        <p className="note">Cloud terminals are locked on this site. Is it yours? In Vercel, open the project’s Settings → Environment Variables, add <code>PF_ACCESS_CODE</code> with a secret code of your choice, then redeploy. Type that code here to unlock them.</p>
       ) : !access.unlocked ? (
         <form className="row" onSubmit={(e) => { e.preventDefault(); unlock(); }}>
           <input type="password" className="grow" placeholder="Access code" aria-label="Access code" value={code} onChange={(e) => setCode(e.target.value)} />

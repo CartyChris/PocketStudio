@@ -1,6 +1,29 @@
 # PocketStudio
 
-Build, run and AI-upgrade web apps and games from your phone. PocketStudio is a Next.js app you deploy to Vercel. Projects live in each visitor's browser, the AI uses each visitor's own OpenRouter account, and the optional cloud terminal runs in Vercel Sandbox.
+**Live: [pocket-studio-one.vercel.app](https://pocket-studio-one.vercel.app)**. Build, run and AI-upgrade web apps and games from your phone or computer.
+
+PocketStudio is a Next.js app. Projects live in each visitor's browser, the AI uses each visitor's own key (several providers are free), and the optional cloud terminal runs in Vercel Sandbox.
+
+![PocketStudio on a computer: the code of an NES game next to the running game](docs/screenshots/desktop-code.webp)
+
+| Start from an idea | A SNES game | A Genesis game | Pick a free AI |
+|---|---|---|---|
+| ![Home screen on an iPhone](docs/screenshots/iphone-home.webp) | ![A SNES platform game with touch buttons](docs/screenshots/iphone-snes.webp) | ![A Genesis game with touch buttons](docs/screenshots/iphone-genesis.webp) | ![The list of free AI providers](docs/screenshots/iphone-ai.webp) |
+
+| A PlayStation game | A Nintendo 64 game |
+|---|---|
+| ![A 3D PlayStation game built in the browser](docs/screenshots/desktop-playstation.webp) | ![A 3D Nintendo 64 game built in the browser](docs/screenshots/desktop-n64.webp) |
+
+All screenshots come from the live site, taken by the `live` workflow.
+
+## Install it as an app
+
+- **iPhone and iPad**: open the site in Safari, tap **Share**, then **Add to Home Screen**. Do this before you start projects: the installed app keeps its own storage, separate from Safari.
+- **Mac**: in Safari, **File → Add to Dock**. In Chrome or Edge, use the install button in the address bar.
+- **Windows, Linux, ChromeOS**: the install button in the address bar of Chrome or Edge.
+- **Android**: Chrome's menu, then **Install app**.
+
+It opens without a connection after one visit, and compilers and emulators you have used keep working offline (Nintendo DS, N64 and disc systems need a connection).
 
 ## What it does
 
@@ -249,6 +272,7 @@ npm run test:browser     # preview engine (40), terminal transport (21), React N
 npm run build && npm run test:e2e        # end-to-end flows against `next start`: app, AI providers, palette, templates, engines, ROM Forge, agent, gallery, HTML ports
 npm run test:webkit      # HTML ports of 11 consoles, and the studio with SNES, Genesis, PlayStation, DS and N64 games, in WebKit, Safari's engine (apt install webkit2gtk-driver xvfb)
 npm run test:artifact    # the Claude artifact under the viewer's security headers: games, AI, downloads, safe areas, contrast in all 15 themes, every control at 320 to 430 px
+LIVE_URL=https://your-site.vercel.app npm run test:live   # a deployed site in desktop Chrome and an iPhone profile in WebKit (npx playwright install chromium webkit)
 npm run test:audit -- http://localhost:3000 local   # every template + axe-core on 8 views x 2 widths (npm i --no-save axe-core)
 npm run test:emulator    # real EmulatorJS with self-hosted mGBA + FCEUmm: input, mods, AI mod, ROM Lab, saves (5)
 cd rust/pf-core && cargo test --features ffi-check   # 18 Rust tests
@@ -257,14 +281,14 @@ cd rust/pf-core && cargo test --features ffi-check   # 18 Rust tests
 ## Limits and honest notes
 
 - **Unreal Engine** has had no web export since 4.24, so Unreal games cannot run in a browser. Godot and Unity web builds do.
-- **ROMs**: PocketStudio ships no commercial ROMs or BIOS files. The NES and GBA templates are homebrew written for PocketStudio (`homebrew/`). EmulatorJS (GPL-3.0) loads from its CDN at run time unless you self-host it; it is not in the source tree.
+- **ROMs**: PocketStudio ships no commercial ROMs or BIOS files. The NES and GBA templates are homebrew written for PocketStudio (`homebrew/`). EmulatorJS (GPL-3.0) and ten of its cores are installed from npm at build time and served by your site; they are not in the source tree. Other systems load their core from the EmulatorJS CDN.
 - **3DS, GameCube, Wii, PS2**: these systems are recognised, and PocketStudio explains why they can't run. No browser emulator for them is ready to embed: Panda3DS and Dolphin have no usable web builds, and Play! (PS2) has an experimental web version, which PocketStudio links to.
 - **Tested emulators**: every PocketCore system runs a real homebrew game in the tests, in Chromium and WebKit. Of EmulatorJS, mGBA, FCEUmm, melonDS and mupen64plus were run with homebrew; the rest come from the same release but were not. No commercial games were tested. PSP, N64, DS and PlayStation are the heaviest; expect them to be slow on older phones.
-- **AI agent**: tested with scripted replies, not yet with a live model. Sound was never checked by ear, and no test ran on a real phone or console.
+- **AI agent**: tested with scripted replies, not yet with a live model. Sound was never checked by ear, and no test ran on a real phone or console (iPhone checks use WebKit, Safari's engine, on a computer).
 - **Mod limits**: text search finds plain ASCII text. Many commercial games use their own text encodings or compress text and graphics, so their dialogue may not show up in ROM Lab. Use bytes edits from the Hex tab for those. N64 header checksums are not repaired yet; if a modded N64 ROM won't boot, that is the likely cause. AI-written cheat codes are marked unverified until you test them.
 - **npm imports** need esm.sh to be reachable. Packages that depend on Node built-ins (`fs`, `net`…) need the cloud terminal.
 - **Server projects** (Next.js, Express, Django…) run in the cloud terminal with "Run dev server", not in the in-browser preview.
-- **Live services**: the AI providers, GitHub, Vercel Sandbox, esm.sh and the EmulatorJS CDN are covered by mocked tests. They were not reachable from the machine this was built on, so check each once after your first deploy.
+- **Live services**: GitHub import, the AI model list, esm.sh packages and offline start are tested on the live site after every push to `main` (`.github/workflows/live.yml`; screenshots land on the `live-check` branch). Chats with a real AI model and the Vercel Sandbox terminal are covered by mocked tests only.
 
 ## Third-party software
 
