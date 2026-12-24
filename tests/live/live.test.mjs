@@ -1,0 +1,73 @@
+// The deployed site, used like a person would: desktop Chrome, and an iPhone profile in WebKit (Safari's engine).
+//   LIVE_URL=https://your-site.vercel.app npm run test:live      (LIVE_ENGINES=chromium for one engine only)
+// Every step runs against the real server, the real CDNs and the real GitHub. Screenshots go to tests/.out/live.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as pw from 'playwright';
+const URL0 = (process.env.LIVE_URL || '').replace(/\/+$/, ''), https = URL0.startsWith('https:'), skip = !URL0 && 'set LIVE_URL';
+const out = join(dirname(fileURLToPath(import.meta.url)), '..', '.out', 'live'); mkdirSync(out, { recursive: true });
+const engines = (process.env.LIVE_ENGINES || 'chromium,webkit').split(',');
+
+test('server: health, headers, API guards, installable', { skip }, async () => {
+  const h = await fetch(URL0 + '/api/health'); assert.equal(h.status, 200); const j = await h.json(); console.log(JSON.stringify(j)); assert.equal(j.ok, true); assert.equal(j.app, 'pocketstudio');
+  const home = await fetch(URL0 + '/'); assert.equal(home.status, 200); assert.equal(home.headers.get('cross-origin-opener-policy'), 'same-origin'); assert.equal(home.headers.get('cross-origin-embedder-policy'), 'credentialless');
+  const m = await (await fetch(URL0 + '/manifest.webmanifest')).json(); assert.equal(m.display, 'standalone'); for (const i of m.icons) assert.equal((await fetch(URL0 + i.src)).status, 200, i.src);
+  for (const f of ['/vendor/kits/worker.js', '/vendor/cores/mgba.data', '/vendor/emulatorjs/cores/melonds-legacy-wasm.data', '/vendor/emulatorjs/cores/mupen64plus_next-legacy-wasm.data', '/vendor/pyodide/pyodide.asm.wasm', '/vendor/pf-core.wasm', '/vendor/pocket/pocket.mjs', '/sw.js']) { const r = await fetch(URL0 + f); assert.equal(r.status, 200, f); await r.body?.cancel(); }
+  assert.equal((await fetch(URL0 + '/api/github?repo=octocat/Hello-World')).status, 403, 'calls from other sites are refused');
+  assert.equal((await fetch(URL0 + '/api/sandbox', { method: 'POST', headers: { origin: URL0, 'content-type': 'application/json' }, body: '{"action":"create"}' })).status >= 400, true, 'no terminal without the code');
+  const models = await fetch(URL0 + '/api/ai/models'); assert.equal(models.status, 200); assert.ok((await models.json()).models.length > 20, 'a live model list');
+});
+
+for (const engine of engines) {
+  const phone = engine === 'webkit', name = phone ? 'iPhone (WebKit)' : 'Desktop (Chrome)', pre = phone ? 'iphone-' : 'desktop-';
+  let browser, ctx, page; const errors = [];
+  const opt = { skip, timeout: 200000 }, logs = () => page.evaluate(() => window.PocketStudio.logs().join('\n')), frame = () => page.frameLocator('.pane-preview iframe.frame');
+  const nav = (t) => page.locator('.nav-btn:visible', { hasText: t }).first().click();
+  const shot = async (n) => { await page.waitForTimeout(500); await page.screenshot({ path: join(out, pre + n + '.png') }); };
+  const until = async (rx, ms) => { const end = Date.now() + ms; for (;;) { const l = await logs(); if (rx.test(l)) return l; if (Date.now() > end) { await shot('failed-' + rx.source.replace(/\W+/g, '-').slice(0, 30)); throw new Error('Waited for ' + rx + '. Console:\n' + l + '\nPage errors: ' + errors.join(' | ')); } await page.waitForTimeout(300); } };
+  const opened = async (title) => { await page.locator('.brand-name', { hasText: title }).waitFor({ timeout: 20000 }); await page.waitForFunction(() => !document.querySelector('.stage-wait'), null, { timeout: 120000 }); };
+  const tpl = async (t) => { await nav('Projects'); await page.locator('.tpl', { hasText: t }).first().click(); };
+  const starter = async (chip, card) => { await nav('Projects'); await page.click('.st-open'); await page.locator('.st-tabs .chip', { hasText: new RegExp('^' + chip + '$') }).click(); await page.locator('.st-card', { hasText: card }).click(); await opened(card); };
+
+  test(name + ': opens', opt, async () => {
+    browser = await pw[engine].launch(engine === 'chromium' ? { args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] } : {});
+    ctx = await browser.newContext(phone ? { ...pw.devices['iPhone 15 Pro'] } : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }); page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push(e.message.slice(0, 200)));
+    await page.goto(URL0 + '/', { waitUntil: 'load', timeout: 60000 }); await page.waitForSelector('.forge-label'); assert.ok(await page.locator('.tpl').count() > 15);
+    if (phone) assert.match(await page.locator('.install').innerText(), /Add to Home Screen/); else assert.equal(await page.evaluate(() => crossOriginIsolated), true, 'threads are available');
+    await shot('home'); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= screen.width + 1), 'nothing scrolls sideways');
+  });
+  for (const [chip, card, sys] of [['SNES', 'Crag Caper', 'SNES'], ['Genesis', 'Cinder Sprint', 'Genesis'], ['PlayStation', 'Block Hop', 'PlayStation']]) test(name + ': builds and plays a ' + chip + ' game', opt, async () => {
+    await starter(chip, card); await until(/Game started: /, 90000); await page.waitForTimeout(2500); assert.doesNotMatch(await logs(), /^error/m); assert.match(await page.locator('.pane-preview').innerText(), phone ? /./ : /Running(?! with)/); await shot(sys.toLowerCase());
+  });
+  test(name + ': Nintendo DS and N64 run in EmulatorJS', opt, async () => {
+    const run = async () => { const f = () => frame().locator('body').evaluate(() => EJS_emulator.gameManager.getFrameNum()); const a = await f(); await page.waitForTimeout(4000); const b = await f(); console.log('  frames in 4 s: ' + (b - a)); assert.ok(b - a > 10, 'it runs'); };
+    await tpl('New Nintendo DS game'); await opened('Nintendo DS'); await until(/Emulator started: melonds/, 90000); await run(); await shot('ds');
+    await starter('N64', 'Coral Hop'); await until(/Emulator started: mupen/, 90000); await run(); await page.waitForTimeout(3000); await shot('n64'); assert.doesNotMatch(await logs(), /^error/m);
+  });
+  test(name + ': React and 3D templates load their packages from the web', opt, async () => {
+    await tpl('React + TypeScript'); await opened('React'); await frame().locator('#root > *').first().waitFor({ timeout: 60000 }); assert.doesNotMatch(await logs(), /^error/m); await shot('react');
+    await tpl('3D'); await page.waitForTimeout(800); await frame().locator('canvas').first().waitFor({ timeout: 60000 }); await page.waitForTimeout(2500); assert.doesNotMatch(await logs(), /^error/m); await shot('3d');
+  });
+  test(name + ': Python runs', opt, async () => { await tpl('Python'); await frame().locator('body', { hasText: 'program finished' }).waitFor({ timeout: 90000 }); assert.doesNotMatch(await logs(), /^error/m); });
+  test(name + ': a game becomes one HTML file', opt, async () => {
+    await starter('NES', 'Ledge Leaper'); await until(/Game started: /, 60000);
+    const dl = page.waitForEvent('download', { timeout: 60000 }); await page.locator('.emubar button', { hasText: 'HTML' }).click(); const d = await dl; assert.match(d.suggestedFilename(), /\.html$/); await d.saveAs(join(out, pre + 'game.html'));
+    const g = await ctx.newPage(); await g.goto('file://' + join(out, pre + 'game.html')); await g.locator('canvas').first().waitFor({ timeout: 20000 }); await g.close();
+  });
+  test(name + ': GitHub import through the server', opt, async () => {
+    const r = await page.evaluate(async () => { const x = await fetch('/api/github?repo=octocat/Hello-World'); return { s: x.status, n: (await x.arrayBuffer()).byteLength }; }); assert.equal(r.s, 200); assert.ok(r.n > 100);
+  });
+  test(name + ': screens for AI, code and settings', opt, async () => {
+    await nav('Code'); await page.waitForTimeout(2500); await shot('code'); await nav('AI'); await shot('ai'); await nav('Terminal'); await shot('terminal');
+  });
+  if (!phone) test(name + ': opens offline after one visit', { ...opt, skip: skip || (!https && 'needs https') }, async () => {
+    const p = await ctx.newPage(); await p.goto(URL0 + '/'); await p.evaluate(async () => { await navigator.serviceWorker.ready; }); await p.waitForTimeout(1500); await p.reload(); await p.waitForSelector('.forge-label'); await p.waitForTimeout(2500);
+    await ctx.setOffline(true); await p.reload(); await p.waitForSelector('.forge-label', { timeout: 20000 }); await ctx.setOffline(false); await p.close();
+  });
+  test(name + ': no uncaught errors', opt, async () => { assert.deepEqual(errors, []); });
+  after(async () => { await browser?.close(); });
+}

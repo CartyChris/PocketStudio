@@ -7,8 +7,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-let chromium;
-try { ({ chromium } = require('playwright')); } catch { ({ chromium } = await import('/opt/npm-tools/node_modules/playwright/index.mjs')); }
+const { chromium } = await import('playwright');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PORT = 3219, URL0 = 'http://localhost:' + PORT;
 let server, browser;

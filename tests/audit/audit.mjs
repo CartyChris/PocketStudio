@@ -9,8 +9,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
-let chromium;
-try { ({ chromium } = require('playwright')); } catch { ({ chromium } = await import('/opt/npm-tools/node_modules/playwright/index.mjs')); }
+const { chromium } = await import('playwright');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const [base, label = 'run'] = process.argv.slice(2);
 const artifact = process.argv.includes('--artifact');

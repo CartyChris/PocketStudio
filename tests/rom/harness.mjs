@@ -7,8 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { build } from 'esbuild';
 const require = createRequire(import.meta.url);
-let chromium;
-try { ({ chromium } = require('playwright')); } catch { ({ chromium } = await import('/opt/npm-tools/node_modules/playwright/index.mjs')); }
+const { chromium } = await import('playwright');
 export const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const vendor = join(root, 'public', 'vendor', 'emulatorjs');
 export const hasCore = (c) => existsSync(join(vendor, 'cores', c + '-legacy-wasm.data')) || existsSync(join(vendor, 'cores', c + '-wasm.data'));

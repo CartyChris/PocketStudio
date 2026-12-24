@@ -1,5 +1,5 @@
 // End-to-end terminal test: real pfterm.py + real browser client + xterm.js.
-import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
+import { chromium } from 'playwright';
 import { build } from 'esbuild';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, existsSync } from 'node:fs';

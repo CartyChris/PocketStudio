@@ -7,8 +7,7 @@ import { existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-let chromium;
-try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch { ({ chromium } = await import('/opt/npm-tools/node_modules/playwright/index.mjs')); }
+const { chromium } = await import('playwright');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..'), dist = join(root, 'dist-artifact'), PORT = 3243, URL0 = 'http://localhost:' + PORT + '/';
 const skip = !existsSync(join(dist, 'index.html')) && 'run npm run build:artifact first';
 let server, browser;

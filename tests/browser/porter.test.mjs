@@ -7,8 +7,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { load, root } from '../rom/harness.mjs';
 import { buildPlayer } from '../../scripts/build-player.mjs';
-let chromium;
-try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch { ({ chromium } = await import('/opt/npm-tools/node_modules/playwright/index.mjs')); }
+const { chromium } = await import('playwright');
 const out = root + '/tests/.out/', file = out + 'porter-gba.html'; let browser, html;
 
 before(async () => {

@@ -14,8 +14,7 @@ import { createRequire } from 'node:module';
 import { zipSync, strToU8 } from 'fflate';
 
 const require = createRequire(import.meta.url);
-let chromium;
-try { ({ chromium } = require('playwright')); } catch { ({ chromium } = await import('/opt/npm-tools/node_modules/playwright/index.mjs')); }
+const { chromium } = await import('playwright');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PORT = 3217, URL0 = process.env.E2E_URL || 'http://localhost:' + PORT;
 const CODE = 'e2e-access-code-42';

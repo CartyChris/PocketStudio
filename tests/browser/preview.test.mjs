@@ -1,5 +1,5 @@
 // Browser tests for the preview engine (no UI). Exit code is non-zero on failure.
-import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
+import { chromium } from 'playwright';
 import { serve } from './serve.mjs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';

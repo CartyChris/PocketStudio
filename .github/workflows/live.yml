@@ -1,0 +1,41 @@
+# Uses the deployed site like a person would (desktop Chrome, and an iPhone profile in WebKit), after every push to main
+# or by hand for any address. Screenshots land on the live-check branch, which Vercel never deploys (see vercel.json).
+name: live
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+    inputs:
+      url: { description: 'Site to test', required: false, default: '' }
+permissions: { contents: write }
+concurrency: { group: live, cancel-in-progress: true }
+env:
+  LIVE_URL: ${{ inputs.url || vars.LIVE_URL || 'https://pocket-studio-one.vercel.app' }}
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Wait until this commit is live
+        if: github.event_name == 'push'
+        run: |
+          for i in $(seq 1 90); do
+            got=$(curl -fsS -m 15 "$LIVE_URL/api/health" || true)
+            case "$got" in *"${GITHUB_SHA::12}"*) echo "$got"; exit 0;; esac
+            sleep 10
+          done
+          echo "Still not live after 15 minutes. Last answer: $got"; exit 1
+      - run: npm run test:live
+      - name: Save the screenshots to the live-check branch
+        if: always()
+        run: |
+          ls -la tests/.out/live || exit 0
+          rm -f tests/.out/live/*.html
+          cd "$(mktemp -d)" && git init -q -b live-check && cp "$GITHUB_WORKSPACE"/tests/.out/live/*.png .
+          printf 'Screenshots of %s at %s\n' "$LIVE_URL" "$GITHUB_SHA" > README.md
+          git add -A && git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Screenshots of ${GITHUB_SHA::12}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" live-check

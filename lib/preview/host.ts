@@ -35,6 +35,7 @@ export class PreviewHost {
   kv: Record<string, string> = {};
   private files: FileMap = {};
   private runId = 0;
+  private leaving = false;       // the page in the frame is being closed: what it still says belongs to no one
   private firstError = false;
   private lastSave = 0;
   private waitLoader: ((ok: boolean) => void) | null = null;
@@ -61,7 +62,7 @@ export class PreviewHost {
     this.result = r;
     r.notes.forEach((n) => this.log('warn', n, null));
     const ready = new Promise<boolean>((res) => { this.waitLoader = res; setTimeout(() => res(false), 8000); });
-    this.frame.srcdoc = loaderHtml();
+    this.leaving = true; this.frame.srcdoc = loaderHtml();
     const ok = await ready;
     this.waitLoader = null;
     if (id !== this.runId) return null;
@@ -72,7 +73,7 @@ export class PreviewHost {
     this.ev.onStatus('Running…');
     return r;
   }
-  stop() { this.runId++; this.frame.removeAttribute('srcdoc'); this.frame.src = 'about:blank'; this.ev.onStatus('Stopped'); }
+  stop() { this.runId++; this.leaving = true; this.frame.removeAttribute('srcdoc'); this.frame.src = 'about:blank'; this.ev.onStatus('Stopped'); }
   /** Starts or stops the element picker inside the running preview. */
   pick(on: boolean) {
     this.frame.contentWindow?.postMessage({ __pf: BRIDGE_MARK, type: 'pick', on }, '*');
@@ -123,8 +124,9 @@ export class PreviewHost {
     if (!this.frame.contentWindow || ev.source !== this.frame.contentWindow) return;
     const d = ev.data;
     if (!d || typeof d !== 'object') return;
-    if (d.__pf === LOADER_MARK && d.type === 'loader-ready') { this.waitLoader?.(true); return; }
+    if (d.__pf === LOADER_MARK && d.type === 'loader-ready') { this.leaving = false; this.waitLoader?.(true); return; }
     if (d.__pf !== BRIDGE_MARK) return;
+    if (this.leaving && ['ready', 'console', 'error', 'warn', 'nav', 'external'].includes(d.type)) return;   // emulators throw as they shut down
     switch (d.type) {
       case 'probe-result': this.probes.get(Number(d.id))?.({ ok: d.ok === true, data: d.data }); break;
       case 'ready': this.ev.onStatus('Running'); this.ev.onReady?.({ sab: !!d.sab, idb: !!d.idb }); break;

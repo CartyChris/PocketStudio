@@ -22,7 +22,8 @@
     "test:artifact": "node scripts/build-artifact.mjs && node --test --test-concurrency=1 tests/artifact/artifact.test.mjs tests/artifact/safearea.test.mjs tests/artifact/contrast.test.mjs tests/artifact/phone.test.mjs",
     "test:audit": "node tests/audit/audit.mjs",
     "pocket": "node public/vendor/pocket/pocket.mjs",
-    "test:webkit": "node --test --test-concurrency=1 tests/webkit/port.test.mjs tests/webkit/studio.test.mjs"
+    "test:webkit": "node --test --test-concurrency=1 tests/webkit/port.test.mjs tests/webkit/studio.test.mjs",
+    "test:live": "node --test --test-concurrency=1 tests/live/live.test.mjs"
   },
   "engines": {
     "node": "22.x"
@@ -80,6 +81,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.2",
+    "playwright": "1.63.0",
     "typescript": "^5.9.3"
   },
   "overrides": {

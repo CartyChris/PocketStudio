@@ -1,6 +1,6 @@
 // React Native (web) template: runs the template through the real assembler + sandboxed preview frame, against a REAL
 // react-native-web bundled locally (the CDN is not reachable from the test machine). Needs: npm i react-native-web@0.21.2 in RNW_DIR.
-import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
+import { chromium } from 'playwright';
 import { serve } from './serve.mjs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';

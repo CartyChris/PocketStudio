@@ -10,8 +10,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-let chromium;
-try { ({ chromium } = require('playwright')); } catch { ({ chromium } = await import('/opt/npm-tools/node_modules/playwright/index.mjs')); }
+const { chromium } = await import('playwright');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PORT = 3218, URL0 = process.env.E2E_URL || 'http://localhost:' + PORT;
 const man = existsSync(join(root, 'public', 'vendor', 'manifest.json')) ? JSON.parse(readFileSync(join(root, 'public', 'vendor', 'manifest.json'), 'utf8')) : {};

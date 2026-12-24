@@ -2,8 +2,7 @@
 import { createRequire } from 'node:module';
 import { auditTheme, summarize, engineFixtureDir } from './contrast-lib.mjs';
 const require = createRequire(import.meta.url);
-let chromium;
-try { ({ chromium } = require('playwright')); } catch { ({ chromium } = await import('/opt/npm-tools/node_modules/playwright/index.mjs')); }
+const { chromium } = await import('playwright');
 const [base, ...only] = process.argv.slice(2);
 const { THEME_IDS } = await import('./theme-ids.mjs');
 const browser = await chromium.launch();
