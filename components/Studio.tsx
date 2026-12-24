@@ -67,7 +67,15 @@ export default function Studio() {
       open: (path: string) => openFile(path, 'code')
     });
     addEventListener('pf-toast', (e) => toast(String((e as CustomEvent).detail || ''), 'bad'));
-    if (!ARTIFACT && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js').catch(() => {});
+    if (!ARTIFACT && 'serviceWorker' in navigator && location.protocol === 'https:') {
+      // On a first visit (or a new deployment) the page loads before the service worker takes over: hand it what was
+      // loaded meanwhile, so the app opens offline after one visit.
+      navigator.serviceWorker.addEventListener('controllerchange', async () => {
+        const seen = new Set(performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.startsWith(location.origin + '/') && /^\/(_next\/static|vendor|icons)\//.test(new URL(u).pathname)));
+        for (const u of seen) await fetch(u).then((r) => r.arrayBuffer()).catch(() => {});
+      });
+      navigator.serviceWorker.register('/sw.js?v=' + (process.env.NEXT_PUBLIC_BUILD || 'dev')).catch(() => {});
+    }
     return () => { removeEventListener('keydown', k); removeEventListener('keydown', pal, true); vv?.removeEventListener('resize', onVV); };
   }, []);
 

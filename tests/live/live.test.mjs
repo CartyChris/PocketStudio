@@ -23,21 +23,21 @@ test('server: health, headers, API guards, installable', { skip }, async () => {
 
 for (const engine of engines) {
   const phone = engine === 'webkit', name = phone ? 'iPhone (WebKit)' : 'Desktop (Chrome)', pre = phone ? 'iphone-' : 'desktop-';
-  let browser, ctx, page; const errors = [];
+  let browser, ctx, page, step = 'opens'; const errors = [];
   const opt = { skip, timeout: 200000 }, logs = () => page.evaluate(() => window.PocketStudio.logs().join('\n')), frame = () => page.frameLocator('.pane-preview iframe.frame');
   const nav = (t) => page.locator('.nav-btn:visible', { hasText: t }).first().click();
   const shot = async (n) => { await page.waitForTimeout(500); await page.screenshot({ path: join(out, pre + n + '.png') }); };
   const until = async (rx, ms) => { const end = Date.now() + ms; for (;;) { const l = await logs(); if (rx.test(l)) return l; if (Date.now() > end) { await shot('failed-' + rx.source.replace(/\W+/g, '-').slice(0, 30)); throw new Error('Waited for ' + rx + '. Console:\n' + l + '\nPage errors: ' + errors.join(' | ')); } await page.waitForTimeout(300); } };
-  const opened = async (title) => { await page.locator('.brand-name', { hasText: title }).waitFor({ timeout: 20000 }); await page.waitForFunction(() => !document.querySelector('.stage-wait'), null, { timeout: 120000 }); };
+  const opened = async (title) => { step = title; await page.locator('.brand-name', { hasText: title }).waitFor({ timeout: 20000 }); await page.waitForFunction(() => !document.querySelector('.stage-wait'), null, { timeout: 120000 }); };
   const tpl = async (t) => { await nav('Projects'); await page.locator('.tpl', { hasText: t }).first().click(); };
   const starter = async (chip, card) => { await nav('Projects'); await page.click('.st-open'); await page.locator('.st-tabs .chip', { hasText: new RegExp('^' + chip + '$') }).click(); await page.locator('.st-card', { hasText: card }).click(); await opened(card); };
 
   test(name + ': opens', opt, async () => {
-    browser = await pw[engine].launch(engine === 'chromium' ? { args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] } : {});
+    browser = await pw[engine].launch(engine === 'chromium' ? { args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', ...(process.env.LIVE_INSECURE ? ['--ignore-certificate-errors'] : [])] } : {});
     ctx = await browser.newContext(phone ? { ...pw.devices['iPhone 15 Pro'] } : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }); page = await ctx.newPage();
-    page.on('pageerror', (e) => errors.push(e.message.slice(0, 200)));
+    page.on('pageerror', (e) => errors.push('[' + step + '] ' + e.message.slice(0, 200)));
     await page.goto(URL0 + '/', { waitUntil: 'load', timeout: 60000 }); await page.waitForSelector('.forge-label'); assert.ok(await page.locator('.tpl').count() > 15);
-    if (phone) assert.match(await page.locator('.install').innerText(), /Add to Home Screen/); else assert.equal(await page.evaluate(() => crossOriginIsolated), true, 'threads are available');
+    if (phone) assert.match(await page.locator('.install:visible').first().innerText(), /Add to Home Screen/); else assert.equal(await page.evaluate(() => crossOriginIsolated), true, 'threads are available');
     await shot('home'); assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= screen.width + 1), 'nothing scrolls sideways');
   });
   for (const [chip, card, sys] of [['SNES', 'Crag Caper', 'SNES'], ['Genesis', 'Cinder Sprint', 'Genesis'], ['PlayStation', 'Block Hop', 'PlayStation']]) test(name + ': builds and plays a ' + chip + ' game', opt, async () => {
@@ -64,9 +64,13 @@ for (const engine of engines) {
   test(name + ': screens for AI, code and settings', opt, async () => {
     await nav('Code'); await page.waitForTimeout(2500); await shot('code'); await nav('AI'); await shot('ai'); await nav('Terminal'); await shot('terminal');
   });
-  if (!phone) test(name + ': opens offline after one visit', { ...opt, skip: skip || (!https && 'needs https') }, async () => {
-    const p = await ctx.newPage(); await p.goto(URL0 + '/'); await p.evaluate(async () => { await navigator.serviceWorker.ready; }); await p.waitForTimeout(1500); await p.reload(); await p.waitForSelector('.forge-label'); await p.waitForTimeout(2500);
-    await ctx.setOffline(true); await p.reload(); await p.waitForSelector('.forge-label', { timeout: 20000 }); await ctx.setOffline(false); await p.close();
+  if (!phone) test(name + ': opens offline after one visit, and plays a game made before', { ...opt, skip: skip || (!https && 'needs https') }, async () => {
+    const c = await browser.newContext(), p = await c.newPage(); await p.goto(URL0 + '/'); await p.waitForSelector('.forge-label'); // a first visit: no worker yet
+    await p.waitForFunction(() => navigator.serviceWorker.controller, null, { timeout: 20000 }); await p.click('.st-open'); await p.locator('.st-tabs .chip', { hasText: /^NES$/ }).click(); await p.locator('.st-card', { hasText: 'Ledge Leaper' }).click();
+    await p.waitForFunction(() => window.PocketStudio.logs().some((l) => /Game started: /.test(l)), null, { timeout: 90000 }); await p.waitForTimeout(4000);
+    await c.setOffline(true); await p.reload(); await p.locator('.brand-name', { hasText: 'Ledge Leaper' }).waitFor({ timeout: 20000 }); assert.ok(await p.evaluate(() => [...document.styleSheets].some((x) => x.cssRules.length > 50)), 'styles are there');
+    await p.locator('.nav-btn:visible', { hasText: 'Preview' }).first().click(); await p.evaluate(() => window.PocketStudio.run()); await p.waitForFunction(() => window.PocketStudio.logs().some((l) => /Game started: /.test(l)), null, { timeout: 60000 });
+    await p.waitForTimeout(1500); await p.screenshot({ path: join(out, 'desktop-offline.png') }); await c.close();
   });
   test(name + ': no uncaught errors', opt, async () => { assert.deepEqual(errors, []); });
   after(async () => { await browser?.close(); });

@@ -20,7 +20,11 @@ const isolation = isolate ? [
   { key: 'Cross-Origin-Embedder-Policy', value: 'credentialless' }
 ] : [];
 
+// Names this deployment for the offline cache (public/sw.js). Kept in the environment so every build worker agrees.
+process.env.PF_BUILD ||= (process.env.VERCEL_GIT_COMMIT_SHA || Date.now().toString(36)).slice(0, 12);
+
 const config: NextConfig = {
+  env: { NEXT_PUBLIC_BUILD: process.env.PF_BUILD },
   reactStrictMode: true,
   poweredByHeader: false,
   serverExternalPackages: ['@vercel/sandbox'],
