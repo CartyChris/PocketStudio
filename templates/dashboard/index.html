@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Operations dashboard</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>Operations dashboard</h1>
+      <p class="muted small" id="updated" aria-live="polite">Loading…</p>
+    </div>
+    <div class="actions">
+      <select id="range" aria-label="Time range">
+        <option value="7">Last 7 days</option>
+        <option value="14">Last 14 days</option>
+        <option value="30">Last 30 days</option>
+      </select>
+      <button id="refresh" type="button">Refresh data</button>
+    </div>
+  </header>
+
+  <section class="kpis" id="kpis" aria-label="Key metrics"></section>
+
+  <section class="grid2">
+    <article class="card">
+      <h2>Requests per day</h2>
+      <div class="chart" id="chart"></div>
+    </article>
+    <article class="card">
+      <h2>Traffic by region</h2>
+      <ul class="bars" id="regions"></ul>
+    </article>
+  </section>
+
+  <section class="card">
+    <div class="tbl-head">
+      <h2>Recent incidents</h2>
+      <input id="filter" type="search" placeholder="Filter by service, status or ID" aria-label="Filter incidents" autocomplete="off">
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th><button class="sort" type="button" data-sort="time">Time</button></th>
+            <th><button class="sort" type="button" data-sort="service">Service</button></th>
+            <th><button class="sort" type="button" data-sort="level">Severity</button></th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="muted small" id="rowCount"></p>
+  </section>
+
+  <script src="app.js"></script>
+</body>
+</html>

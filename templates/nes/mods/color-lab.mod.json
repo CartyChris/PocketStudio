@@ -1,0 +1,22 @@
+{
+  "rom": "color-lab.nes",
+  "enabled": false,
+  "fixChecksum": true,
+  "title": "Example mod: new title and brighter backgrounds",
+  "ops": [
+    {
+      "type": "text",
+      "find": "POCKETFORGE NES",
+      "to": "MY FIRST MOD!",
+      "note": "title text (shorter text is padded with spaces)"
+    },
+    {
+      "type": "bytes",
+      "at": "0x7e",
+      "from": "0F010914",
+      "to": "0F122A16",
+      "note": "the four background colours that A cycles through (NES colour numbers)"
+    }
+  ],
+  "cheats": []
+}

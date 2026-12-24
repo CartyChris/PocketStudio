@@ -1,0 +1,1 @@
+{ "name": "3D scene (three.js)", "order": 30, "blurb": "A glowing low-poly planet with orbiting moons. Drag to orbit, pinch to zoom. three.js loads straight from npm.", "tags": ["3D", "WebGL", "npm"], "art": "radial-gradient(circle at 40% 40%,#22d3ee,#1e3a8a 45%,#020617)" }

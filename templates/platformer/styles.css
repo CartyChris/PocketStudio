@@ -1,0 +1,25 @@
+[hidden] { display: none !important; }
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #07111f; color: #eef6ff; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.game { height: 100%; display: flex; flex-direction: column; max-width: 640px; margin: 0 auto; padding: 10px; gap: 10px; }
+.hud { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.hud .k { color: #a9bbd6; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+.hud strong { font-size: 18px; }
+.pill-btn { min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid #34507a; background: #0f213d; color: #eef6ff; font: inherit; font-weight: 600; cursor: pointer; }
+#mute { margin-left: auto; }
+.stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+canvas { display: block; width: 100%; max-height: 100%; aspect-ratio: 3 / 2; border-radius: 14px; border: 1px solid #34507a; background: #7dd3fc; image-rendering: pixelated; touch-action: none; user-select: none; -webkit-user-select: none; }
+.overlay { position: absolute; inset: 0; margin: auto; width: min(330px, 88%); height: fit-content; text-align: center; background: rgba(7, 17, 31, .9); border: 1px solid #34507a; border-radius: 18px; padding: 20px 16px; }
+.overlay h1 { font-size: 1.6rem; margin: 0 0 8px; color: #bae6fd; }
+.overlay p { color: #d3e1f5; margin: 0 0 14px; }
+.overlay .hint { font-size: 12.5px; color: #a9bbd6; margin: 12px 0 0; }
+.big { min-height: 52px; padding: 0 30px; border-radius: 14px; border: 0; background: #facc15; color: #1c1500; font: inherit; font-weight: 800; font-size: 17px; cursor: pointer; }
+.pad { display: grid; grid-template-columns: 1fr 1fr 1.6fr; gap: 10px; flex: none; }
+.pad-btn { min-height: 64px; border-radius: 16px; border: 1px solid #34507a; background: #0f213d; color: #eef6ff; font: 700 20px system-ui, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.pad-btn.on { background: #1d4ed8; border-color: #93c5fd; }
+.pad-btn.jump { background: #14532d; border-color: #4ade80; }
+.pad-btn.jump.on { background: #16a34a; }
+button:focus-visible { outline: 3px solid #facc15; outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) and (min-width: 700px) { .pad { display: none; } }

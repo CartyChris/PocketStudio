@@ -1,0 +1,1 @@
+{ "name": "NES homebrew + AI mod", "order": 75, "blurb": "Color Lab, a tiny NES game made for PocketStudio. Ask the AI to change its text and colours: edits are checked against the ROM before they apply.", "tags": ["Emulator", "AI mods", "6502"], "art": "linear-gradient(135deg,#b91c1c,#1f2937 55%,#f59e0b)" }

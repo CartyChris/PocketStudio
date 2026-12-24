@@ -1,0 +1,1 @@
+{ "name": "New Nintendo DS game (C)", "order": 6, "blurb": "The same C game library on Nintendo DS: compiles to a real .nds in your browser.", "tags": ["Make a ROM", "C", "DS"], "art": "linear-gradient(135deg,#0f172a,#475569 55%,#38bdf8)" }

@@ -1,0 +1,1 @@
+{ "name": "Game builds & ROMs", "order": 90, "blurb": "How to run Godot and Unity web exports, and play or patch your own homebrew ROMs. Drop files here and press Run.", "tags": ["Godot", "Unity", "Emulators"], "art": "linear-gradient(135deg,#478cbf,#111827 50%,#e11d48)" }

@@ -1,0 +1,144 @@
+/* AI controller: builds prompts with project context, streams the reply,
+   turns file blocks into a reviewable proposal, applies it with a checkpoint. */
+import { Store, type ChatMessage } from '../core/store';
+import { factsText, romCandidates, romFacts } from '../emu/analyze';
+import { applyMod, parseMod } from '../emu/mods';
+import { identify, type SysId } from '../wasm/romlab';
+import { isBin, baseName } from '../core/paths';
+import { chat, contextFor, AIError, type Msg, type Part } from '../ai/client';
+import { providerById } from '../ai/providers';
+import { NEW_APP_HINT, SYSTEM_PROMPT, applyChanges, budgetFor, buildContext, checkpointLabel, parseReply, plan, type Change } from '../ai/protocol';
+import { AI_IDLE, bus, get, set, setAI } from './state';
+import { checkpoint, createProject, flushSave, markDirty, recentErrors, replaceFiles, toast } from './actions';
+
+let ctrl: AbortController | null = null;
+
+/** Older turns are kept short: file blocks become one-line summaries. */
+function compact(m: ChatMessage): string {
+  if (m.role !== 'assistant') return m.content.slice(0, 4000);
+  const { prose, ops } = parseReply(m.content);
+  const files = ops.map((o) => (o.kind === 'delete' ? 'deleted ' : o.kind === 'edit' ? 'edited ' : 'wrote ') + o.path);
+  return (prose.slice(0, 1500) + (files.length ? '\n[' + files.join(', ') + ']' : '')).trim();
+}
+
+function title(prompt: string): string {
+  const t = prompt.replace(/^(please\s+)?(make|build|create|write|generate)\s+(me\s+)?(an?\s+|the\s+)?/i, '').replace(/[.!?].*$/s, '').trim();
+  return (t.charAt(0).toUpperCase() + t.slice(1)).slice(0, 40) || 'New app';
+}
+
+export interface SendOpts { fix?: boolean; images?: string[] }
+
+export async function send(prompt: string, opts: SendOpts = {}): Promise<void> {
+  const s = get();
+  if (s.ai.busy) return;
+  if (!s.aiConnected) { toast('Choose an AI provider first (AI tab).', 'bad'); return; }
+  const text = prompt.trim() || (opts.fix ? 'Fix the errors shown in the preview.' : '');
+  if (!text) return;
+  let project = s.project;
+  const fresh = !project || Object.keys(project.files).length === 0;
+  if (!project) {
+    project = await createProject(title(text), {}, 'AI', 'ai');
+    if (!project) return;
+  }
+  await flushSave();
+  const model = get().prefs.aiModel, provider = get().prefs.aiProvider;
+  const images = opts.images ?? get().ai.images;
+  const errors = opts.fix ? recentErrors() : [];
+  // ROM projects: a factual analysis (system, header, text, palettes with offsets) so the AI can write verified mods.
+  let extra = '';
+  const budget = budgetFor(await contextFor(provider, model));
+  const roms = romCandidates(project.files, get().file, get().page);
+  const factBudget = Math.min(roms.length > 1 ? 5000 : 9000, Math.floor(budget.chars * 0.5 / Math.max(1, roms.length)));
+  for (const r of roms) { const f = await romFacts(project.files, r, (id) => Store.getBlob(id)).catch(() => null); if (f) extra += '\n' + factsText(f, factBudget); }
+  const ctx = buildContext({ files: project.files, current: get().file, budget, errors, picked: get().picked, extra });
+  const userTurn: ChatMessage = { role: 'user', content: text + (get().picked ? '\n[selected element: ' + get().picked!.selector + ']' : '') + (images.length ? '\n[' + images.length + ' image' + (images.length > 1 ? 's' : '') + ' attached]' : ''), at: Date.now() };
+  const history = (project.chat || []).slice(-8);
+  const finalText = ctx.text + '\n\n# Request\n' + text + (fresh ? '\n\n' + NEW_APP_HINT : '');
+  const content: string | Part[] = images.length ? [{ type: 'text', text: finalText }, ...images.map((url) => ({ type: 'image_url' as const, image_url: { url } }))] : finalText;
+  const messages: Msg[] = [{ role: 'system', content: SYSTEM_PROMPT }, ...history.map((m) => ({ role: m.role, content: compact(m) }) as Msg), { role: 'user', content }];
+  project.chat = [...(project.chat || []), userTurn];
+  markDirty();
+  ctrl = new AbortController();
+  setAI({ ...AI_IDLE, busy: true });
+  let full = '', finish = '', usedModel = model;
+  const label = (m: string) => (provider === 'openrouter' ? m : (providerById(provider)?.name || provider) + ' · ' + m);
+  let last = 0;
+  try {
+    full = await chat(provider, model, messages, {
+      onText: (t) => {
+        full += t;
+        const now = performance.now();
+        if (now - last > 60) { last = now; setAI({ stream: full }); }
+      },
+      onReasoning: (t) => setAI({ reasoning: (get().ai.reasoning + t).slice(-600) }),
+      onMeta: (m) => { if (m.finish) finish = m.finish; if (m.model) usedModel = m.model; }
+    }, ctrl.signal);
+  } catch (e) {
+    const aborted = ctrl.signal.aborted;
+    setAI({ busy: false, stream: full, error: aborted ? null : (e as AIError).message || String(e) });
+    if (aborted && full) finishReply(full, text, label(usedModel), 'stopped');
+    ctrl = null;
+    return;
+  }
+  ctrl = null;
+  finishReply(full, text, label(usedModel), finish);
+}
+
+/** Mod files proposed by the AI are tried against their ROM before you apply them. */
+async function dryRunMods(changes: Change[]): Promise<void> {
+  const files = get().project?.files || {};
+  for (const c of changes) {
+    if (!c.path.endsWith('.mod.json') || c.after === null || c.noop) continue;
+    const { mod, error } = parseMod(c.after);
+    if (!mod) { c.problems.push(error || 'Not a valid mod file.'); continue; }
+    const rom = Object.keys(files).find((p) => isBin(files[p]) && (p === mod.rom || baseName(p) === mod.rom))
+      || Object.keys(files).find((p) => isBin(files[p]) && 'mods/' + baseName(p).replace(/\.[^.]+$/, '') + '.mod.json' === c.path);
+    if (!rom) { c.problems.push('No ROM named "' + (mod.rom || '?') + '" in the project.'); continue; }
+    const blob = await Store.getBlob((files[rom] as { id: string }).id);
+    if (!blob) continue;
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const r = applyMod(bytes, mod, identify(bytes) as SysId);
+    r.errors.forEach((x) => c.problems.push('Dry run: ' + x));
+    (c.notes ||= []).push('Dry run on ' + baseName(rom) + ': ' + r.applied + ' of ' + (mod.ops?.length || 0) + ' edits apply' + (r.checksumFixed ? ', checksum repaired' : '') + '.');
+    const unverified = (mod.cheats || []).filter((x) => x && x.verified === false).length;
+    if (unverified) c.problems.push(unverified + ' cheat code' + (unverified > 1 ? 's are' : ' is') + ' unverified (written from memory).');
+  }
+}
+
+async function finishReply(full: string, prompt: string, model: string, finish: string): Promise<void> {
+  const p = get().project; if (!p) return;
+  const { ops } = parseReply(full);
+  const changes = plan(p.files, ops);
+  await dryRunMods(changes).catch(() => {});
+  const cut = finish === 'length' || finish === 'stopped' || ops.some((o) => !o.done);
+  p.chat = [...(p.chat || []), { role: 'assistant', content: full, at: Date.now(), model }];
+  markDirty();
+  set((s) => ({ picked: null, ai: { ...s.ai, busy: false, stream: '', reasoning: '', images: [], proposal: changes.length ? changes : null, proposalPrompt: prompt, cut } }));
+  if (changes.length && get().prefs.aiAutoApply && !cut && changes.every((c) => !c.problems.length)) apply(changes.map((c) => c.path));
+}
+
+export function stop(): void { ctrl?.abort(); }
+
+/** Applies the accepted subset of the current proposal, after a checkpoint. */
+export async function apply(paths: string[]): Promise<void> {
+  const s = get(), p = s.project, prop = s.ai.proposal;
+  if (!p || !prop) return;
+  const accepted: Change[] = prop.filter((c) => paths.includes(c.path) && !c.noop);
+  if (!accepted.length) { setAI({ proposal: null }); return; }
+  await checkpoint(checkpointLabel(s.ai.proposalPrompt));
+  const focus = accepted.find((c) => c.status !== 'delete')?.path;
+  replaceFiles(applyChanges(p.files, accepted), focus);
+  const chat = p.chat || [];
+  const last = chat[chat.length - 1];
+  if (last?.role === 'assistant') last.applied = accepted.map((c) => c.path).join(', ');
+  setAI({ proposal: null });
+  await flushSave();
+  toast('Applied ' + accepted.length + ' change' + (accepted.length > 1 ? 's' : '') + '. Undo from History.', 'ok');
+  if (get().prefs.aiAutoRun) bus.emit('run', { reason: 'ai' });
+}
+export function reject(): void { setAI({ proposal: null }); }
+
+export function clearChat(): void {
+  const p = get().project; if (!p) return;
+  p.chat = []; markDirty(); setAI({ ...AI_IDLE });
+}

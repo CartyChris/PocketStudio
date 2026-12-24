@@ -1,0 +1,21 @@
+// There are no files in PocketCore, so file streams exist only to compile and always report "not open".
+#pragma once
+#include <iostream>
+#include <string>
+_LIBCPP_BEGIN_NAMESPACE_STD
+#define PC_NO_FILE(NAME, BASE, MODE) \
+  template <class C, class T> class NAME : public BASE<C, T> { \
+   public: \
+    NAME() : BASE<C, T>(nullptr) {} \
+    explicit NAME(const char *, ios_base::openmode = MODE) : BASE<C, T>(nullptr) { this->setstate(ios_base::failbit); } \
+    explicit NAME(const string &, ios_base::openmode = MODE) : BASE<C, T>(nullptr) { this->setstate(ios_base::failbit); } \
+    void open(const char *, ios_base::openmode = MODE) { this->setstate(ios_base::failbit); } \
+    void open(const string &, ios_base::openmode = MODE) { this->setstate(ios_base::failbit); } \
+    bool is_open() const { return false; } \
+    void close() {} \
+  };
+PC_NO_FILE(basic_ifstream, basic_istream, ios_base::in)
+PC_NO_FILE(basic_ofstream, basic_ostream, ios_base::out)
+PC_NO_FILE(basic_fstream, basic_iostream, ios_base::in | ios_base::out)
+#undef PC_NO_FILE
+_LIBCPP_END_NAMESPACE_STD

@@ -1,0 +1,20 @@
+@import "theme.css";
+
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); padding: 18px; max-width: 760px; margin-inline: auto; }
+.top { display: flex; gap: 12px; align-items: center; }
+h1 { margin: 0; font-size: 1.5rem; }
+.muted { color: var(--muted); margin: 2px 0 0; }
+.tabs { display: flex; gap: 8px; margin: 16px 0; }
+.tabs a { color: var(--muted); text-decoration: none; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); }
+.tabs a[aria-current="page"] { color: var(--bg); background: var(--accent); border-color: transparent; font-weight: 700; }
+.search { display: flex; gap: 10px; align-items: center; color: var(--muted); margin-bottom: 14px; }
+.search input { flex: 1; min-height: 44px; font-size: 16px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; }
+.card h2 { margin: 0 0 4px; font-size: 1.1rem; }
+.card .kind { color: var(--accent); font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; }
+.card p { color: var(--muted); margin: 8px 0 0; line-height: 1.45; }
+.ghost { margin-top: 18px; min-height: 44px; padding: 0 16px; border-radius: 12px; border: 1px dashed var(--line); background: transparent; color: var(--muted); }
+.prose { line-height: 1.6; color: var(--muted); }
+code { color: var(--text); }

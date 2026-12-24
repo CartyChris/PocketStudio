@@ -1,0 +1,1 @@
+{ "name": "Neon Breakout", "order": 22, "blurb": "Glowing brick-breaker with power-ups, combos and particles. Drag to move. Levels are ASCII maps and every tunable sits in CONFIG, so it is easy to mod.", "tags": ["Canvas", "Touch", "Moddable"], "art": "linear-gradient(135deg,#0b0d12 10%,#7c3aed 55%,#22d3ee)" }

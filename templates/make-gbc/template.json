@@ -1,0 +1,1 @@
+{"name": "New Game Boy game (ASM)", "order": 2, "blurb": "A playable Game Boy Color starter in assembly. Edits rebuild a real .gbc instantly.", "tags": ["Make a ROM", "ASM", "Game Boy"], "art": "linear-gradient(135deg,#14532d,#65a30d 55%,#fde047)"}

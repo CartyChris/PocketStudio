@@ -1,0 +1,22 @@
+[package]
+name = "pf-core"
+version = "0.1.0"
+edition = "2021"
+description = "PocketStudio core: dependency-free ROM patch codecs (IPS, UPS, BPS), CRC32, Myers line diff and SEARCH/REPLACE block matching, compiled to WebAssembly."
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+
+[features]
+# Compiles and tests the WebAssembly ABI on the host (CI / local checks).
+ffi-check = []
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

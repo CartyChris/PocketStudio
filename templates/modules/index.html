@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Planet notes</title>
+  <link rel="stylesheet" href="css/main.css">
+</head>
+<body>
+  <header class="top">
+    <img src="img/logo.svg" alt="" width="40" height="40">
+    <div>
+      <h1>Planet notes</h1>
+      <p class="muted" id="status">Loading data/planets.json…</p>
+    </div>
+  </header>
+  <nav class="tabs"><a href="index.html" aria-current="page">Planets</a><a href="about.html">About</a></nav>
+  <main>
+    <label class="search">Filter <input id="q" type="search" placeholder="Try “gas” or “ring”" autocomplete="off"></label>
+    <section class="cards" id="cards" aria-live="polite"></section>
+    <button type="button" id="boom" class="ghost">Throw a test error</button>
+  </main>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+{ "name": "React Native (web)", "order": 27, "blurb": "Write React Native code (View, Text, Pressable, StyleSheet, FlatList) and run it live in the browser through react-native-web. Same components as a phone app.", "tags": ["React Native", "TSX", "Mobile"], "art": "linear-gradient(135deg,#61dafb,#7c3aed 60%,#0b1020)" }

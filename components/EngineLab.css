@@ -1,0 +1,18 @@
+/* Engine Lab sheet (components/EngineLab.tsx) */
+.el { gap: 14px; }
+.el-card { display: grid; gap: 10px; padding: 14px; border-radius: var(--r-3); background: var(--panel-2); border: 1px solid var(--border); }
+.el-h { margin: 0; font-size: 1.05rem; }
+.el-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.el-bar .btn { flex: 0 1 auto; }
+.el-title { overflow-wrap: anywhere; }
+.el-alert { margin: 0; padding: 10px 12px; border-radius: var(--r-2); background: color-mix(in srgb, var(--warn) 12%, var(--panel-2)); border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--border)); }
+.el-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 46vh; overflow-y: auto; }
+.el-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 8px 10px; border-radius: var(--r-2); background: var(--panel-2); border: 1px solid var(--border); }
+.el-row.edited { border-color: var(--accent); }
+.el-name { overflow-wrap: anywhere; font-size: .86rem; }
+.el-size { font-size: .82rem; }
+.el-acts { display: flex; gap: 6px; align-items: center; grid-column: 1 / -1; }
+.el-edit textarea { min-height: 160px; }
+.el-note { margin: 0; font-size: .88rem; }
+.el-help { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: .92rem; }
+@media (min-width: 640px) { .el-row { grid-template-columns: 1fr auto auto; } .el-acts { grid-column: auto; } }

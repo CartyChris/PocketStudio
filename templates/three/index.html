@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Tiny planet</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #020617; overflow: hidden; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    #hud { position: fixed; left: 12px; bottom: max(12px, env(safe-area-inset-bottom)); color: #cbd5e1; font: 600 13px system-ui, sans-serif; background: #0f172acc; padding: 8px 12px; border-radius: 10px; }
+  </style>
+</head>
+<body>
+  <div id="hud">Drag to orbit · pinch to zoom · tap a moon</div>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

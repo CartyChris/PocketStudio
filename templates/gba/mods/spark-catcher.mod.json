@@ -1,0 +1,25 @@
+{
+  "rom": "spark-catcher.gba",
+  "enabled": false,
+  "fixChecksum": true,
+  "title": "Example: pink player and gold spark",
+  "ops": [
+    {
+      "type": "color",
+      "at": "0xbc0",
+      "index": 0,
+      "from": "#52ffd6",
+      "to": "#ff5fb4",
+      "note": "player"
+    },
+    {
+      "type": "color",
+      "at": "0xbc0",
+      "index": 1,
+      "from": "#ffe731",
+      "to": "#ffc832",
+      "note": "spark"
+    }
+  ],
+  "cheats": []
+}

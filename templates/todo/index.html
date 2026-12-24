@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Tasks</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="app">
+    <header>
+      <h1>Tasks</h1>
+      <p class="muted" id="summary" aria-live="polite"></p>
+    </header>
+
+    <form id="addForm" class="add" autocomplete="off">
+      <label class="sr-only" for="newTask">New task</label>
+      <input id="newTask" type="text" maxlength="200" placeholder="Add a task, then press Enter" autocapitalize="sentences">
+      <button type="button" id="addBtn" class="primary">Add</button>
+    </form>
+
+    <div class="filters" role="group" aria-label="Filter tasks">
+      <button type="button" class="chip" data-filter="all" aria-pressed="true">All</button>
+      <button type="button" class="chip" data-filter="active" aria-pressed="false">Active</button>
+      <button type="button" class="chip" data-filter="done" aria-pressed="false">Done</button>
+    </div>
+
+    <ul id="list" class="list" aria-label="Tasks"></ul>
+    <p id="empty" class="empty" hidden></p>
+
+    <div id="note" class="note" role="status" hidden>
+      <span id="noteText"></span>
+      <button type="button" id="undo" class="ghost" hidden>Undo</button>
+    </div>
+
+    <footer>
+      <span id="left" class="muted"></span>
+      <button type="button" id="clearDone" class="ghost">Clear completed</button>
+    </footer>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

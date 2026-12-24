@@ -1,0 +1,1 @@
+{ "name": "New GBA game (C)", "order": 1, "blurb": "Write a Game Boy Advance game from scratch in C. It compiles to a real .gba in your browser, plays instantly and downloads.", "tags": ["Make a ROM", "C", "GBA"], "art": "linear-gradient(135deg,#1e1b4b,#4338ca 50%,#f59e0b)" }

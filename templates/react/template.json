@@ -1,0 +1,1 @@
+{ "name": "React + TypeScript", "order": 10, "blurb": "A habit tracker in React 19 with TSX components, hooks and an npm package (canvas-confetti). Compiled in your browser, no build step.", "tags": ["React", "TSX", "npm"], "art": "linear-gradient(135deg,#0ea5e9,#6366f1 55%,#1e1b4b)" }

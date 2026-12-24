@@ -1,0 +1,426 @@
+/* Assembler: turns a project + target into { html, files } for the frame loader.
+   ---------------------------------------------------------------------------
+   - Every project file is shipped once (text or Blob) under its own path.
+   - Generated variants live under reserved prefixes:
+       @m/<path>   ES module (compiled TS/JSX + rewritten imports + sourceURL)
+       @c/<path>   classic script (+ sourceURL)
+       @css/<path> stylesheet with @import inlined and url() resolved
+       @cssjs/<path>, @json/<path>, @raw/<path>, @url/<path>  import adapters
+       @rt/boot.js runtime (asset resolver, and in preview the bridge)
+   - HTML references become __PFURL__(<key>) placeholders, which the loader
+     replaces with blob: URLs. Every injection stays on the line of the tag it
+     replaces, so the page's own line numbers are unchanged. */
+import { Parser } from 'acorn';
+import { ARTIFACT } from '../core/env';
+import { ENTRY, isBin, mimeOf, extOf, resolveRef, dirOf, type FileMap } from '../core/paths';
+import { compileModule, needsCompile } from './compile';
+import { SourceMap } from './sourcemap';
+import { pfAssets, pfBridge } from './frame';
+import { PROBE_JS } from './probe';
+import { appPage, detectTarget, gameBuildNotes, markdownPage, mediaPage, messagePage, pythonPage, readPackageJson, wasmPage, type Target } from './runtimes';
+
+const escAttr = (v: string) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+/** Where relative addresses of a previewed page point; the runtime maps them back to project files. A Claude artifact only allows its own origin here. */
+export const PREVIEW_ROOT = ARTIFACT && typeof document !== 'undefined' ? new URL('__preview/', document.baseURI).href.replace(/[?#].*$/, '') : 'https://pocketforge.invalid/';
+export interface OutFile { text?: string; blob?: Blob; type: string }
+export interface VirtualMap { file: string; lineOffset: number; map: SourceMap | null }
+export interface AssembleInput {
+  files: FileMap; target?: Target; page?: string; mode: 'preview' | 'export';
+  kv?: Record<string, string>; vendor: string;
+  getBlob: (id: string) => Promise<Blob | undefined>;
+  renderMarkdown?: (md: string) => string;
+  decompress?: (bytes: Uint8Array, kind: 'br' | 'gz') => Promise<Uint8Array>;
+  patchPath?: string;
+  emuHtml?: string;                      // emulator host page from lib/emu/page.ts
+}
+export interface AssembleResult {
+  html: string; files: Record<string, OutFile>; notes: string[]; target: Target; page: string;
+  maps: Record<string, SourceMap>; virtual: Record<string, VirtualMap>; cfg: Record<string, unknown>; imports: Record<string, string>;
+}
+
+const NODE_BUILTINS = new Set(['fs', 'path', 'os', 'child_process', 'http', 'https', 'net', 'tls', 'crypto', 'stream', 'zlib', 'worker_threads', 'cluster', 'dgram', 'dns', 'readline', 'vm', 'module', 'process', 'buffer', 'url', 'util', 'events', 'assert']);
+const JS_EXT = /^(js|mjs|cjs|jsx|ts|tsx|mts|cts)$/;
+
+function getAttr(tag: string, name: string): string | null {
+  const m = new RegExp('\\s' + name + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))', 'i').exec(tag);
+  return m ? (m[1] ?? m[2] ?? m[3] ?? null) : null;
+}
+function setAttr(tag: string, name: string, value: string): string {
+  const re = new RegExp('(\\s' + name + '\\s*=\\s*)(?:"[^"]*"|\'[^\']*\'|[^\\s>]+)', 'i');
+  return tag.replace(re, (_m, pre) => pre + '"' + value.replace(/"/g, '&quot;') + '"');
+}
+const ph = (key: string) => '__PFURL__(' + key + ')';
+
+interface Spec { start: number; end: number; value: string; json: boolean }
+function collectSpecifiers(code: string, module: boolean): Spec[] {
+  const found: Spec[] = [];
+  const ast: any = Parser.parse(code, { ecmaVersion: 'latest', sourceType: module ? 'module' : 'script', allowHashBang: true, allowAwaitOutsideFunction: true });
+  const isJsonAttr = (attrs: any[] | undefined) => !!attrs && attrs.some((a: any) => (a.key.name || a.key.value) === 'type' && a.value.value === 'json');
+  (function walk(n: any) {
+    if (!n || typeof n.type !== 'string') return;
+    if ((n.type === 'ImportDeclaration' || n.type === 'ExportAllDeclaration' || (n.type === 'ExportNamedDeclaration' && n.source)) && n.source && typeof n.source.value === 'string')
+      found.push({ start: n.source.start, end: n.source.end, value: n.source.value, json: isJsonAttr(n.attributes) });
+    if (n.type === 'ImportExpression' && n.source && n.source.type === 'Literal' && typeof n.source.value === 'string') {
+      const opt = n.options && n.options.properties && n.options.properties.find((p: any) => (p.key.name || p.key.value) === 'with');
+      found.push({ start: n.source.start, end: n.source.end, value: n.source.value, json: !!(opt && isJsonAttr(opt.value.properties)) });
+    }
+    for (const k in n) {
+      if (k === 'type' || k === 'start' || k === 'end' || k === 'loc') continue;
+      const v = n[k];
+      if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object' && typeof v.type === 'string') walk(v);
+    }
+  })(ast);
+  return found;
+}
+
+function cleanVersion(v: unknown): string {
+  const s = String(v || '').trim();
+  if (!s || /^(latest|\*|x)$/i.test(s) || /^(workspace|file|link|git|github|http|npm):/i.test(s)) return '';
+  const m = /\d+(\.\d+){0,2}(-[\w.]+)?/.exec(s);
+  return m ? (s.startsWith('^') || s.startsWith('~') ? s[0] + m[0] : m[0]) : '';
+}
+export function splitBare(spec: string): { name: string; sub: string } {
+  const parts = spec.split('/');
+  const n = spec.startsWith('@') ? 2 : 1;
+  return { name: parts.slice(0, n).join('/'), sub: parts.length > n ? '/' + parts.slice(n).join('/') : '' };
+}
+
+export class Assembler {
+  out: Record<string, OutFile> = {};
+  imports: Record<string, string> = {};
+  notes: string[] = [];
+  maps: Record<string, SourceMap> = {};
+  virtual: Record<string, VirtualMap> = {};
+  private building = new Set<string>();
+  private noted = new Set<string>();
+  private deps: Record<string, string> = {};
+  private jsxImportSource = 'react';
+  private inlineN = 0;
+  page = ENTRY;
+  target!: Target;
+
+  constructor(private input: AssembleInput) {
+    const pkg = readPackageJson(input.files);
+    if (pkg) this.deps = { ...(pkg.devDependencies || {}), ...(pkg.dependencies || {}) };
+    for (const t of ['tsconfig.json', 'jsconfig.json']) {
+      const raw = input.files[t];
+      if (typeof raw === 'string') {
+        try { const j = JSON.parse(raw.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '').replace(/,\s*([}\]])/g, '$1')); if (j.compilerOptions?.jsxImportSource) this.jsxImportSource = String(j.compilerOptions.jsxImportSource); } catch { /* ignore */ }
+      }
+    }
+    if (!this.deps.react && (this.deps.preact || this.deps['preact/compat'])) this.jsxImportSource = 'preact';
+  }
+  note(m: string) { if (!this.noted.has(m)) { this.noted.add(m); this.notes.push(m); } }
+  has(p: string | null): p is string { return p != null && Object.prototype.hasOwnProperty.call(this.input.files, p); }
+  text(p: string): string | null { const e = this.input.files[p]; return typeof e === 'string' ? e : null; }
+
+  /* ----- module graph ----- */
+  resolveModule(from: string, spec: string): string | null {
+    const base = resolveRef(from, spec.replace(/\?.*$/, ''));
+    if (!base) return null;
+    const cands = [base, base + '.ts', base + '.tsx', base + '.js', base + '.jsx', base + '.mjs', base + '.json', base + '/index.ts', base + '/index.tsx', base + '/index.js', base + '/index.jsx'];
+    if (/\.js$/.test(base)) cands.push(base.replace(/\.js$/, '.ts'), base.replace(/\.js$/, '.tsx'));
+    if (/\.jsx$/.test(base)) cands.push(base.replace(/\.jsx$/, '.tsx'));
+    return cands.find((c) => this.has(c)) || null;
+  }
+  esmUrl(spec: string): string {
+    let { name, sub } = splitBare(spec);
+    // React Native code runs in the browser through react-native-web (same API for View, Text, StyleSheet, Pressable, ...).
+    const native = name === 'react-native';
+    if (native) { name = 'react-native-web'; sub = ''; }
+    const ver = cleanVersion(this.deps[name]);
+    const pins = Object.keys(this.deps).filter((d) => d !== name && d !== 'react-native' && cleanVersion(this.deps[d]) && !/^@types\//.test(d))
+      .map((d) => d + '@' + cleanVersion(this.deps[d])).join(',');
+    // Inside a Claude artifact only a few script CDNs are allowed; jsDelivr serves npm packages as ES modules.
+    if (ARTIFACT) return 'https://cdn.jsdelivr.net/npm/' + name + (ver ? '@' + ver : '') + sub + '/+esm';
+    let url = 'https://esm.sh/' + name + (ver ? '@' + ver : '') + sub;
+    if (pins && pins.length < 1800) url += '?deps=' + pins;
+    return url;
+  }
+  async rewrite(code: string, from: string, module: boolean): Promise<string> {
+    let specs: Spec[];
+    try { specs = collectSpecifiers(code, module); } catch { return code; }
+    const edits: { from: number; to: number; text: string }[] = [];
+    for (const s of specs) {
+      const key = await this.specKey(s, from);
+      if (key) edits.push({ from: s.start, to: s.end, text: JSON.stringify(key) });
+    }
+    edits.sort((a, b) => b.from - a.from).forEach((e) => { code = code.slice(0, e.from) + e.text + code.slice(e.to); });
+    return code;
+  }
+  private async specKey(s: Spec, from: string): Promise<string | null> {
+    const v = s.value;
+    if (v.startsWith('@pf/') || /^[a-z][a-z0-9+.-]*:/i.test(v)) return null;
+    if (/^(\.{1,2}\/|\/)/.test(v)) {
+      const t = this.resolveModule(from, v);
+      if (!t) { this.note(from + ' imports "' + v + '", which is not in the project.'); return null; }
+      const q = (/\?([a-z]+)/.exec(v) || [])[1] || '', e = extOf(t);
+      if (q === 'raw') return this.adapter('@raw/', t, () => 'export default ' + JSON.stringify(this.text(t) ?? '') + ';');
+      if (q === 'url') return this.adapter('@url/', t, () => 'export default ' + JSON.stringify(ph(t)) + ';');
+      if (JS_EXT.test(e)) return this.module(t);
+      if (e === 'css' || e === 'scss' || e === 'less') return this.adapter('@cssjs/', t, () => this.cssModule(t));
+      if (e === 'json') {
+        if (s.json) { this.imports['@pf/' + t + '?json'] = ph(t); return '@pf/' + t + '?json'; }
+        return this.adapter('@json/', t, () => { const txt = this.text(t) ?? 'null'; try { JSON.parse(txt); return 'export default ' + txt + ';'; } catch (err) { this.note(t + ' is not valid JSON: ' + (err as Error).message); return 'export default null;'; } });
+      }
+      return this.adapter('@url/', t, () => 'export default ' + JSON.stringify(ph(t)) + ';');
+    }
+    const { name } = splitBare(v);
+    if (NODE_BUILTINS.has(name.replace(/^node:/, ''))) { this.note(from + ' imports Node module "' + v + '", which does not exist in the browser. Run it in the Terminal instead.'); return null; }
+    if (/\.css$/.test(v)) return this.adapter('@npmcss/', v, () => 'const l=document.createElement("link");l.rel="stylesheet";l.href=' + JSON.stringify(this.esmUrl(v).replace(/\?.*$/, '')) + ';document.head.appendChild(l);export default l;');
+    if (!this.imports[v]) this.imports[v] = this.esmUrl(v);
+    return null;   // bare specifier stays; the import map points it at esm.sh
+  }
+  private adapter(prefix: string, t: string, gen: () => string): string {
+    const key = '@pf/' + t + '?' + prefix.slice(1, -1);
+    if (!this.imports[key]) {
+      this.out[prefix + t] = { text: gen(), type: 'text/javascript' };
+      this.imports[key] = ph(prefix + t);
+    }
+    return key;
+  }
+  async module(path: string): Promise<string> {
+    const key = '@pf/' + path;
+    if (this.imports[key] || this.building.has(key)) return key;
+    this.building.add(key);
+    let code = this.text(path) ?? '';
+    let parsedOk = true;
+    if (!needsCompile(path)) { try { collectSpecifiers(code, true); } catch { parsedOk = false; } }
+    if (needsCompile(path) || (!parsedOk && /<[A-Za-z]/.test(code))) {
+      try {
+        const c = await compileModule(code, needsCompile(path) ? path : path.replace(/\.(m?js)$/, '.jsx'), { vendorBase: this.input.vendor, jsxImportSource: this.jsxImportSource });
+        code = c.code;
+        if (c.map) this.maps[path] = new SourceMap(c.map);
+      } catch (e) {
+        const err = e as { errors?: { text: string; location?: { line: number; column: number } }[]; message?: string };
+        const first = err.errors && err.errors[0];
+        this.note(path + (first?.location ? ':' + first.location.line : '') + ' — ' + (first ? first.text : err.message || 'could not compile'));
+        code = 'throw new SyntaxError(' + JSON.stringify((first ? first.text : 'Compile error') + (first?.location ? ' (' + path + ':' + first.location.line + ')' : '')) + ');';
+      }
+    }
+    code = await this.rewrite(code, path, true);
+    this.out['@m/' + path] = { text: code + '\n//# sourceURL=pf:' + path, type: 'text/javascript' };
+    this.imports[key] = ph('@m/' + path);
+    return key;
+  }
+  async classic(path: string): Promise<string> {
+    const k = '@c/' + path;
+    if (!this.out[k]) {
+      const code = await this.rewrite(this.text(path) ?? '', path, false);
+      this.out[k] = { text: code + '\n//# sourceURL=pf:' + path, type: 'text/javascript' };
+    }
+    return k;
+  }
+
+  /* ----- CSS ----- */
+  cssUrls(css: string, from: string): string {
+    return css.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi, (all, _q, ref) => {
+      const t = resolveRef(from, ref);
+      if (t == null) return all;
+      if (!this.has(t)) { this.note(from + ' refers to "' + ref + '", which is not in the project.'); return all; }
+      return 'url("' + ph(t) + '")';
+    });
+  }
+  cssText(path: string, depth = 0, seen: Set<string> = new Set()): string {
+    if (seen.has(path) || depth > 6) { this.note(path + ' has an @import loop or is nested too deeply.'); return ''; }
+    seen.add(path);
+    const src = (this.text(path) ?? '').replace(/@import\s+(?:url\(\s*)?(["'])([^"']+)\1\s*\)?\s*([^;]*);/gi, (all, _q, ref, media) => {
+      const t = resolveRef(path, ref);
+      if (!this.has(t) || extOf(t) !== 'css') return all;
+      const inner = this.cssText(t, depth + 1, seen).replace(/\n/g, ' ');
+      return media && media.trim() ? '@media ' + media.trim() + '{' + inner + '}' : inner;
+    });
+    return this.cssUrls(src, path);
+  }
+  cssLink(path: string): string {
+    const k = '@css/' + path;
+    if (!this.out[k]) this.out[k] = { text: this.cssText(path) + '\n/*# sourceURL=pf:' + path + ' */', type: 'text/css' };
+    return k;
+  }
+  cssModule(path: string): string {
+    return 'const s=document.createElement("style");s.dataset.pfFile=' + JSON.stringify(path) + ';s.textContent=' + JSON.stringify(this.cssText(path)) + ';document.head.appendChild(s);export default s.textContent;';
+  }
+
+  /* ----- HTML ----- */
+  async processHtml(html: string, page: string): Promise<string> {
+    const scriptRe = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+    const jobs: { start: number; end: number; text: Promise<string> }[] = [];
+    let userMap: any = null;
+    let m: RegExpExecArray | null;
+    while ((m = scriptRe.exec(html))) {
+      const all = m[0], attrs = m[1], body = m[2], start = m.index, end = m.index + all.length;
+      const type = (getAttr(' ' + attrs, 'type') || '').toLowerCase().trim();
+      const lineAt = html.slice(0, start).split('\n').length;
+      jobs.push({ start, end, text: (async () => {
+        if (type === 'importmap') {
+          try { userMap = JSON.parse(body); } catch { this.note(page + ' has an import map that is not valid JSON.'); }
+          return '<script type="text/plain" data-pf-importmap="merged">' + body.replace(/[^\n]/g, '') + '<\/script>';
+        }
+        const isModule = type === 'module';
+        const isBabel = type === 'text/babel' || type === 'text/jsx' || type === 'text/tsx' || type === 'text/typescript';
+        if (type && !isModule && !isBabel && type !== 'text/javascript' && type !== 'application/javascript') return all;
+        const src = getAttr(' ' + attrs, 'src');
+        if (src != null) {
+          const p = resolveRef(page, src);
+          if (p === null) return all;
+          const t = this.resolveModule(page, src) || p;
+          if (!this.has(t)) { this.note(page + ' loads "' + src + '", which is not in the project.'); return all; }
+          if (!JS_EXT.test(extOf(t))) { this.note(page + ' loads "' + src + '" as a script, but it is not JavaScript.'); return all; }
+          const asModule = isModule || needsCompile(t) || isBabel;
+          const url = asModule ? this.imports[await this.module(t)] : ph(await this.classic(t));
+          let a = setAttr(' ' + attrs, 'src', url).slice(1);
+          if (asModule && !isModule) a = a.replace(/\stype\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i, ' type="module"');
+          return '<script' + a + '>' + body + '<\/script>';
+        }
+        if (isBabel) {
+          // Compile in-browser JSX/TS ahead of time (replaces babel-standalone).
+          const vname = '@inline/' + (++this.inlineN) + '.' + (type.includes('ts') ? 'tsx' : 'jsx');
+          const hasImports = /^\s*import\s/m.test(body);
+          try {
+            const c = await compileModule(body, vname, { vendorBase: this.input.vendor, jsxImportSource: this.jsxImportSource, jsxFactory: hasImports ? undefined : 'React.createElement' });
+            let code = c.code;
+            if (hasImports) code = await this.rewrite(code, page, true);
+            this.virtual[vname] = { file: page, lineOffset: lineAt - 1, map: c.map ? new SourceMap(c.map) : null };
+            this.out[vname] = { text: code + '\n//# sourceURL=pf:' + vname, type: 'text/javascript' };
+            return '<script' + (hasImports ? ' type="module"' : '') + ' src="' + ph(vname) + '">' + body.replace(/[^\n]/g, '') + '<\/script>';
+          } catch (e) {
+            const err = e as { errors?: { text: string; location?: { line: number } }[] };
+            const f = err.errors && err.errors[0];
+            this.note(page + ':' + (lineAt + (f?.location ? f.location.line - 1 : 0)) + ' — ' + (f ? f.text : 'inline script could not compile'));
+            return all;
+          }
+        }
+        // Inline scripts get their own sourceURL: inside document.write()n pages the
+        // browser's own line numbers are not page-relative, so record the offset.
+        if (!body.trim()) return all;
+        const vname = '@inline/' + (++this.inlineN) + '.js';
+        this.virtual[vname] = { file: page, lineOffset: lineAt - 1, map: null };
+        const code = isModule || /\bimport\s*\(/.test(body) ? await this.rewrite(body, page, isModule) : body;
+        return '<script' + attrs + '>' + code.replace(/<\/script/gi, '<\\/script') + '\n//# sourceURL=pf:' + vname + '\n<\/script>';
+      })() });
+    }
+    const parts: string[] = [];
+    let last = 0;
+    for (const j of jobs) { parts.push(this.mediaAndStyles(html.slice(last, j.start), page)); parts.push(await j.text); last = j.end; }
+    parts.push(this.mediaAndStyles(html.slice(last), page));
+    let outHtml = parts.join('');
+    if (userMap && userMap.imports) for (const k of Object.keys(userMap.imports)) if (!this.imports[k] && typeof userMap.imports[k] === 'string') this.imports[k] = userMap.imports[k];
+    return outHtml;
+  }
+  private mediaAndStyles(html: string, page: string): string {
+    html = html.replace(/<link\b[^>]*>/gi, (tag) => {
+      const href = getAttr(tag, 'href');
+      if (href == null) return tag;
+      const t = resolveRef(page, href);
+      if (t == null) return tag;
+      if (!this.has(t)) { this.note(page + ' links "' + href + '", which is not in the project.'); return tag; }
+      const rel = (getAttr(tag, 'rel') || '').toLowerCase();
+      if (/stylesheet/.test(rel) && /^(css|scss|less)$/.test(extOf(t))) {
+        // Inside a Claude artifact, stylesheets may only come from the page itself or inline <style>; blob: links
+        // can be refused. Inline the (already @import-resolved) CSS instead.
+        if (ARTIFACT) { const media = getAttr(tag, 'media'); return '<style data-pf-file="' + escAttr(t) + '"' + (media ? ' media="' + escAttr(media) + '"' : '') + '>' + this.cssText(t).replace(/<\/style/gi, '<\\/style') + '\n/*# sourceURL=pf:' + t + ' */</style>'; }
+        return setAttr(tag, 'href', ph(this.cssLink(t)));
+      }
+      if (/modulepreload/.test(rel)) return '';
+      if (/\.html?$/.test(t)) return tag;
+      return setAttr(tag, 'href', ph(t));
+    });
+    html = html.replace(/<(img|audio|video|source|track|input|image|embed|object|use|iframe)\b[^>]*>/gi, (tag, name) => {
+      for (const a of ['src', 'poster', 'href', 'xlink\\:href', 'data']) {
+        const v = getAttr(tag, a);
+        if (v == null) continue;
+        const t = resolveRef(page, v.split('#')[0]);
+        if (t == null) continue;
+        if (!this.has(t)) { this.note(page + ' refers to "' + v + '", which is not in the project.'); continue; }
+        if (name.toLowerCase() === 'iframe' && /\.html?$/.test(t)) continue;
+        tag = setAttr(tag, a, ph(t) + (v.indexOf('#') > 0 ? v.slice(v.indexOf('#')) : ''));
+      }
+      const srcset = getAttr(tag, 'srcset');
+      if (srcset) tag = setAttr(tag, 'srcset', srcset.split(',').map((c) => { const [u, ...d] = c.trim().split(/\s+/); const t = resolveRef(page, u); return (t && this.has(t) ? ph(t) : u) + (d.length ? ' ' + d.join(' ') : ''); }).join(', '));
+      return tag;
+    });
+    html = html.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi, (_a, o, css, c) => o + this.cssUrls(css, page) + c);
+    html = html.replace(/(\sstyle\s*=\s*")([^"]*url\([^"]*)(")/gi, (_a, o, css, c) => o + this.cssUrls(css.replace(/&quot;/g, '"'), page).replace(/"/g, '&quot;') + c);
+    return html;
+  }
+
+  /* ----- whole build ----- */
+  async run(): Promise<AssembleResult> {
+    const files = this.input.files;
+    const target = this.input.target || detectTarget(files, this.input.page);
+    this.target = target;
+    // 1. Every project file, once.
+    for (const p of Object.keys(files)) {
+      const e = files[p];
+      if (isBin(e)) {
+        let blob = await this.input.getBlob(e.id);
+        if (!blob) { this.note(p + ' is missing its stored data.'); continue; }
+        if (/(^|\/)Build\//.test(p) && /\.(br|gz|unityweb)$/.test(p) && this.input.decompress) {
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          const gz = bytes[0] === 0x1f && bytes[1] === 0x8b;
+          if (gz || /\.br$/.test(p)) {
+            try { blob = new Blob([(await this.input.decompress(bytes, gz ? 'gz' : 'br')) as BlobPart]); }
+            catch (err) { this.note('Could not decompress ' + p + ': ' + (err as Error).message); }
+          }
+        }
+        const type = /\.wasm(\.br|\.gz|\.unityweb)?$/.test(p) ? 'application/wasm' : /\.js(\.br|\.gz)$/.test(p) ? 'text/javascript' : e.mime || mimeOf(p);
+        this.out[p] = { blob: blob.type === type ? blob : new Blob([blob], { type }), type };
+      } else {
+        this.out[p] = { text: /\.(m?js|cjs)$/.test(p) ? e + '\n//# sourceURL=pf:' + p : e, type: mimeOf(p) };
+      }
+    }
+    // 2. The page for this target.
+    let page = target.path || ENTRY, html: string;
+    switch (target.kind) {
+      case 'web': html = files[page] as string; break;
+      case 'app': page = '__app__.html'; html = appPage(target.path, files); break;
+      case 'python': html = pythonPage(target.path, this.input.vendor); page = target.path; break;
+      case 'markdown': html = markdownPage(this.input.renderMarkdown ? this.input.renderMarkdown(files[target.path] as string) : '<pre>' + String(files[target.path]).replace(/</g, '&lt;') + '</pre>'); page = target.path; break;
+      case 'emulator':
+        html = this.input.emuHtml || messagePage('Preparing the game', 'Press Run in the Preview tab to start the emulator.');
+        page = target.path; break;
+      case 'media': html = mediaPage(target.path); page = target.path; break;
+      case 'wasm': html = wasmPage(target.path); page = target.path; break;
+      case 'server': html = messagePage('This project needs a server', target.why + '. Open the Terminal tab and press "Run in sandbox" to start its dev server; the preview then shows the live server.'); break;
+      default: html = messagePage('Nothing to run yet', 'Add an index.html, a src/main.tsx, a .py file, a ROM or a game build — or ask the AI tab to create an app.');
+    }
+    this.page = page;
+    gameBuildNotes(files, page).forEach((n) => this.note(n));
+    html = await this.processHtml(html, page);
+    // 3. Runtime + import map + base, on the first line of <head>.
+    const cfg: Record<string, unknown> = { page, vendor: this.input.vendor };
+    const packages = Object.keys(this.imports).filter((k) => /^https?:/.test(this.imports[k])); if (packages.length) cfg.packages = packages;
+    if (this.input.mode === 'preview') { cfg.kv = this.input.kv || {}; cfg.root = PREVIEW_ROOT; if (ARTIFACT) cfg.hosted = true; }
+    const boot = '(function(){var pf=window.__pf||{};var cfg=pf.cfg||{};(' + pfAssets.toString() + ')(cfg,pf.urls||{});' +
+      (this.input.mode === 'preview' ? '(' + pfBridge.toString() + ')(cfg);' + PROBE_JS : '') + '})();';
+    this.out['@rt/boot.js'] = { text: boot, type: 'text/javascript' };
+    const prefix = (this.input.mode === 'preview' ? '<base href="' + PREVIEW_ROOT + dirOf(page) + '">' : '') +
+      '<script src="' + ph('@rt/boot.js') + '"><\/script>' +
+      (Object.keys(this.imports).length ? '<script type="importmap">' + JSON.stringify({ imports: this.imports }).replace(/</g, '\\u003c') + '<\/script>' : '');
+    html = injectPrefix(html, prefix);
+    return { html, files: this.out, notes: this.notes, target, page, maps: this.maps, virtual: this.virtual, cfg, imports: this.imports };
+  }
+}
+
+/** Puts the prefix on the same line as <head> (or <html>, or the doctype). */
+export function injectPrefix(html: string, prefix: string): string {
+  const m = /<head\b[^>]*>/i.exec(html) || /<html\b[^>]*>/i.exec(html) || /<!doctype[^>]*>/i.exec(html);
+  if (m) return html.slice(0, m.index + m[0].length) + prefix + html.slice(m.index + m[0].length);
+  return prefix + html;
+}
+
+export async function assemble(input: AssembleInput): Promise<AssembleResult> {
+  return new Assembler(input).run();
+}
+
+/** Maps a frame-reported location back to the source the user edited. */
+export function mapLocation(r: Pick<AssembleResult, 'maps' | 'virtual'>, file: string, line: number, col: number): { file: string; line: number; col: number } {
+  const v = r.virtual[file];
+  if (v) {
+    const o = v.map ? v.map.original(line, col) : null;
+    return { file: v.file, line: (o ? o.line : line) + v.lineOffset, col: o ? o.col : col };
+  }
+  const m = r.maps[file];
+  if (m) { const o = m.original(line, col); if (o) return { file, line: o.line, col: o.col }; }
+  return { file, line, col };
+}

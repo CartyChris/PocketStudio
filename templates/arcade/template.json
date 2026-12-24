@@ -1,0 +1,1 @@
+{ "name": "Canvas arcade", "order": 20, "blurb": "Dodge hazards and collect stars. Touch hold-buttons and tap-to-move, keyboard, pause and a saved high score.", "tags": ["Canvas", "Touch", "Game loop"], "art": "radial-gradient(circle at 72% 30%,#f472b6,#312e81 60%,#0b0d12)" }

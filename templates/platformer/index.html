@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Tiny Platformer</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="game">
+    <header class="hud">
+      <div><span class="k">Level</span> <strong id="level">1</strong></div>
+      <div><span class="k">Coins</span> <strong id="score">0</strong></div>
+      <div><span class="k">Time</span> <strong id="time">0.0</strong></div>
+      <div aria-live="polite"><span class="k">Hearts</span> <strong id="hearts">3</strong></div>
+      <button id="mute" type="button" class="pill-btn" aria-pressed="false">Sound on</button>
+      <button id="pause" type="button" class="pill-btn">Pause</button>
+    </header>
+    <div class="stage">
+      <canvas id="c" role="img" aria-label="Tiny Platformer playfield"></canvas>
+      <div class="overlay" id="overlay">
+        <h1 id="title">Tiny Platformer</h1>
+        <p id="msg">Reach the flag. Stomp enemies from above, dodge the spikes.</p>
+        <button id="start" type="button" class="big">Start</button>
+        <p class="hint">Keys: ←/→ or A/D to run, ↑ / W / Space to jump (hold for higher), P pauses. On a phone use the buttons below.</p>
+      </div>
+    </div>
+    <div class="pad" aria-label="Touch controls">
+      <button type="button" data-k="left" class="pad-btn" aria-label="Move left">◀</button>
+      <button type="button" data-k="right" class="pad-btn" aria-label="Move right">▶</button>
+      <button type="button" data-k="jump" class="pad-btn jump" aria-label="Jump">Jump</button>
+    </div>
+  </main>
+  <script src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.wasm binary
+*.gba binary
+*.nes binary
+*.ips binary
+*.o binary
+*.generated.ts linguist-generated=true
+toolchain/** linguist-vendored=true

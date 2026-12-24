@@ -1,0 +1,12 @@
+{
+  "planets": [
+    { "name": "Mercury", "kind": "rocky", "note": "Smallest planet; a year lasts 88 days." },
+    { "name": "Venus", "kind": "rocky", "note": "Hottest surface, wrapped in thick cloud." },
+    { "name": "Earth", "kind": "rocky", "note": "Liquid water and one large moon." },
+    { "name": "Mars", "kind": "rocky", "note": "Iron-rich dust gives it the red colour." },
+    { "name": "Jupiter", "kind": "gas giant", "note": "Largest planet, with a faint ring system." },
+    { "name": "Saturn", "kind": "gas giant", "note": "Bright ring system of ice and rock." },
+    { "name": "Uranus", "kind": "ice giant", "note": "Rolls on its side with thin rings." },
+    { "name": "Neptune", "kind": "ice giant", "note": "Fastest winds measured in the solar system." }
+  ]
+}

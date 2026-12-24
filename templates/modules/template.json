@@ -1,0 +1,1 @@
+{ "name": "Multi-file site", "order": 70, "blurb": "Two pages, ES modules in folders, CSS @import, an SVG asset and JSON via fetch(). One button throws so you can jump from the console to the failing line.", "tags": ["Modules", "Assets", "Multi-page"], "art": "linear-gradient(135deg,#a78bfa,#38bdf8 60%,#0f172a)" }

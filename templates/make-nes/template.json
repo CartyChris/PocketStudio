@@ -1,0 +1,1 @@
+{"name": "New NES game (ASM)", "order": 3, "blurb": "A playable NES starter in 6502 assembly. Edits rebuild a real .nes instantly.", "tags": ["Make a ROM", "ASM", "NES"], "art": "linear-gradient(135deg,#7f1d1d,#dc2626 55%,#fbbf24)"}

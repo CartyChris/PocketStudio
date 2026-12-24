@@ -1,0 +1,1 @@
+{ "name": "WebAssembly (WASI)", "order": 26, "blurb": "Run a standalone .wasm program: Rust, C, Zig, Go or SwiftWasm compiled for WASI. Stdout, stdin, arguments and exit codes work; includes a tiny sample.", "tags": ["WASM", "Rust", "Swift", "Zig"], "art": "linear-gradient(135deg,#7c3aed,#06b6d4 60%,#a3e635)" }

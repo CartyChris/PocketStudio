@@ -1,0 +1,1 @@
+{ "name": "Responsive dashboard", "order": 50, "blurb": "KPI cards, an SVG line chart, a regional bar list and a sortable, filterable table. Remembers your time range.", "tags": ["Layout", "SVG", "localStorage"], "art": "linear-gradient(120deg,#1e3a5f,#0f766e 60%,#5eead4)" }

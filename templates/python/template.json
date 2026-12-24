@@ -1,0 +1,1 @@
+{ "name": "Python playground", "order": 40, "blurb": "Real CPython 3.14 in your browser (Pyodide): a maze generator and solver printed as art. input() works too.", "tags": ["Python", "Pyodide"], "art": "linear-gradient(135deg,#3776ab,#ffd43b)" }

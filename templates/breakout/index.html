@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Neon Breakout</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="game">
+    <header class="hud">
+      <div><span class="k">Score</span> <strong id="score">0</strong></div>
+      <div><span class="k">Level</span> <strong id="level">1</strong></div>
+      <div><span class="k">Lives</span> <strong id="lives">3</strong></div>
+      <div><span class="k">Best</span> <strong id="best">0</strong></div>
+      <button id="mute" type="button" class="pill-btn" aria-pressed="false">Sound on</button>
+      <button id="pause" type="button" class="pill-btn">Pause</button>
+    </header>
+    <div class="stage">
+      <canvas id="c" role="img" aria-label="Neon Breakout playfield"></canvas>
+      <div class="overlay" id="overlay">
+        <h1 id="title">Neon Breakout</h1>
+        <p id="msg">Break every brick. Catch the falling power-ups.</p>
+        <button id="start" type="button" class="big">Start</button>
+        <p class="hint">Drag anywhere to move, tap to launch. Keys: ←/→ or A/D, Space launches and pauses.</p>
+      </div>
+    </div>
+  </main>
+  <script src="game.js"></script>
+</body>
+</html>

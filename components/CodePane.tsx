@@ -1,0 +1,334 @@
+'use client';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Icon } from './icons';
+import { IconBtn, Menu, Sheet, Empty } from './ui';
+import { bus, get, set, useS } from '@/lib/studio/state';
+import { deleteFile, flushSave, importInto, newFile, openFile, renameFile, run, setFileText, setView, toast, replaceFiles } from '@/lib/studio/actions';
+import { useMonaco as prefersMonaco, type Prefs } from '@/lib/core/prefs';
+import { baseName, dirOf, extOf, fmtBytes, isBin, mimeOf, sortPaths, type BinRef } from '@/lib/core/paths';
+import { Store, uid } from '@/lib/core/store';
+import { fromFileList } from '@/lib/import/archive';
+import { createPatch, applyPatch, engine as patchEngine, engineName, type PatchFormat } from '@/lib/wasm/patch';
+import { PATCH_EXT, byId, systemForPath } from '@/lib/emu/systems';
+import type { EditorHost, Stats } from '@/lib/editor/types';
+
+const KEYS: [string, string, string?][] = [
+  ['Tab', 'tab', 'Indent'], ['⇤', 'dedent', 'Outdent'], ['←', 'left', 'Cursor left'], ['↑', 'up', 'Cursor up'], ['↓', 'down', 'Cursor down'], ['→', 'right', 'Cursor right'],
+  ['Sel', 'sel', 'Toggle selection mode'], ['↶', 'undo', 'Undo'], ['↷', 'redo', 'Redo'], ['//', 'comment', 'Toggle comment'],
+  ['{', '{'], ['}', '}'], ['(', '('], [')', ')'], ['[', '['], [']', ']'], ['<', '<'], ['>', '>'], ['=', '='], ['"', '"'], ["'", "'"], ['`', '`'],
+  [';', ';'], [':', ':'], ['/', '/'], ['&', '&'], ['|', '|'], ['!', '!'], ['$', '$'], ['*', '*'], ['+', '+'], ['-', '-'], ['_', '_'], ['.', '.'], [',', ','], ['?', '?'], ['#', '#'], ['%', '%'], ['@', '@'], ['\\', '\\']
+];
+const REPEAT = new Set(['left', 'right', 'up', 'down']);
+
+function textFiles(): Record<string, string> {
+  const out: Record<string, string> = {}, f = get().project?.files || {};
+  for (const k in f) if (typeof f[k] === 'string') out[k] = f[k] as string;
+  return out;
+}
+
+export function CodePane() {
+  const project = useS((s) => s.project);
+  const file = useS((s) => s.file);
+  const prefs = useS((s) => s.prefs);
+  const save = useS((s) => s.save);
+  const rtErr = useS((s) => s.rtErr);
+  const visible = useS((s) => s.view === 'code');
+  const host = useRef<HTMLDivElement>(null);
+  const ed = useRef<EditorHost | null>(null);
+  const [kind, setKind] = useState<'monaco' | 'codemirror' | null>(null);
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [loadErr, setLoadErr] = useState('');
+  const [sel, setSel] = useState(false);
+  const [recent, setRecent] = useState<string[]>([]);
+  const wantMonaco = useMemo(() => (typeof window === 'undefined' ? false : prefersMonaco(prefs)), [prefs.editor]);
+  const entry = project && file ? project.files[file] : undefined;
+  const isText = typeof entry === 'string';
+
+  // Create the editor the first time the Code view is shown (and when the engine choice changes).
+  useEffect(() => {
+    if (!visible && !ed.current) return;
+    const want = wantMonaco ? 'monaco' : 'codemirror';
+    if (ed.current && ed.current.kind === want) return;
+    let dead = false;
+    ed.current?.dispose(); ed.current = null; if (host.current) host.current.innerHTML = '';
+    const events = {
+      onChange: (p: string, t: string) => setFileText(p, t),
+      onStats: setStats, onRun: () => run(), onSave: () => { flushSave(); }, onFiles: () => set({ sheet: 'files' })
+    };
+    (async () => {
+      try {
+        const h = want === 'monaco'
+          ? await (await import('@/lib/editor/monaco')).MonacoHost.create(host.current!, get().prefs, events)
+          : new (await import('@/lib/editor/codemirror')).CodeMirrorHost(host.current!, get().prefs, events);
+        if (dead) { h.dispose(); return; }
+        ed.current = h; setKind(want); setLoadErr('');
+        const s = get(); if (s.file && typeof s.project?.files[s.file] === 'string') h.open(s.file, s.project!.files[s.file] as string);
+      } catch (e) {
+        if (want === 'monaco') { setLoadErr('Monaco could not load (' + ((e as Error).message || e) + '). Using the touch editor.'); setKind(null); const p: Prefs = { ...get().prefs, editor: 'codemirror' }; set({ prefs: p }); }
+        else setLoadErr('The editor failed to load: ' + ((e as Error).message || e));
+      }
+    })();
+    return () => { dead = true; };
+  }, [visible, wantMonaco]);
+
+  useEffect(() => { if (ed.current && file && isText) ed.current.open(file, project!.files[file] as string); }, [file, project?.id, kind, isText]);
+  useEffect(() => { if (file) setRecent((r) => [file, ...r.filter((x) => x !== file && project?.files[x] !== undefined)].slice(0, 8)); }, [file, project?.id]);
+  useEffect(() => { ed.current?.setPrefs(prefs); }, [prefs]);
+  useEffect(() => { ed.current?.setError(rtErr && rtErr.path === file ? { line: rtErr.line, message: rtErr.message } : null); }, [rtErr, file, kind]);
+  useEffect(() => {
+    const a = bus.on('files', () => { const tf = textFiles(); ed.current?.sync(tf); const f = get().file; if (ed.current && f && tf[f] !== undefined) ed.current.open(f, tf[f]); });
+    const b = bus.on('reveal', (e) => { setTimeout(() => { const tf = textFiles(); if (ed.current && tf[e.path] !== undefined) { ed.current.open(e.path, tf[e.path]); ed.current.reveal(e.line, e.col); } }, 30); });
+    const c = bus.on('editorCmd', (e) => { Promise.resolve(ed.current?.cmd(e.cmd as never)).catch((x: Error) => toast(x.message)); });
+    return () => { a(); b(); c(); };
+  }, []);
+
+  const cmd = (c: 'undo' | 'redo' | 'find' | 'format' | 'comment' | 'problems') => { Promise.resolve(ed.current?.cmd(c)).catch((e) => toast((e as Error).message)); };
+
+  if (!project) {
+    return (
+      <section className="pane pane-code" aria-label="Code">
+        <Empty icon="code" title="No project open"><button type="button" className="btn primary" onClick={() => setView('projects')}>Open or create a project</button></Empty>
+      </section>
+    );
+  }
+  const tabs = recent.filter((r) => project.files[r] !== undefined);
+  const touch = kind === 'codemirror';
+  return (
+    <section className="pane pane-code" aria-label="Code">
+      <div className="bar">
+        <IconBtn icon="files" label="Files (Ctrl+P)" onClick={() => set({ sheet: 'files' })} />
+        <div className="tabs" role="tablist" aria-label="Open files">
+          {tabs.map((t) => (
+            <button key={t} type="button" role="tab" aria-selected={t === file} className={'ftab' + (t === file ? ' on' : '')} title={t} onClick={() => openFile(t)}>
+              {baseName(t)}{t === file && save === 'pending' ? <span className="dot" aria-label="unsaved" /> : null}
+            </button>
+          ))}
+        </div>
+        <IconBtn icon="undo" label="Undo" onClick={() => cmd('undo')} disabled={!isText} />
+        <IconBtn icon="redo" label="Redo" onClick={() => cmd('redo')} disabled={!isText} className="hide-xs" />
+        <IconBtn icon="search" label="Find and replace" onClick={() => cmd('find')} disabled={!isText} />
+        <Menu label="More file actions" items={[
+          { label: 'New file', icon: 'plus', run: () => newFile(file ? dirOf(file) : '') },
+          { label: 'Upload files here', icon: 'upload', run: () => set({ sheet: 'upload' }) },
+          isText ? { label: 'Format document', icon: 'wand', run: () => cmd('format') } : null,
+          isText ? { label: 'Toggle comment', icon: 'code', run: () => cmd('comment') } : null,
+          file ? { label: 'Rename or move', icon: 'pencil', run: () => renameFile(file) } : null,
+          { label: 'Make ROM patch', icon: 'rom', run: () => set({ sheet: 'patch' }) },
+          { label: 'History', icon: 'history', run: () => set({ sheet: 'history' }) },
+          file ? { label: 'Delete file', icon: 'trash', danger: true, run: () => deleteFile(file) } : null
+        ]} />
+      </div>
+      {rtErr ? (
+        <div className="rtbar" role="alert">
+          <Icon name="bug" size={18} />
+          <button type="button" className="rt-text" onClick={() => bus.emit('reveal', { path: rtErr.path, line: rtErr.line, col: rtErr.col })}>{rtErr.path}:{rtErr.line} {rtErr.message}</button>
+          <button type="button" className="btn small" onClick={() => { set({ view: 'ai' }); import('@/lib/studio/agent').then((m) => m.askAI('Fix this error: ' + rtErr.message + ' (' + rtErr.path + ':' + rtErr.line + ')', { fix: true })); }}><Icon name="spark" size={16} />Fix</button>
+          <IconBtn icon="x" label="Dismiss error" onClick={() => set({ rtErr: null })} size={16} />
+        </div>
+      ) : null}
+      {loadErr ? <p className="note warn">{loadErr}</p> : null}
+      <div className="editor-host" ref={host} hidden={!isText} />
+      {!isText && file && isBin(entry) ? <AssetView path={file} entry={entry} /> : null}
+      {!file ? <Empty icon="files" title="No file selected"><button type="button" className="btn" onClick={() => newFile()}>New file</button></Empty> : null}
+      <div className="status">
+        <span>{stats && isText ? `Ln ${stats.line}, Col ${stats.col}` : file ? mimeOf(file) : ''}</span>
+        {stats && stats.problems && isText ? <button type="button" className="link warn" onClick={() => cmd('problems')}>{stats.problems} problem{stats.problems > 1 ? 's' : ''}</button> : null}
+        <span className={'save ' + save}>{save === 'saved' ? 'Saved' : save === 'saving' ? 'Saving…' : save === 'pending' ? 'Edited' : 'Not saved'}</span>
+        <span className="muted hide-xs">{kind === 'monaco' ? 'Monaco' : 'CodeMirror'}</span>
+      </div>
+      {touch && isText ? <KeyBar onKey={(a) => { if (a === 'sel') setSel((x) => !x); ed.current?.key(a); }} sel={sel} /> : null}
+      <FilesSheet />
+      <UploadSheet />
+      <PatchSheet />
+    </section>
+  );
+}
+
+function KeyBar({ onKey, sel }: { onKey(a: string): void; sel: boolean }) {
+  const hold = useRef<{ t?: ReturnType<typeof setTimeout>; i?: ReturnType<typeof setInterval>; rep: boolean }>({ rep: false });
+  const stop = () => { clearTimeout(hold.current.t); clearInterval(hold.current.i); };
+  return (
+    <div className="keybar" aria-label="Code keys" onMouseDown={(e) => e.preventDefault()}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-act]'); hold.current.rep = false; stop();
+        if (b && REPEAT.has(b.dataset.act!)) { const act = b.dataset.act!; hold.current.t = setTimeout(() => { hold.current.rep = true; onKey(act); hold.current.i = setInterval(() => onKey(act), 55); }, 380); }
+      }}
+      onPointerUp={stop} onPointerCancel={stop} onPointerLeave={stop}
+      onClick={(e) => { const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-act]'); if (!b) return; if (hold.current.rep) { hold.current.rep = false; return; } onKey(b.dataset.act!); }}>
+      {KEYS.map(([label, act, aria]) => (
+        <button key={act} type="button" className={'key' + (aria ? ' fn' : '')} data-act={act} aria-label={aria || 'Insert ' + label} aria-pressed={act === 'sel' ? sel : undefined}>{label}</button>
+      ))}
+    </div>
+  );
+}
+
+function FilesSheet() {
+  const project = useS((s) => s.project);
+  const file = useS((s) => s.file);
+  useS((s) => s.rev);
+  const [q, setQ] = useState('');
+  if (!project) return null;
+  const paths = treeOrder(Object.keys(project.files)).filter((p) => !q || p.toLowerCase().includes(q.toLowerCase()));
+  let lastDir = '';
+  return (
+    <Sheet id="files" title={'Files in ' + project.name}>
+      <div className="row">
+        <input className="search grow" type="search" placeholder="Find a file" aria-label="Find a file" value={q} onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && paths[0]) openFile(paths[0], 'code'); }} />
+        <button type="button" className="btn" onClick={() => newFile()}><Icon name="plus" size={18} />New</button>
+      </div>
+      <ul className="tree">
+        {paths.map((p) => {
+          const d = dirOf(p), head = d !== lastDir && d ? d : null; lastDir = d;
+          const e = project.files[p];
+          return (
+            <li key={p}>
+              {head ? <div className="tree-dir">{head}</div> : null}
+              <div className={'tree-row' + (p === file ? ' on' : '')} style={{ paddingLeft: 10 + (d ? 14 : 0) }}>
+                <button type="button" className="tree-name" onClick={() => openFile(p, 'code')}>
+                  <span className={'ext ext-' + extOf(p)}>{extOf(p).slice(0, 4) || '·'}</span>{baseName(p)}
+                  <span className="muted small">{isBin(e) ? fmtBytes(e.size) : ''}</span>
+                </button>
+                <Menu label={'Actions for ' + p} items={[
+                  { label: 'Rename or move', icon: 'pencil', run: () => renameFile(p) },
+                  { label: 'Download', icon: 'download', run: () => downloadEntry(p) },
+                  { label: 'Delete', icon: 'trash', danger: true, run: () => deleteFile(p) }
+                ]} />
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {!paths.length ? <p className="muted">No files match.</p> : null}
+    </Sheet>
+  );
+}
+
+/** Folders in path order, each folder's files before its subfolders; index.html first at the root. */
+export function treeOrder(paths: string[]): string[] {
+  const rootRank = new Map(sortPaths(paths.filter((p) => !p.includes('/'))).map((p, i) => [p, i]));
+  return paths.slice().sort((a, b) => {
+    const da = dirOf(a), db = dirOf(b);
+    if (da !== db) return da.localeCompare(db);
+    if (!da) return rootRank.get(a)! - rootRank.get(b)!;
+    return a.localeCompare(b);
+  });
+}
+
+async function downloadEntry(p: string) {
+  const e = get().project?.files[p]; if (e === undefined) return;
+  const blob = isBin(e) ? await Store.getBlob(e.id) : new Blob([e], { type: mimeOf(p) });
+  if (!blob) { toast('File data is missing.', 'bad'); return; }
+  const { download } = await import('@/lib/import/archive');
+  download(blob, baseName(p));
+}
+
+function UploadSheet() {
+  const file = useS((s) => s.file);
+  const [dir, setDir] = useState('');
+  const inp = useRef<HTMLInputElement>(null), dirInp = useRef<HTMLInputElement>(null);
+  useEffect(() => { setDir(file ? dirOf(file) : ''); }, [file]);
+  const go = async (fl: FileList | File[] | null) => { if (!fl?.length) return; await importInto(await fromFileList(fl), dir.replace(/^\/+/, ''), 'Upload'); set({ sheet: null }); };
+  return (
+    <Sheet id="upload" title="Upload files">
+      <div className="stack">
+        <label className="field"><span>Into folder (blank for the project root)</span><input value={dir} onChange={(e) => setDir(e.target.value)} placeholder="assets/" autoCapitalize="off" /></label>
+        <p className="muted small">Images, audio, fonts, game builds (.wasm, .pck, .data), ROMs and patches are stored as files up to 512 MB each. A ZIP is unpacked.</p>
+        <div className="row">
+          <button type="button" className="btn primary" onClick={() => inp.current?.click()}><Icon name="upload" size={18} />Choose files</button>
+          <button type="button" className="btn" onClick={() => dirInp.current?.click()}><Icon name="folderOpen" size={18} />Choose folder</button>
+        </div>
+        <input ref={inp} type="file" multiple hidden onChange={async (e) => {
+          const fl = Array.from(e.target.files || []); e.target.value = '';   // copy first: clearing the input empties its live FileList
+          if (fl?.length === 1 && /\.zip$/i.test(fl[0].name)) { const { readZip } = await import('@/lib/import/archive'); await importInto(await readZip(new Uint8Array(await fl[0].arrayBuffer())), dir, 'ZIP import'); set({ sheet: null }); }
+          else go(fl);
+        }} />
+        <input ref={dirInp} type="file" hidden {...({ webkitdirectory: '', directory: '' } as object)} onChange={(e) => { go(e.target.files); e.target.value = ''; }} />
+      </div>
+    </Sheet>
+  );
+}
+
+function AssetView({ path, entry }: { path: string; entry: BinRef }) {
+  const [url, setUrl] = useState('');
+  const [hex, setHex] = useState('');
+  useEffect(() => {
+    let u = '', dead = false;
+    Store.getBlob(entry.id).then(async (b) => {
+      if (!b || dead) return;
+      u = URL.createObjectURL(b); setUrl(u);
+      const head = new Uint8Array(await b.slice(0, 256).arrayBuffer());
+      const rows: string[] = [];
+      for (let i = 0; i < head.length; i += 16) {
+        const r = head.subarray(i, i + 16);
+        rows.push(i.toString(16).padStart(6, '0') + '  ' + Array.from(r, (x) => x.toString(16).padStart(2, '0')).join(' ').padEnd(48) + ' ' + Array.from(r, (x) => (x >= 32 && x < 127 ? String.fromCharCode(x) : '.')).join(''));
+      }
+      setHex(rows.join('\n'));
+    });
+    return () => { dead = true; if (u) URL.revokeObjectURL(u); };
+  }, [entry.id]);
+  const m = entry.mime, sysId = systemForPath(path), rom = sysId ? (sysId === 'auto' ? { name: 'Game or disc image' } : byId(sysId)) : null;
+  return (
+    <div className="asset">
+      <div className="asset-stage">
+        {m.startsWith('image/') && url ? <img src={url} alt={path} className="checker" /> : null}
+        {m.startsWith('audio/') && url ? <audio controls src={url} /> : null}
+        {m.startsWith('video/') && url ? <video controls src={url} playsInline /> : null}
+        {!/^(image|audio|video)\//.test(m) ? <div className="asset-glyph">{(extOf(path) || 'bin').toUpperCase()}</div> : null}
+      </div>
+      <div className="asset-meta">
+        <strong className="mono">{path}</strong>
+        <span className="muted">{m}, {fmtBytes(entry.size)}{rom ? ' — ' + rom.name + ' ROM' : ''}</span>
+        <div className="row wrap">
+          {rom || PATCH_EXT.includes(extOf(path)) ? <button type="button" className="btn primary" onClick={() => { set({ page: rom ? path : get().page, view: 'preview' }); bus.emit('run', {}); }}><Icon name="play" size={18} />Run</button> : null}
+          {rom ? <button type="button" className="btn accent" onClick={() => set({ sheet: 'romlab', romlab: path })}><Icon name="wand" size={18} />ROM Lab</button> : null}
+          <button type="button" className="btn" onClick={() => downloadEntry(path)}><Icon name="download" size={18} />Download</button>
+          <button type="button" className="btn" onClick={() => renameFile(path)}><Icon name="pencil" size={18} />Rename</button>
+          <button type="button" className="btn danger" onClick={() => deleteFile(path)}><Icon name="trash" size={18} />Delete</button>
+        </div>
+        {hex ? <pre className="hex" aria-label="First 256 bytes">{hex}</pre> : null}
+      </div>
+    </div>
+  );
+}
+
+/** Create IPS/UPS/BPS from an original and a modified binary (Rust WASM core, TypeScript fallback). */
+function PatchSheet() {
+  const project = useS((s) => s.project);
+  useS((s) => s.rev);
+  const [a, setA] = useState(''), [b, setB] = useState(''), [fmt, setFmt] = useState<PatchFormat>('bps');
+  const bins = project ? sortPaths(Object.keys(project.files)).filter((p) => isBin(project.files[p]) && !PATCH_EXT.includes(extOf(p))) : [];
+  const [busy, setBusy] = useState(false);
+  async function make() {
+    const p = get().project; if (!p) return;
+    const ea = p.files[a], eb = p.files[b];
+    if (!isBin(ea) || !isBin(eb)) return;
+    setBusy(true);
+    try {
+      const [ba, bb] = await Promise.all([Store.getBlob(ea.id), Store.getBlob(eb.id)]);
+      const pa = new Uint8Array(await ba!.arrayBuffer()), pb = new Uint8Array(await bb!.arrayBuffer());
+      const out = createPatch(fmt, pa, pb);
+      const check = applyPatch(pa, out);
+      if (check.length !== pb.length || check.some((x, i) => x !== pb[i])) throw new Error('verification failed');
+      const name = b.replace(/\.[^.]+$/, '') + '.' + fmt, id = uid();
+      await Store.putBlob(id, new Blob([out as BlobPart]));
+      replaceFiles({ ...p.files, [name]: { bin: true, id, size: out.length, mime: 'application/octet-stream' } }, name);
+      toast('Created ' + name + ' (' + fmtBytes(out.length) + ', verified, ' + engineName(patchEngine) + ').', 'ok');
+      set({ sheet: null });
+    } catch (e) { toast('Could not make the patch: ' + (e as Error).message, 'bad'); }
+    setBusy(false);
+  }
+  return (
+    <Sheet id="patch" title="Make a ROM patch">
+      {bins.length < 2 ? <p className="muted">Upload the original ROM and your modified copy first. The patch holds only the differences, so you can share a mod without sharing the game.</p> : (
+        <div className="stack">
+          <label className="field"><span>Original</span><select value={a} onChange={(e) => setA(e.target.value)}><option value="">Choose…</option>{bins.map((x) => <option key={x}>{x}</option>)}</select></label>
+          <label className="field"><span>Modified</span><select value={b} onChange={(e) => setB(e.target.value)}><option value="">Choose…</option>{bins.filter((x) => x !== a).map((x) => <option key={x}>{x}</option>)}</select></label>
+          <label className="field"><span>Format</span><select value={fmt} onChange={(e) => setFmt(e.target.value as PatchFormat)}><option value="bps">BPS (recommended, checksummed)</option><option value="ups">UPS</option><option value="ips">IPS (up to 16 MB)</option></select></label>
+          <button type="button" className="btn primary" disabled={!a || !b || busy} onClick={make}><Icon name="rom" size={18} />{busy ? 'Working…' : 'Create patch'}</button>
+        </div>
+      )}
+    </Sheet>
+  );
+}

@@ -1,0 +1,1 @@
+{ "name": "To-do app", "order": 60, "blurb": "Add, edit, complete and filter tasks with keyboard shortcuts. Saved in local storage.", "tags": ["Forms", "Persistence"], "art": "linear-gradient(135deg,#fbbf24,#f97316 55%,#7c2d12)" }

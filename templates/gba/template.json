@@ -1,0 +1,1 @@
+{ "name": "GBA homebrew + mod", "order": 80, "blurb": "Spark Catcher, a tiny Game Boy Advance game made for PocketStudio, plus an IPS colour mod. Play it, patch it, read its C source.", "tags": ["Emulator", "ROM patch", "C"], "art": "linear-gradient(135deg,#4c1d95,#6d28d9 45%,#22d3ee)" }

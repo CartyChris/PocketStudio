@@ -1,0 +1,123 @@
+'use client';
+import { ARTIFACT, asset } from '@/lib/core/env';
+import { useEffect } from 'react';
+import { Icon, type IconName } from './icons';
+import { DialogHost, Toasts } from './ui';
+import { ProjectsPane } from './ProjectsPane';
+import { CodePane } from './CodePane';
+import { PreviewPane } from './PreviewPane';
+import { PortSheet } from './PortSheet';
+import { StarterSheet } from './StarterSheet';
+import { AIPane } from './AIPane';
+import { TerminalPane } from './TerminalPane';
+import { SettingsPane } from './SettingsPane';
+import { HistorySheet } from './HistorySheet';
+import { RomLab } from './RomLab';
+import SoundLab from './SoundLab';
+import PixelStudio from './PixelStudio';
+import EngineLab from './EngineLab';
+import { MOD, Palette, togglePalette } from './Palette';
+import { get, set, useS, type View } from '@/lib/studio/state';
+import { flushSave, init, openFile, replaceFiles, run, setView, toast } from '@/lib/studio/actions';
+
+const NAV: [View, string, IconName][] = [['projects', 'Projects', 'projects'], ['code', 'Code', 'code'], ['preview', 'Preview', 'play'], ['ai', 'AI', 'spark'], ['terminal', 'Terminal', 'terminal']];
+
+export default function Studio() {
+  const boot = useS((s) => s.boot);
+  const view = useS((s) => s.view);
+  const name = useS((s) => s.project?.name);
+  const save = useS((s) => s.save);
+  const aiBusy = useS((s) => s.ai.busy);
+  const errors = useS((s) => s.errorsSinceRun);
+  const proposal = useS((s) => !!s.ai.proposal);
+
+  useEffect(() => {
+    init().catch((e) => { console.error(e); set({ boot: 'ready' }); });
+    // Ctrl/⌘+K opens the command palette from anywhere, including inside the editor (capture phase, before Monaco).
+    const pal = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k' && !get().dialog) {
+        e.preventDefault(); e.stopPropagation();
+        togglePalette();
+      }
+    };
+    addEventListener('keydown', pal, true);
+    const k = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod || get().dialog) return;
+      const key = e.key.toLowerCase();
+      if (key === 'enter') { e.preventDefault(); run(); }
+      else if (key === 's') { e.preventDefault(); flushSave(); }
+      else if (key === 'i' && !e.shiftKey) { e.preventDefault(); setView('ai'); setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(), 30); }
+      else if (key === 'p' && get().project) { e.preventDefault(); set({ view: get().view === 'preview' ? 'code' : get().view, sheet: 'files' }); }
+    };
+    addEventListener('keydown', k);
+    // Hide the bottom navigation while the on-screen keyboard is up, so the editor keeps its room.
+    const vv = window.visualViewport;
+    let tall = 0, wide = innerWidth;
+    const onVV = () => { if (!vv) return; if (innerWidth !== wide) { wide = innerWidth; tall = 0; } tall = Math.max(tall, vv.height); const up = tall - vv.height > 140 && matchMedia('(pointer: coarse)').matches; const r = document.querySelector('.app'); if (r) { if (up) r.setAttribute('data-kb', ''); else r.removeAttribute('data-kb'); } };
+    vv?.addEventListener('resize', onVV); onVV();
+    // A small documented console API (power users, automation, tests).
+    (window as unknown as { PocketStudio: object }).PocketStudio = Object.freeze({
+      version: '3.0',
+      files: () => Object.keys(get().project?.files || {}),
+      file: (path: string) => { const e = get().project?.files[path]; return typeof e === 'string' ? e : null; },
+      setFile: (path: string, text: string) => { const p = get().project; if (!p || typeof p.files[path] !== 'string') return false; replaceFiles({ ...p.files, [path]: String(text) }); return true; },
+      run: () => run(),
+      logs: () => get().logs.map((l) => l.level + ': ' + l.text),
+      open: (path: string) => openFile(path, 'code')
+    });
+    addEventListener('pf-toast', (e) => toast(String((e as CustomEvent).detail || ''), 'bad'));
+    if (!ARTIFACT && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js').catch(() => {});
+    return () => { removeEventListener('keydown', k); removeEventListener('keydown', pal, true); vv?.removeEventListener('resize', onVV); };
+  }, []);
+
+  return (
+    <div className="app" data-view={view}>
+      <h1 className="sr-only">PocketStudio</h1>
+      <header className="top">
+        <button type="button" className="brand" onClick={() => setView('projects')} aria-label="PocketStudio projects">
+          <img src={asset('icons/icon.svg')} alt="" width={30} height={30} />
+          <span className="brand-text">
+            <span className="brand-name">{name || 'PocketStudio'}</span>
+            {name ? <span className={'save-dot ' + save} aria-label={save === 'saved' ? 'Saved' : save === 'error' ? 'Not saved' : 'Saving'} /> : null}
+          </span>
+        </button>
+        <div className="grow" />
+        <button type="button" className="ibtn" aria-label={'Search and commands (' + MOD + 'K)'} title={'Search and commands (' + MOD + 'K)'} onClick={() => togglePalette()}><Icon name="search" /></button>
+        {name ? <button type="button" className="btn primary run top-run" onClick={() => { run(); if (innerWidth < 1000 && get().view !== 'preview') setView('preview'); }}><Icon name="play" size={16} />Run</button> : null}
+        <button type="button" className={'ibtn' + (view === 'settings' ? ' on' : '')} aria-label="Settings" title="Settings" onClick={() => setView(view === 'settings' ? (get().project ? 'code' : 'projects') : 'settings')}><Icon name="settings" /></button>
+      </header>
+      <nav className="nav" aria-label="Main">
+        {NAV.map(([v, label, icon]) => (
+          <button key={v} type="button" className={'nav-btn' + (view === v ? ' on' : '')} aria-current={view === v ? 'page' : undefined} onClick={() => setView(v)}>
+            <span className="nav-ico"><Icon name={icon} size={22} />
+              {v === 'ai' && (aiBusy || proposal) ? <span className={'nav-dot' + (aiBusy ? ' pulse' : '')} /> : null}
+              {v === 'preview' && errors ? <span className="nav-dot bad" /> : null}
+            </span>
+            <span className="nav-label">{label}</span>
+          </button>
+        ))}
+        <button type="button" className={'nav-btn rail-only' + (view === 'settings' ? ' on' : '')} onClick={() => setView('settings')}><span className="nav-ico"><Icon name="settings" size={22} /></span><span className="nav-label">Settings</span></button>
+      </nav>
+      <main className="panes">
+        <ProjectsPane />
+        <CodePane />
+        <PreviewPane />
+        <AIPane />
+        <TerminalPane />
+        <SettingsPane />
+      </main>
+      <HistorySheet />
+      <RomLab />
+      <SoundLab />
+      <PixelStudio />
+      <EngineLab />
+      <StarterSheet />
+      <PortSheet />
+      <Palette />
+      <DialogHost />
+      <Toasts />
+      {boot === 'loading' ? <div className="splash" aria-live="polite"><img src={asset('icons/icon.svg')} alt="" width={84} height={84} /><span>Opening your workshop…</span></div> : null}
+    </div>
+  );
+}

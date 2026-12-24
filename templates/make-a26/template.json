@@ -1,0 +1,1 @@
+{"name": "New Atari 2600 game (ASM)", "order": 5, "blurb": "A playable Atari 2600 starter in 6502 assembly, with the classic scanline kernel.", "tags": ["Make a ROM", "ASM", "Atari"], "art": "linear-gradient(135deg,#431407,#ea580c 55%,#fde68a)"}
