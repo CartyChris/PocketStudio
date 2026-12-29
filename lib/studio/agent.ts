@@ -16,7 +16,7 @@ import type { ProjectKind } from '../agent/prompt';
 import type { StudioBridge } from '../agent/tools-studio';
 import type { Tool, ToolContext } from '../agent/types';
 import { AI_IDLE, bus, get, set, setAI, type AgentItem, type AgentView } from './state';
-import { send } from './ai';
+import { plainText, send } from './ai';
 import { checkpoint, createProject, flushSave, markDirty, recentErrors, replaceFiles, toast } from './actions';
 
 let ctrl: AbortController | null = null, sayId = 0;
@@ -99,6 +99,12 @@ export function describe(tool: string, a: Record<string, unknown>): string {
 export async function askAI(prompt: string, opts: { fix?: boolean; images?: string[] } = {}): Promise<void> {
   if (!get().prefs.aiAgent) return send(prompt, opts);
   return runTask(prompt.trim() || 'Fix the errors shown in the preview.', { images: opts.images ?? get().ai.images, errors: opts.fix ? recentErrors() : [] });
+}
+
+/** Sends the last message again when it never got an answer, for example because the page was closed. */
+export async function resend(): Promise<void> {
+  const p = get().project, m = p?.chat?.[p.chat.length - 1]; if (!p?.chat || m?.role !== 'user' || get().ai.busy) return;
+  p.chat = p.chat.slice(0, -1); markDirty(); await askAI(plainText(m.content));
 }
 
 /** Goes on with the run that was interrupted in this project. */

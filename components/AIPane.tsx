@@ -7,7 +7,7 @@ import { RichText } from './RichText';
 import { get, set, setAI, useS } from '@/lib/studio/state';
 import { setPrefs, toast } from '@/lib/studio/actions';
 import { apply, canRetry, clearChat, reject, repair, retry, rewind, stop } from '@/lib/studio/ai';
-import { askAI, say, stopAgent } from '@/lib/studio/agent';
+import { askAI, resend, say, stopAgent } from '@/lib/studio/agent';
 import { AgentPanel } from './AgentPanel';
 import { Delay, Offer, Queue, ResumeCard, Thought, UsageLine } from './AIStatus';
 import { usageText, type Usage } from '@/lib/ai/usage';
@@ -120,6 +120,7 @@ function Chat() {
         <Queue send={(t) => void askAI(t)} />
         <ResumeCard />
         {ai.error ? <div className="note bad" role="alert">{ai.error}{canRetry() ? <button type="button" className="link" onClick={() => void retry()}>Try again</button> : null}<button type="button" className="link" onClick={() => setAI({ error: null })}>Dismiss</button></div> : null}
+        {!ai.busy && !ai.error && !project?.agentRun && chat[chat.length - 1]?.role === 'user' ? <div className="note">This message got no answer.<button type="button" className="link" onClick={() => void resend()}>Send it again</button></div> : null}
         {ai.proposal ? <Review changes={ai.proposal} cut={ai.cut} /> : null}
       </div>
       <form className="composer" onSubmit={(e) => { e.preventDefault(); go(); }}>

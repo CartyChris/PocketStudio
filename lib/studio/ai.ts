@@ -145,12 +145,14 @@ export async function repair(paths: string[]): Promise<void> {
   await send('Some of your edits did not match the current files and were skipped:\n' + bad.join('\n') + '\nSend only those changes again. Copy the SEARCH lines exactly from the files as they are now.');
 }
 
+/** A message as it was typed, without the notes about what was attached. */
+export const plainText = (s: string): string => s.replace(/\n\[(selected element: |\d+ images? attached)[^\n]*\]/g, '');
 /** Takes the conversation back to just before one of the person's messages and hands its text to the composer. Files stay
     as they are (History undoes those). */
 export function rewind(index: number): void {
   const p = get().project, before = p?.chat || [], m = before[index]; if (!p || get().ai.busy || m?.role !== 'user') return;
   p.chat = before.slice(0, index); markDirty(); setAI({ agent: null, error: null });
-  dispatchEvent(new CustomEvent('pf-ai-draft', { detail: m.content.replace(/\n\[(selected element: |\d+ images? attached)[^\n]*\]/g, '') }));
+  dispatchEvent(new CustomEvent('pf-ai-draft', { detail: plainText(m.content) }));
   toast('Edit your message and send it again. Your files are unchanged.', '', { label: 'Undo', run: () => { const q = get().project; if (q?.id === p.id && (q.chat || []).length === index) { q.chat = before; markDirty(); } } });
 }
 /** Can the last message be sent again as it was? */
