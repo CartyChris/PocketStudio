@@ -11,7 +11,7 @@ import type { Device } from '@/lib/core/prefs';
 
 export async function saveBlob(blob: Blob, name: string) {
   const { download } = await import('@/lib/import/archive');
-  download(blob, name); toast(name + ' saved.', 'ok');
+  if (await download(blob, name)) toast(name + ' saved.', 'ok');
 }
 
 /** A width or height that takes effect when it is a usable number, on Enter or when the field is left. */
