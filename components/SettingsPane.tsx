@@ -5,7 +5,7 @@ import { engineName } from '@/lib/wasm/patch';
 import { Icon } from './icons';
 import { Seg, Switch } from './ui';
 import { set, useS } from '@/lib/studio/state';
-import { confirm, refreshList, setPrefs, toast } from '@/lib/studio/actions';
+import { deleteEverything, setPrefs, toast } from '@/lib/studio/actions';
 import { THEMES, themeById } from '@/lib/core/themes';
 import { Store } from '@/lib/core/store';
 import { fmtBytes } from '@/lib/core/paths';
@@ -99,8 +99,8 @@ export function SettingsPane() {
         <p className="muted small">Projects live in this browser (IndexedDB). {usage ? 'Using ' + fmtBytes(usage.usage) + (usage.quota ? ' of about ' + fmtBytes(usage.quota) : '') + '.' : ''} {persisted ? 'Protected from automatic clean-up.' : ''}</p>
         <div className="row wrap">
           {!persisted ? <button type="button" className="btn small" onClick={async () => { const ok = await Store.persist(); setPersisted(ok); toast(ok ? 'Storage protected.' : 'The browser declined. Installing the app usually allows it.', ok ? 'ok' : ''); }}>Protect my projects</button> : null}
-          <button type="button" className="btn small" onClick={async () => { const n = await Store.gcBlobs(); toast(n ? 'Freed ' + n + ' unused file' + (n > 1 ? 's' : '') + '.' : 'Nothing to clean up.'); Store.usage().then(setUsage); }}>Clean up unused files</button>
-          <button type="button" className="btn small danger" onClick={async () => { if (await confirm('Delete everything?', 'All projects, files and history in this browser will be removed. This cannot be undone.', 'Delete everything', true)) { await Store.clearAll(); set({ project: null, file: null }); await refreshList(); toast('All local data deleted.'); } }}>Delete all data</button>
+          <button type="button" className="btn small" onClick={async () => { const n = await Store.gcBlobs(); toast(n < 0 ? 'Nothing was removed: PocketStudio may be open in another tab. Close it and try again.' : n ? 'Freed ' + n + ' unused file' + (n > 1 ? 's' : '') + '.' : 'Nothing to clean up.'); Store.usage().then(setUsage); }}>Clean up unused files</button>
+          <button type="button" className="btn small danger" onClick={async () => { await deleteEverything(); Store.usage().then(setUsage); }}>Delete all data</button>
         </div>
 
         {ARTIFACT ? (

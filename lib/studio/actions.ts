@@ -1,5 +1,7 @@
 /* Studio actions: projects, files, saving, history, preview logs, dialogs. */
 import { Store, uid, explain, type Project } from '../core/store';
+import { revOf, type ConflictError, type ConflictWhy } from '../core/safekeeping';
+import type { TabMessage } from '../core/tabs';
 import { ENTRY, LIMITS, cleanPath, isBin, projectBytes, sortPaths, mimeOf, type FileMap } from '../core/paths';
 import { loadPrefs, savePrefs, type Prefs } from '../core/prefs';
 import { applyTheme, themeById } from '../core/themes';
@@ -30,8 +32,8 @@ export async function ask(title: string, label: string, value = '', opts: Partia
   const v = await dialog({ title, message: opts.message, ok: opts.ok || 'OK', input: { label, value, placeholder: opts.placeholder, multiline: opts.multiline, type: opts.type } });
   return typeof v === 'string' ? v : null;
 }
-export async function confirm(title: string, message: string, ok = 'OK', danger = false): Promise<boolean> {
-  return (await dialog({ title, message, ok, danger })) === true;
+export async function confirm(title: string, message: string, ok = 'OK', danger = false, careful = false): Promise<boolean> {
+  return (await dialog({ title, message, ok, danger, careful })) === true;
 }
 
 /* ----- prefs, theme, view ----- */
@@ -87,9 +89,11 @@ export async function init(): Promise<void> {
   applyTheme(themeById(prefs.theme), prefs.accent);
   applyRootPrefs(prefs);
   set({ prefs, isolated: typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated });
+  Store.onOther = heard;
+  Store.holds = () => { const p = get().project; return p ? [p.files] : []; };
   const mode = await Store.init();
   set({ storeMode: mode, storeNote: Store.lastError });
-  Store.gcBlobs().catch(() => {});
+  Store.purgeExpired().catch(() => 0).then(() => Store.gcBlobs()).catch(() => {});
   loadCore().then((engine) => set({ engine }));
   const oauth = await finishOAuth();
   await refreshAI(oauth?.ok ? 'openrouter' : null);
@@ -100,33 +104,49 @@ export async function init(): Promise<void> {
   else if (oauth?.ok) set({ view: 'ai' });
   set({ boot: 'ready' });
   addEventListener('pagehide', () => { flushSave(); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); });
-  addEventListener('beforeunload', (e) => { if (get().prefs.warnLeave && (get().save === 'pending' || get().save === 'saving' || get().ai.busy)) e.preventDefault(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); else void catchUp(); });
+  addEventListener('beforeunload', (e) => { if (get().prefs.warnLeave && (get().save !== 'saved' || get().ai.busy)) e.preventDefault(); });
 }
 
 /* ----- projects ----- */
 function metaOf(p: Project): Meta {
-  return { id: p.id, name: p.name, template: p.template, updatedAt: p.updatedAt, files: Object.keys(p.files).length, bytes: projectBytes(p.files), entry: detectTarget(p.files).why };
+  return { id: p.id, name: p.name, template: p.template, updatedAt: p.updatedAt, files: Object.keys(p.files).length, bytes: projectBytes(p.files), entry: detectTarget(p.files).why, createdAt: p.createdAt, deletedAt: p.deletedAt };
 }
 export async function refreshList(): Promise<void> {
-  try { set({ projects: (await Store.list()).map(metaOf) }); }
+  try { const { live, trash } = await Store.shelves(); set({ projects: live.map(metaOf), trash: trash.map(metaOf) }); }
   catch (e) { toast('Could not read projects: ' + explain(e), 'bad'); }
 }
+/** The stored revision this tab's copy of a project started from. A save is refused when the stored one is newer. */
+const base = new Map<string, number>();
+const CLOSED = { project: null, file: null, save: 'saved', saveErr: null, conflict: null } as const;
+
+/** Saves the open project before something else takes its place. False: it could not be saved and the person stays. */
+export async function safeToLeave(): Promise<boolean> {
+  if (await flushSave()) return true;
+  if (get().conflict) { set({ sheet: 'conflict' }); return false; }
+  if (!(await confirm('Leave without saving?', 'The latest changes in "' + (get().project?.name || '') + '" could not be saved. Cancel and download a ZIP to keep them.', 'Leave without saving', true, true))) return false;
+  set(CLOSED);
+  return true;
+}
 export async function openProject(id: string, view: View = 'code'): Promise<boolean> {
-  await flushSave();
+  if (get().project?.id === id && !(await flushSave())) {      // never swap unsaved work for the older stored version
+    set({ view }); if (view === 'preview') bus.emit('run', { reason: 'open' });
+    return true;
+  }
+  if (!(await safeToLeave())) return false;
   const p = await Store.get(id).catch(() => undefined);
-  if (!p) { toast('That project could not be opened.', 'bad'); return false; }
+  if (!p || p.deletedAt) { toast('That project could not be opened.', 'bad'); void refreshList(); return false; }
   const target = detectTarget(p.files);
   // ROM projects open on the game's code rather than on rom.json.
   const romCode = target.path === 'rom.json' ? ['main.c', 'main.asm'].find((f) => typeof p.files[f] === 'string') : undefined;
   const file = p.lastFile && p.files[p.lastFile] !== undefined ? p.lastFile : romCode || (typeof p.files[target.path] === 'string' ? target.path : sortPaths(Object.keys(p.files)).find((f) => typeof p.files[f] === 'string') || null);
-  set((s) => ({ project: p, file, rev: s.rev + 1, logs: [], errorsSinceRun: 0, rtErr: null, picked: null, page: '', patch: '', save: 'saved', view, ai: { ...s.ai, proposal: null, stream: '', error: null } }));
+  base.set(id, revOf(p));
+  set((s) => ({ project: p, file, rev: s.rev + 1, logs: [], errorsSinceRun: 0, rtErr: null, picked: null, page: '', patch: '', save: 'saved', saveErr: null, conflict: null, view, ai: { ...s.ai, proposal: null, stream: '', error: null } }));
   setPrefs({ lastProject: id });
   bus.emit('files', {});
   if (view === 'preview' || (get().prefs.autoRun && view === 'code')) bus.emit('run', { reason: 'open' });
   return true;
 }
-export function closeProject(): void { flushSave(); set({ project: null, file: null, view: 'projects' }); }
 
 async function uniqueName(name: string): Promise<string> {
   const names = new Set(get().projects.map((p) => p.name.toLowerCase()));
@@ -135,11 +155,12 @@ async function uniqueName(name: string): Promise<string> {
   while (names.has(n.toLowerCase())) n = base + ' ' + i++;
   return n;
 }
-export async function createProject(name: string, files: FileMap, template: string | null, view: View = 'code'): Promise<Project | null> {
+export async function createProject(name: string, files: FileMap, template: string | null, view: View = 'code', more: Partial<Pick<Project, 'chat' | 'kv' | 'emu' | 'lastFile'>> = {}): Promise<Project | null> {
   if (get().projects.length >= LIMITS.projects) { toast('You have ' + LIMITS.projects + ' projects. Delete some first.', 'bad'); return null; }
+  if (!(await safeToLeave())) return null;
   const now = Date.now();
-  const p: Project = { id: uid(), name: await uniqueName(name), template, createdAt: now, updatedAt: now, files, kv: {}, chat: [] };
-  try { await Store.put(p); } catch (e) { toast('Could not create the project: ' + explain(e), 'bad'); return null; }
+  const p: Project = { id: uid(), name: await uniqueName(name), template, createdAt: now, updatedAt: now, files, kv: {}, chat: [], ...more };
+  try { await Store.put(p, null); } catch (e) { toast('Could not create the project: ' + explain(e), 'bad'); return null; }
   await refreshList();
   await openProject(p.id, view);
   return p;
@@ -157,7 +178,8 @@ export async function templateFiles(t: TemplateDef): Promise<FileMap> {
 export async function createFromTemplate(id: string, name?: string): Promise<void> {
   const t = TEMPLATES.find((x) => x.id === id);
   if (!t) return;
-  const p = await createProject(name || t.name, await templateFiles(t), t.name, id === 'blank' ? 'code' : 'preview');
+  const files = await templateFiles(t).catch((e) => { toast('Could not create the project: ' + explain(e), 'bad'); return null; });
+  const p = files && await createProject(name || t.name, files, t.name, id === 'blank' ? 'code' : 'preview');
   if (p && id !== 'blank') bus.emit('run', { reason: 'template' });
 }
 /** A new project from one of the console example games (vendor/starters). */
@@ -170,48 +192,161 @@ export async function renameProject(id: string): Promise<void> {
   const cur = get().projects.find((p) => p.id === id); if (!cur) return;
   const name = await ask('Rename project', 'Name', cur.name, { ok: 'Rename' });
   if (!name || !name.trim() || name.trim() === cur.name) return;
-  const p = get().project?.id === id ? get().project! : await Store.get(id);
-  if (!p) return;
-  p.name = name.trim().slice(0, 60);
-  await Store.put(p); if (get().project?.id === id) set({ project: { ...p } });
+  const to = name.trim().slice(0, 60);
+  if (get().project?.id === id) { set((s) => ({ project: { ...s.project!, name: to } })); markDirty(); await flushSave(); }
+  else {
+    try { const p = await Store.get(id); if (p && !p.deletedAt) await Store.put({ ...p, name: to }, revOf(p)); }
+    catch (e) { toast('Could not rename: ' + explain(e), 'bad'); }
+  }
   await refreshList();
 }
+/** A full copy: files, chat, saves and emulator settings. Checkpoints stay with the original. */
 export async function duplicateProject(id: string): Promise<void> {
-  await flushSave();
+  if (!(await safeToLeave())) return;
   const p = await Store.get(id); if (!p) return;
-  await createProject(p.name + ' copy', { ...p.files }, p.template, 'projects');
+  if (!(await createProject(p.name.slice(0, 50) + ' copy', { ...p.files }, p.template, 'projects', { chat: p.chat || [], kv: p.kv || {}, emu: p.emu, lastFile: p.lastFile }))) return;
   set({ view: 'projects' });
   toast('Duplicated.', 'ok');
 }
+
+/* ----- recently deleted ----- */
 export async function deleteProject(id: string): Promise<void> {
   const cur = get().projects.find((p) => p.id === id); if (!cur) return;
-  if (!(await confirm('Delete "' + cur.name + '"?', 'This removes the project, its files and its history from this browser. Export a ZIP first if you want a copy.', 'Delete', true))) return;
-  try { await Store.del(id); } catch (e) { toast('Could not delete: ' + explain(e), 'bad'); return; }
-  if (get().project?.id === id) set({ project: null, file: null });
+  const open = get().project?.id === id;
+  if (open && !(await safeToLeave())) return;
+  try { await Store.del(id); }
+  catch (e) {
+    if (!(e as { full?: boolean }).full) { toast('Could not delete: ' + explain(e), 'bad'); return; }
+    if (!(await confirm('Delete "' + cur.name + '" for good?', 'Storage is full, so it cannot be kept in Recently deleted. This cannot be undone.', 'Delete for good', true, true))) return;
+    try { await Store.purge([id], true); } catch (x) { toast('Could not delete: ' + explain(x), 'bad'); return; }
+    if (open) set(CLOSED);
+    await refreshList(); toast('Deleted for good.'); return;
+  }
+  if (open) set(CLOSED);
   await refreshList();
-  toast('Deleted.', 'ok');
+  toast('Moved "' + cur.name + '" to Recently deleted.', '', { label: 'Undo', run: () => { void restoreProject(id, open); } });
+}
+export async function restoreProject(id: string, open = false): Promise<void> {
+  let p: Project | null = null;
+  try { p = await Store.restore(id); } catch (e) { toast('Could not restore: ' + explain(e), 'bad'); return; }
+  await refreshList();
+  if (!p) { toast('That project is no longer in Recently deleted.', 'bad'); return; }
+  toast('"' + p.name + '" is back.', 'ok');
+  if (open) await openProject(id, get().view);
+}
+/** Removes projects in Recently deleted for good, after asking. */
+export async function emptyTrash(only?: string): Promise<void> {
+  const list = get().trash.filter((p) => !only || p.id === only); if (!list.length) return;
+  const one = list.length === 1;
+  if (!(await confirm(one ? 'Delete "' + list[0].name + '" for good?' : 'Delete ' + list.length + ' projects for good?', (one ? 'Its' : 'Their') + ' files and checkpoints are removed from this browser. This cannot be undone.', 'Delete for good', true, true))) return;
+  try { const freed = await Store.purge(list.map((p) => p.id)); toast(freed < 0 ? 'Deleted. The space is freed the next time PocketStudio opens in a single tab.' : 'Deleted for good.'); }
+  catch (e) { toast('Could not delete: ' + explain(e), 'bad'); }
+  await refreshList();
+  if (get().saveErr) await flushSave();
+}
+export async function deleteEverything(): Promise<void> {
+  if (!(await confirm('Delete everything?', 'All projects, files and history in this browser will be removed, Recently deleted too. This cannot be undone.', 'Delete everything', true, true))) return;
+  try { await Store.clearAll(); } catch (e) { toast('Could not delete: ' + explain(e), 'bad'); return; }
+  set(CLOSED); await refreshList(); toast('All local data deleted.');
 }
 
 /* ----- saving ----- */
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
-let saving: Promise<boolean> | null = null;
+let saving: Promise<boolean> | null = null;                // the last write that was started
 export function markDirty(): void {
   set((s) => ({ save: 'pending', rev: s.rev + 1 }));
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { saveTimer = null; flushSave(); }, 600);
 }
-export async function flushSave(): Promise<boolean> {
+export function flushSave(): Promise<boolean> {
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-  if (saving) await saving;
-  const p = get().project;
-  if (!p || get().save === 'saved') return true;
+  const { project: p, save, conflict } = get();
+  if (!p || save === 'saved') return saving || Promise.resolve(true);
+  if (save === 'saving' && saving) return saving;
+  if (conflict) { set({ save: 'error' }); return Promise.resolve(false); }      // waits for the person's choice
   set({ save: 'saving' });
+  // Started right here, not a moment later: the page may be closing. A second save waits for the first, or it would look like another tab's.
+  const job: Promise<boolean> = saving ? saving.then(() => write(p)) : write(p);
+  saving = job; void job.then(() => { if (saving === job) saving = null; });
+  return job;
+}
+async function write(asked: Project): Promise<boolean> {
+  const now = get().project, p = now?.id === asked.id ? now : asked, here = () => get().project?.id === p.id;
   p.updatedAt = Date.now();
-  saving = Store.put(p).then(() => { if (get().save === 'saving') set({ save: 'saved' }); return true; })
-    .catch((e) => { set({ save: 'error' }); toast('Could not save: ' + explain(e), 'bad', { label: 'Retry', run: () => { set({ save: 'pending' }); flushSave(); } }); return false; });
-  const ok = await saving; saving = null;
-  if (ok) { const m = metaOf(p); set((s) => ({ projects: [m, ...s.projects.filter((x) => x.id !== m.id)] })); }
-  return ok;
+  try {
+    base.set(p.id, revOf(await Store.put(p, base.get(p.id) ?? 0)));
+    if (here()) set((s) => ({ saveErr: null, ...(s.save === 'saving' ? { save: 'saved' as const } : {}) }));
+    const m = metaOf(p); set((s) => ({ projects: [m, ...s.projects.filter((x) => x.id !== m.id)] }));
+    return true;
+  } catch (e) {
+    if ((e as Error).name === 'ConflictError' && here()) clash((e as ConflictError).why);
+    else {
+      if (!here() || !get().saveErr) toast('Could not save: ' + explain(e), 'bad');
+      if (here()) set({ save: 'error', saveErr: { text: explain(e), full: (e as { full?: boolean }).full === true } });
+    }
+    return false;
+  }
+}
+
+/* ----- the same project in two tabs ----- */
+function clash(why: ConflictWhy): void { set({ conflict: why, save: 'error', ...(get().ai.busy ? {} : { sheet: 'conflict' }) }); }
+let listTimer: ReturnType<typeof setTimeout> | undefined;
+function heard(m: TabMessage): void {
+  clearTimeout(listTimer); listTimer = setTimeout(() => { void refreshList(); }, 250);
+  if (m.type === 'cleared' || m.id === get().project?.id) void catchUp();
+}
+/** The open project may have changed in another tab. Without changes here the newer version is shown; with changes the person chooses.
+    While the AI works here nothing is swapped under it: its next save finds the difference. */
+async function catchUp(): Promise<void> {
+  const p = get().project; if (!p || get().conflict || get().ai.busy) return;
+  if (saving) await saving;
+  const s = await Store.get(p.id).catch(() => null);
+  if (s === null || get().project?.id !== p.id || get().conflict || get().ai.busy) return;
+  if (s && !s.deletedAt && revOf(s) <= (base.get(p.id) ?? 0)) return;
+  if (get().save !== 'saved') { await flushSave(); return; }                    // refused by the store, which asks the person
+  if (s && !s.deletedAt) { showNewer(s); return; }
+  set({ ...CLOSED, view: 'projects', sheet: null });
+  toast('"' + p.name + '" was deleted in another tab.', '', s ? { label: 'Restore', run: () => { void restoreProject(p.id, true); } } : undefined);
+}
+/** Shows a newer version of the open project; the open file, and the cursor in it, stay when the file still exists. */
+function showNewer(p: Project): void {
+  base.set(p.id, revOf(p));
+  const f = get().file, file = f && p.files[f] !== undefined ? f : sortPaths(Object.keys(p.files)).find((k) => typeof p.files[k] === 'string') || null;
+  set((s) => ({ project: p, file, rev: s.rev + 1, save: 'saved', saveErr: null, conflict: null }));
+  bus.emit('files', {});
+}
+/** The person's choice after a clash. 'both': this tab's version becomes a project of its own. The version that gives way is always
+    kept as a checkpoint first; if that cannot be saved, nothing changes. */
+export async function settle(how: 'both' | 'mine' | 'theirs'): Promise<void> {
+  const p = get().project; if (!p || !get().conflict || get().ai.busy) return;
+  const rev = get().rev;
+  try {
+    let stored = await Store.get(p.id);
+    if (how === 'theirs') {
+      if (!stored && !(await confirm('Close without keeping your changes?', 'This project was deleted for good in another tab. What you have here is the only copy.', 'Close it', true, true))) return;
+      if (stored) await Store.addSnapshot(p.id, 'This tab\'s version', p.files);
+      if (stored && !stored.deletedAt) showNewer(stored); else set({ ...CLOSED, view: 'projects' });
+      set({ sheet: null }); await refreshList();
+      toast(stored?.deletedAt ? 'It stays in Recently deleted, with your version as a checkpoint.' : stored ? 'Showing the other tab\'s version. Yours is in History.' : 'Closed.');
+      return;
+    }
+    // After "Delete everything" in the other tab the files' data is gone too; what this tab still has in memory goes back.
+    if (!stored) for (const e of Object.values(p.files)) if (isBin(e)) { const b = await Store.getBlob(e.id); if (b) await Store.putBlob(e.id, b); }
+    let mine: Project = p, from: number | null = null;
+    if (how === 'both') mine = { ...p, id: uid(), name: await uniqueName(p.name.slice(0, 45) + ' (this tab)'), createdAt: Date.now() };
+    else if (stored) {
+      if (stored.deletedAt) stored = (await Store.restore(p.id)) || stored;
+      await Store.addSnapshot(p.id, 'The other tab\'s version', stored.files);
+      from = revOf(stored);
+    }
+    mine.updatedAt = Date.now();
+    base.set(mine.id, revOf(await Store.put(mine, from)));
+    set((s) => ({ project: { ...s.project!, id: mine.id, name: mine.name }, save: 'saved', saveErr: null, conflict: null, sheet: null }));
+    if (get().rev !== rev) markDirty();                                         // the running game saved something meanwhile
+    setPrefs({ lastProject: mine.id });
+    await refreshList();
+    toast(how === 'both' ? 'Both kept. You are now in "' + mine.name + '".' : 'Your version is saved.' + (stored ? ' The other one is in History.' : ''), 'ok');
+  } catch (e) { toast((e as Error).name === 'ConflictError' ? 'The other tab saved again just now. Please choose once more.' : 'That did not work, and nothing was changed: ' + explain(e), 'bad'); }
 }
 
 /* ----- files ----- */
@@ -255,7 +390,7 @@ export async function renameFile(path: string): Promise<void> {
   const to = cleanPath(raw);
   if (!to) { toast('That file name is not allowed.', 'bad'); return; }
   if (to === path) return;
-  if (p.files[to] !== undefined && !(await confirm('Replace ' + to + '?', 'A file with that name exists.', 'Replace', true))) return;
+  if (p.files[to] !== undefined && !(await confirm('Replace ' + to + '?', 'A file with that name exists. You can bring it back from History.', 'Replace', true) && await secure('Before replacing ' + to))) return;
   const next: FileMap = {};
   for (const k of Object.keys(p.files)) if (k !== path) next[k] = p.files[k];
   next[to] = p.files[path];
@@ -264,14 +399,15 @@ export async function renameFile(path: string): Promise<void> {
 export async function deleteFile(path: string): Promise<void> {
   const p = get().project; if (!p || p.files[path] === undefined) return;
   if (!(await confirm('Delete ' + path + '?', 'You can bring it back from History.', 'Delete', true))) return;
-  await checkpoint('Before deleting ' + path);
+  if (!(await secure('Before deleting ' + path))) return;
   const next = { ...p.files }; delete next[path];
   replaceFiles(next);
 }
 export async function importInto(incoming: Incoming[], prefix = '', label = 'Import'): Promise<number> {
   const p = get().project; if (!p) return 0;
-  if (Object.keys(p.files).length) await checkpoint('Before ' + label.toLowerCase());
-  const r = await addFiles(p.files, incoming, prefix);
+  if (Object.keys(p.files).length && !(await secure('Before ' + label.toLowerCase()))) return 0;
+  const r = await addFiles(p.files, incoming, prefix).catch((e) => { toast(label + ' stopped: ' + explain(e), 'bad'); return null; });
+  if (!r) return 0;
   if (projectBytes(r.files) > LIMITS.projectBytes) { toast('That would make the project larger than 2 GB.', 'bad'); return 0; }
   replaceFiles(r.files);
   toast(label + ': ' + r.added + ' file' + (r.added === 1 ? '' : 's') + (r.skipped.length ? ', ' + r.skipped.length + ' skipped' : ''), r.skipped.length ? '' : 'ok');
@@ -279,7 +415,8 @@ export async function importInto(incoming: Incoming[], prefix = '', label = 'Imp
   return r.added;
 }
 export async function newProjectFromIncoming(name: string, incoming: Incoming[], template: string): Promise<void> {
-  const r = await addFiles({}, incoming);
+  const r = await addFiles({}, incoming).catch((e) => { toast('Import stopped: ' + explain(e), 'bad'); return null; });
+  if (!r) return;
   if (!r.added) { toast('No usable files found.', 'bad'); return; }
   const p = await createProject(name, r.files, template, 'preview');
   if (p) { bus.emit('run', { reason: 'import' }); toast('Imported ' + r.added + ' files' + (r.skipped.length ? ' (' + r.skipped.length + ' skipped)' : '') + '.', 'ok'); }
@@ -317,16 +454,22 @@ export async function exportZip(): Promise<void> {
 export const safeName = (s: string) => s.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'project';
 
 /* ----- history (checkpoints) ----- */
-export async function checkpoint(label: string): Promise<void> {
-  const p = get().project; if (!p) return;
-  try { await Store.addSnapshot(p.id, label, p.files); } catch (e) { toast('Could not save a checkpoint: ' + explain(e), 'bad'); }
+export async function checkpoint(label: string): Promise<boolean> {
+  const p = get().project; if (!p) return false;
+  try { await Store.addSnapshot(p.id, label, p.files); return true; } catch (e) { toast('Could not save a checkpoint: ' + explain(e), 'bad'); return false; }
+}
+/** The checkpoint before a step that replaces or removes files. If it cannot be saved, the step goes on only when the person says so. */
+export async function secure(label: string): Promise<boolean> {
+  const p = get().project; if (!p) return false;
+  try { await Store.addSnapshot(p.id, label, p.files); return true; }
+  catch (e) { return confirm('No checkpoint could be saved', explain(e) + ' Without a checkpoint you cannot undo this step from History.', 'Go on without one', true, true); }
 }
 export async function restoreSnapshot(id: string): Promise<void> {
   const p = get().project; if (!p) return;
   const snap = (await Store.snapshots(p.id)).find((s) => s.id === id);
   if (!snap) return;
   if (!(await confirm('Restore this version?', '"' + snap.label + '" from ' + new Date(snap.at).toLocaleString() + '. Your current files are saved as a checkpoint first, so you can undo this.', 'Restore'))) return;
-  await checkpoint('Before restoring "' + snap.label.slice(0, 50) + '"');
+  if (!(await secure('Before restoring "' + snap.label.slice(0, 50) + '"'))) return;
   replaceFiles({ ...snap.files });
   await flushSave();
   bus.emit('run', { reason: 'restore' });

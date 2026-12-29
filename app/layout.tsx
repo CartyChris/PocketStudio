@@ -5,6 +5,7 @@ import './globals.css';
 import '../components/SoundLab.css';
 import '../components/PixelStudio.css';
 import '../components/EngineLab.css';
+import '../components/Safekeeping.css';
 
 export const metadata: Metadata = {
   title: 'PocketStudio — build apps and games from your phone',

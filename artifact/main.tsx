@@ -4,6 +4,7 @@ import '@fontsource-variable/jetbrains-mono';
 import '../app/globals.css';
 import '../components/SoundLab.css';
 import '../components/PixelStudio.css';
+import '../components/Safekeeping.css';
 import { createRoot } from 'react-dom/client';
 import Studio from '../components/Studio';
 

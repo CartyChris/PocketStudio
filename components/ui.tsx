@@ -45,7 +45,7 @@ export function DialogHost() {
   useEffect(() => {
     if (!d) return;
     setVal(d.input?.value ?? '');
-    setTimeout(() => { const el = input.current; if (el) { el.focus(); el.select?.(); } else document.querySelector<HTMLButtonElement>('.dialog .primary, .dialog .danger')?.focus(); }, 20);
+    setTimeout(() => { const el = input.current; if (el) { el.focus(); el.select?.(); } else document.querySelector<HTMLButtonElement>(d.careful ? '.dialog .ghost' : '.dialog .primary, .dialog .danger')?.focus(); }, 20);
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') get().dialog?.resolve(null); };
     addEventListener('keydown', k);
     return () => removeEventListener('keydown', k);

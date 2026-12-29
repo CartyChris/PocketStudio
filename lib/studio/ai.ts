@@ -9,7 +9,7 @@ import { chat, contextFor, AIError, type Msg, type Part } from '../ai/client';
 import { providerById } from '../ai/providers';
 import { NEW_APP_HINT, SYSTEM_PROMPT, applyChanges, budgetFor, buildContext, checkpointLabel, parseReply, plan, type Change } from '../ai/protocol';
 import { AI_IDLE, bus, get, set, setAI } from './state';
-import { checkpoint, createProject, flushSave, markDirty, recentErrors, replaceFiles, toast } from './actions';
+import { secure, createProject, flushSave, markDirty, recentErrors, replaceFiles, toast } from './actions';
 
 let ctrl: AbortController | null = null;
 
@@ -125,7 +125,7 @@ export async function apply(paths: string[]): Promise<void> {
   if (!p || !prop) return;
   const accepted: Change[] = prop.filter((c) => paths.includes(c.path) && !c.noop);
   if (!accepted.length) { setAI({ proposal: null }); return; }
-  await checkpoint(checkpointLabel(s.ai.proposalPrompt));
+  if (!(await secure(checkpointLabel(s.ai.proposalPrompt)))) return;      // the proposal stays open
   const focus = accepted.find((c) => c.status !== 'delete')?.path;
   replaceFiles(applyChanges(p.files, accepted), focus);
   const chat = p.chat || [];

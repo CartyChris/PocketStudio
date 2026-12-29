@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from './icons';
 import { Seg, Sheet } from './ui';
 import { bus, get, set, useS } from '@/lib/studio/state';
-import { checkpoint, openFile, replaceFiles, toast } from '@/lib/studio/actions';
+import { secure, openFile, replaceFiles, toast } from '@/lib/studio/actions';
 import { Store, uid } from '@/lib/core/store';
 import { baseName, fmtBytes, isBin } from '@/lib/core/paths';
 import { romFacts, type RomFacts } from '@/lib/emu/analyze';
@@ -56,7 +56,7 @@ export function RomLab() {
       const r = applyMod(bytes, { ...m, ops }, (facts?.system || 'unknown') as SysId);
       if (r.errors.length) { toast(r.errors[0], 'bad'); return; }
     }
-    await checkpoint(label);
+    if (!(await secure(label))) return;
     replaceFiles({ ...p.files, [modPath]: next });
     toast('Added to ' + modPath + '. Running the modded game…', 'ok');
     set({ page: path });

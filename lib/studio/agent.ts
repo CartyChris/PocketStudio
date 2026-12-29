@@ -14,7 +14,7 @@ import type { StudioBridge } from '../agent/tools-studio';
 import type { Tool, ToolContext } from '../agent/types';
 import { AI_IDLE, bus, get, set, setAI, type AgentItem, type AgentView } from './state';
 import { send } from './ai';
-import { checkpoint, createProject, flushSave, markDirty, recentErrors, replaceFiles, toast } from './actions';
+import { secure, createProject, flushSave, markDirty, recentErrors, replaceFiles, toast } from './actions';
 
 let ctrl: AbortController | null = null;
 export const stopAgent = (): void => ctrl?.abort();
@@ -100,7 +100,7 @@ export async function runTask(prompt: string, opts: { images?: string[]; errors?
   await flushSave();
   const { aiProvider: provider, aiModel: model } = get().prefs, picked = get().picked, images = opts.images || [], had = Object.keys(p.files).length > 0;
   const label = provider === 'openrouter' ? model : (providerById(provider)?.name || provider) + ' · ' + model;
-  if (had) await checkpoint('Before: ' + prompt.slice(0, 60));
+  if (had && !(await secure('Before: ' + prompt.slice(0, 60)))) return;
   const history: Msg[] = (p.chat || []).slice(-6).map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content.replace(/<pf-(file|edit)[\s\S]*?<\/pf-\1>/g, '(file)').slice(0, 1500) }));
   p.chat = [...(p.chat || []), { role: 'user', content: prompt + (picked ? '\n[selected element: ' + picked.selector + ']' : ''), at: Date.now() }]; markDirty();
   ctrl = new AbortController();
