@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { load, root } from '../rom/harness.mjs';
-const Mu = await load('lib/assets/music'), T = await load('lib/tune/theory'), M = await load('lib/tune/model'), G = await load('lib/tune/gen'), R = await load('lib/tune/render'), X = await load('lib/tune/export'), Mi = await load('lib/tune/midi');
+const Mu = await load('lib/assets/music'), T = await load('lib/tune/theory'), M = await load('lib/tune/model'), G = await load('lib/tune/gen'), R = await load('lib/tune/render'), X = await load('lib/tune/export'), Mi = await load('lib/tune/midi'), L = await load('lib/tune/live');
 const { buildRom } = await load('lib/forge/index'), { Machine } = await load('lib/pocketcore/runtime'), { assetTools } = await load('lib/assets/tools');
 const hash = (x) => createHash('sha256').update(x).digest('hex').slice(0, 16);
 const rms = (a, from = 0, to = a.length) => { let s = 0; for (let i = from; i < to; i++) s += a[i] * a[i]; return Math.sqrt(s / Math.max(1, to - from)); };
@@ -222,4 +222,36 @@ test("the AI's music tool lists tunes made here and converts them", async () => 
   assert.equal((await run({ name: 'fight', path: 'song.js' })).ok, true); assert.match(out.get('song.js'), /const tune_/);
   for (const format of ['gba', 'nes', 'gb', 'sms']) { const r = await run({ name: 'music/fight.tune.json', format, path: 'song.' + format }); assert.equal(r.ok, true, r.text); assert.match(r.text, /same loudness/); assert.ok(!r.text.includes('music/')); }
   assert.match((await run({ name: 'fight', format: 'snes' })).text, /no music player/); assert.equal((await run({ name: 'music/bad.tune.json' })).ok, false); assert.equal((await run({ name: 'boss' })).ok, true);
+});
+
+/** Just enough Web Audio to mix what the live player schedules. */
+function fakeAudio(rate = 16000) {
+  const c = { sampleRate: rate, currentTime: 0, state: 'suspended', destination: { name: 'out' }, sources: [], resume() { c.state = 'running'; return Promise.resolve(); }, close: () => Promise.resolve(),
+    createGain() { const g = { to: [], gain: { value: 1, setTargetAtTime(v) { g.gain.value = v; } }, connect(x) { g.to.push(x); return x; }, disconnect() { g.to = []; } }; return g; },
+    createAnalyser() { return { getFloatTimeDomainData(b) { b.fill(0.1); } }; }, createBuffer(_n, len) { const d = new Float32Array(len); return { getChannelData: () => d, d }; },
+    createBufferSource() { const s = { connect(x) { s.to = x; }, disconnect() {}, start(t) { s.at = t; }, stop(t) { s.stopped = t; } }; c.sources.push(s); return s; } };
+  return c;
+}
+test('live playback matches the WAV, sample for sample', () => {
+  const t = { ...G.makeTune('menu', 4), bpm: 150, swing: 0, order: [0, 1], loop: -1 }, c = fakeAudio(), live = new L.Live(t, () => c), vol = new Map(); let ended = 0; live.onEnd = () => { ended++; };
+  live.play({ at: 0, step: 0 }, false); const gaps = [0.01, 0.12, 0.03, 0.09]; let i = 0;
+  while (live.playing && i < 5000) { for (const s of c.sources) if (!vol.has(s)) vol.set(s, s.to.gain.value); c.currentTime += gaps[i++ % 4]; live.pump(); }
+  assert.equal(ended, 1, 'a tune that plays once ends itself');
+  const wav = R.render(t, { rate: 16000 }), mix = new Float32Array(wav.length + 64000);
+  for (const s of c.sources) { const at = Math.round((s.at - 0.06) * 16000), k = vol.get(s) ?? s.to.gain.value; s.buffer.d.forEach((v, j) => { mix[at + j] += v * k; }); }
+  let worst = 0; for (let k = 0; k < wav.length - 100; k++) worst = Math.max(worst, Math.abs(wav[k] - mix[k])); assert.ok(worst < 0.001, 'off by ' + worst);
+});
+test('live playback: loops, follows edits, mutes, does not burst after sleep, stops', () => {
+  const c = fakeAudio(), t = one(0, n(0, 60, 1)), live = new L.Live(t, () => c), S = 0.1; assert.equal(live.where(), null);
+  live.play({ at: 0, step: 0 }, true); assert.equal(c.state, 'running'); const until = (x) => { while (c.currentTime < x) { c.currentTime += 0.02; live.pump(); } };
+  until(1.7); assert.equal(c.sources.length, 2, 'second time round'); assert.deepEqual(live.where(), { at: 0, step: 0 });
+  live.set(M.setTrack(t, 0, 0, [n(4, 72)])); until(2.3); assert.equal(c.sources.length, 3); assert.ok(Math.abs(c.sources[2].at - (0.06 + 20 * S)) < 1e-6);
+  const out = c.sources[2].to; live.mute[0] = true; live.mix(); assert.equal(out.gain.value, 0); live.mute[0] = false; live.solo[1] = true; live.mix(); assert.equal(out.gain.value, 0); live.solo[1] = false; live.mix(); assert.ok(out.gain.value > 0);
+  const before = c.sources.length; c.currentTime += 60; live.pump(); assert.ok(c.sources.length <= before + 1, 'no burst');
+  live.stop(); assert.equal(live.where(), null); assert.ok(c.sources.filter((s) => s.stopped).length > 0); const all = c.sources.length; c.currentTime += 1; live.pump(); assert.equal(c.sources.length, all);
+  live.press('a', 0, 60); assert.equal(c.sources.length, all + 1); live.release('a'); assert.ok(c.sources[all].stopped); live.close();
+});
+test('played-in notes land on the nearest step, across the end of the pattern too', () => {
+  const marks = Array.from({ length: 16 }, (_, i) => ({ at: 0, step: i, t: i * 0.1 })), q = (t) => L.quantise(marks, t, 0.1, () => 16)?.step;
+  assert.equal(q(0.34), 3); assert.equal(q(0.36), 4); assert.equal(q(1.56), 0); assert.equal(q(-1), undefined);
 });
