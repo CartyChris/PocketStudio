@@ -32,6 +32,9 @@ jobs:
           - { name: app, browsers: chromium, run: 'node --test --test-concurrency=1 tests/e2e/app.test.mjs tests/e2e/palette.test.mjs' }
           - { name: ai, browsers: chromium, run: 'node --test --test-concurrency=1 tests/e2e/providers.test.mjs tests/e2e/agent.test.mjs' }
           - { name: making, browsers: chromium, run: 'node --test --test-concurrency=1 tests/e2e/templates.test.mjs tests/e2e/engines.test.mjs tests/e2e/forge.test.mjs' }
+          - { name: safekeeping, browsers: chromium, run: 'node --test --test-concurrency=1 tests/e2e/safekeeping.test.mjs tests/e2e/ai-resilience.test.mjs' }
+          - { name: tools, browsers: chromium, run: 'node --test --test-concurrency=1 tests/e2e/preview-tools.test.mjs tests/e2e/level.test.mjs tests/e2e/tune.test.mjs' }
+          - { name: player, browsers: chromium, run: 'node scripts/build-player.mjs && node --test --test-concurrency=1 tests/e2e/player.test.mjs tests/browser/porter.test.mjs' }
           - { name: emulator, browsers: chromium, run: 'node --test tests/e2e/emulator.test.mjs' }
           - { name: consoles, browsers: chromium, run: 'npm run test:rom' }
           - { name: preview, browsers: chromium, run: 'npm run test:prepare && npm test && npm run test:browser' }

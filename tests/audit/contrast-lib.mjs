@@ -108,7 +108,7 @@ export async function auditTheme(browser, base, themeId, opts = {}) {
   const run = async (where) => { await page.waitForTimeout(150); const r = await page.evaluate(walker); out.push({ where, ...r }); };
   await run('projects');
   // open the creative sheets from the home screen, then close them
-  for (const [name, label] of [['Sound Lab', 'Sound Lab'], ['Pixel Studio', 'Pixel Studio'], ['Level Studio', 'Level Studio']]) {
+  for (const [name, label] of [['Sound Lab', 'Sound Lab'], ['Tune Lab', 'Tune Lab'], ['Pixel Studio', 'Pixel Studio'], ['Level Studio', 'Level Studio']]) {
     const card = page.locator('.make-card', { hasText: name }).first();
     if (await card.count()) { await card.click(); await page.waitForTimeout(250); await run('sheet ' + label); await page.keyboard.press('Escape'); await page.waitForTimeout(150); }
   }

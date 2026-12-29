@@ -14,6 +14,7 @@ import { SettingsPane } from './SettingsPane';
 import { HistorySheet } from './HistorySheet';
 import { RomLab } from './RomLab';
 import SoundLab from './SoundLab';
+import TuneLab from './TuneLab';
 import PixelStudio from './PixelStudio';
 import LevelStudio from './LevelStudio';
 import EngineLab from './EngineLab';
@@ -122,6 +123,7 @@ export default function Studio() {
       <HistorySheet />
       <RomLab />
       <SoundLab />
+      <TuneLab />
       <PixelStudio />
       <LevelStudio />
       <EngineLab />

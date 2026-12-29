@@ -12,7 +12,7 @@
     "test": "node --test tests/unit/*.test.mjs",
     "test:prepare": "node tests/prepare.mjs && node tests/browser/build-harness.mjs",
     "test:browser": "node tests/browser/preview.test.mjs && node tests/browser/terminal.test.mjs && node tests/browser/rn.test.mjs",
-    "test:e2e": "node --test --test-concurrency=1 tests/e2e/app.test.mjs tests/e2e/providers.test.mjs tests/e2e/palette.test.mjs tests/e2e/templates.test.mjs tests/e2e/engines.test.mjs tests/e2e/forge.test.mjs tests/e2e/agent.test.mjs",
+    "test:e2e": "node --test --test-concurrency=1 tests/e2e/app.test.mjs tests/e2e/providers.test.mjs tests/e2e/palette.test.mjs tests/e2e/templates.test.mjs tests/e2e/engines.test.mjs tests/e2e/forge.test.mjs tests/e2e/agent.test.mjs tests/e2e/safekeeping.test.mjs tests/e2e/ai-resilience.test.mjs tests/e2e/preview-tools.test.mjs tests/e2e/player.test.mjs tests/e2e/level.test.mjs tests/e2e/tune.test.mjs",
     "test:rom": "node --test tests/rom/boot.test.mjs tests/rom/kits.test.mjs",
     "test:emulator": "node scripts/emu-install.mjs mgba fceumm && PF_SKIP_RUST=${PF_SKIP_RUST:-0} PF_EMU_CORES=mgba,fceumm npm run build && node --test tests/e2e/emulator.test.mjs",
     "rom": "node homebrew/gba/build.mjs",

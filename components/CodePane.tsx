@@ -11,6 +11,7 @@ import { fromFileList } from '@/lib/import/archive';
 import { createPatch, applyPatch, engine as patchEngine, engineName, type PatchFormat } from '@/lib/wasm/patch';
 import { PATCH_EXT, byId, systemForPath } from '@/lib/emu/systems';
 import type { EditorHost, Stats } from '@/lib/editor/types';
+import { isTune, openTune } from '@/lib/tune/studio';
 
 const KEYS: [string, string, string?][] = [
   ['Tab', 'tab', 'Indent'], ['⇤', 'dedent', 'Outdent'], ['←', 'left', 'Cursor left'], ['↑', 'up', 'Cursor up'], ['↓', 'down', 'Cursor down'], ['→', 'right', 'Cursor right'],
@@ -186,7 +187,7 @@ function FilesSheet() {
             <li key={p}>
               {head ? <div className="tree-dir">{head}</div> : null}
               <div className={'tree-row' + (p === file ? ' on' : '')} style={{ paddingLeft: 10 + (d ? 14 : 0) }}>
-                <button type="button" className="tree-name" onClick={() => openFile(p, 'code')}>
+                <button type="button" className="tree-name" onClick={() => (isTune(p) ? openTune(p) : openFile(p, 'code'))}>
                   <span className={'ext ext-' + extOf(p)}>{extOf(p).slice(0, 4) || '·'}</span>{baseName(p)}
                   <span className="muted small">{isBin(e) ? fmtBytes(e.size) : ''}</span>
                 </button>
