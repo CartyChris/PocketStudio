@@ -9,6 +9,7 @@ import { ARTIFACT } from '../core/env';
 import { keepProjects } from '../core/browser';
 import { applyTheme, themeById } from '../core/themes';
 import { detectTarget } from '../preview/runtimes';
+import { clearThumbs } from '../preview/thumbs';
 import { addLogs, type LogEntry } from '../preview/logs';
 import { loadCore } from '../wasm/patch';
 import { finishOAuth } from '../ai/openrouter';
@@ -268,7 +269,10 @@ export async function emptyTrash(only?: string): Promise<void> {
 export async function deleteEverything(): Promise<void> {
   if (!(await confirm('Delete everything?', 'All projects, files and history in this browser will be removed, Recently deleted too. This cannot be undone.', 'Delete everything', true, true))) return;
   try { await Store.clearAll(); } catch (e) { toast('Could not delete: ' + explain(e), 'bad'); return; }
-  forgetProjects(); set(CLOSED); await refreshList(); toast('All local data deleted.');
+  // Pictures of projects, unsaved drawings and tunes, and where projects were saved on GitHub are kept outside the project store.
+  forgetProjects(); await clearThumbs();
+  for (const k of ['pf.level.draft', 'pf.tune.draft', 'pforge.gh.saves']) try { localStorage.removeItem(k); } catch { /* storage off */ }
+  set(CLOSED); await refreshList(); toast('All local data deleted.');
 }
 
 /* ----- saving ----- */

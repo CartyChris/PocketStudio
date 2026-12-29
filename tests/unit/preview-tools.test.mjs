@@ -30,6 +30,7 @@ test('project pictures: size, checks, and keeping them without a database', asyn
   assert.deepEqual(T.thumbSize(1280, 720), { w: 320, h: 180 }); assert.deepEqual(T.thumbSize(100, 50), { w: 100, h: 50 }); assert.deepEqual(T.thumbSize(9000, 1), { w: 320, h: 1 });
   const url = 'data:image/webp;base64,AAAA', seen = [], off = T.onThumb((id) => seen.push(id)); assert.equal(await T.saveThumb('p1', url, ['p1']), true); assert.equal(await T.getThumb('p1'), url); assert.equal(await T.getThumb('p2'), null); off();
   for (const bad of ['data:image/svg+xml;base64,AAAA', 'https://x/y.png', url + 'A'.repeat(24 * 1024), 5]) assert.equal(await T.saveThumb('p1', bad), false); assert.deepEqual(seen, ['p1']);
+  await T.clearThumbs(); assert.equal(await T.getThumb('p1'), null, 'after "Delete all data"');
 });
 
 test('stylesheets: an edit is swapped in, everything else starts the page again', { skip }, async () => {

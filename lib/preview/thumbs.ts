@@ -36,6 +36,8 @@ export async function saveThumb(id: string, url: string, all: string[] = []): Pr
   if (all.length) { const keep = new Set([...all, id]), keys = (await ask('readonly', (s) => s.getAllKeys())) || []; for (const k of keys) if (!keep.has(String(k))) { memory.delete(String(k)); await ask('readwrite', (s) => s.delete(k)); } }
   return true;
 }
+/** After "Delete all data": no picture stays. */
+export async function clearThumbs(): Promise<void> { memory.clear(); await ask('readwrite', (s) => s.clear()); }
 /** Largest size with the same shape inside `max` (never enlarged). */
 export function thumbSize(w: number, h: number, max = THUMB_PX): { w: number; h: number } {
   const k = Math.min(1, max / Math.max(w, h, 1)); return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) };
