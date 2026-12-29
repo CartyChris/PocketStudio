@@ -58,6 +58,7 @@ jobs:
           name: ${{ matrix.name }}
           path: |
             tests/.out/**/*.png
+            tests/.out/**/*.jpg
             tests/.out/**/*.webp
             tests/.out/**/*.json
           if-no-files-found: ignore
