@@ -2,7 +2,7 @@
    the system (by extension, or by reading the bytes when extensions are shared),
    the patched/modded ROM, multi-file discs zipped together, BIOS files, cheats,
    save states and in-game saves, and where the emulator core is served from. */
-import { zipSync } from 'fflate';
+import { zipper } from '../core/zip';
 import { baseName, dirOf, extOf, isBin, type BinRef, type FileMap } from '../core/paths';
 import { identify, type SysId } from '../wasm/romlab';
 import { applyPatch } from '../wasm/patch';
@@ -41,7 +41,7 @@ function corePack(dir: string): Promise<Blob | null> {
     const r = await fetch(dir + 'files.json'); if (!r.ok) return null;
     const names = (await r.json()) as string[], z: Record<string, Uint8Array> = {};
     for (const n of names) { const f = await fetch(dir + n); if (!f.ok) return null; z[n] = new Uint8Array(await f.arrayBuffer()); }
-    return new Blob([zipSync(z, { level: 0 }) as BlobPart], { type: 'application/zip' });
+    return new Blob([(await zipper()).zipSync(z, { level: 0 }) as BlobPart], { type: 'application/zip' });
   })().catch(() => null));
   return coreCache.get(dir)!;
 }
@@ -121,7 +121,7 @@ export async function prepareGame(files: FileMap, game: string, settings: EmuSet
     const zipped: Record<string, Uint8Array> = { [baseName(game)]: (await bytesOf(files, game, deps))! };
     for (const p of parts) { const b = await bytesOf(files, p, deps); if (b) zipped[p.slice(dirOf(game).length)] = b; }
     gamePath = 'pf-emu/' + baseOf(game) + '.zip';
-    virt(gamePath, '__emu_disc__', zipSync(zipped, { level: 0 }), 'application/zip');
+    virt(gamePath, '__emu_disc__', (await zipper()).zipSync(zipped, { level: 0 }), 'application/zip');
     log.push('Packed ' + (parts.length + 1) + ' disc files together.');
   } else {
     const modPath = settings.mods === false ? null : findMod(files, game);
@@ -159,7 +159,7 @@ export async function prepareGame(files: FileMap, game: string, settings: EmuSet
     else if (use.length > 1) {
       const z: Record<string, Uint8Array> = {};
       for (const p of use) { const b = await bytesOf(files, p, deps); if (b) z[baseName(p)] = b; }
-      bios = 'pf-emu/bios.zip'; virt(bios, '__emu_bios__', zipSync(z, { level: 0 }), 'application/zip');
+      bios = 'pf-emu/bios.zip'; virt(bios, '__emu_bios__', (await zipper()).zipSync(z, { level: 0 }), 'application/zip');
     }
     if (bios) log.push('Using BIOS ' + (hit.length ? hit.map(baseName).join(', ') : 'files from bios/') + '.');
     else if (system.bios.required) errors.push(system.name + ' needs a BIOS file you own (' + system.bios.files[0] + '). Put it in a bios/ folder.');

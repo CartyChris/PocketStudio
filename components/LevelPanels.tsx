@@ -3,10 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
 import { bus, get, useS } from '@/lib/studio/state';
-import { confirm, createProject, templateFiles, toast } from '@/lib/studio/actions';
+import { confirm, createProject, loadTemplates, templateFiles, toast } from '@/lib/studio/actions';
 import { download } from '@/lib/import/archive';
 import { baseName, extOf, isBin } from '@/lib/core/paths';
-import { TEMPLATES } from '@/lib/templates/bundle.generated';
 import { searchArt, type Art } from '@/lib/assets/sprites';
 import { spriteToPixels } from '@/lib/assets/convert';
 import { encodePng } from '@/lib/pixel/sprite';
@@ -179,8 +178,8 @@ export function ObjectsPanel({ edit, refresh, placing, setPlacing }: PanelProps)
 }
 
 /* ----- the level and its exports ----- */
-interface Out { id: string; label: string; hint: string; name: string; type: string; make(): string | Uint8Array }
-const kitText = (): string => { const f = TEMPLATES.find((t) => t.id === 'leveled')?.files['levels/level-kit.js']; if (typeof f !== 'string') throw new Error('The level kit is missing from this copy of PocketStudio.'); return f; };
+interface Out { id: string; label: string; hint: string; name: string; type: string; make(): string | Uint8Array | Promise<string> }
+const kitText = async (): Promise<string> => { const f = (await loadTemplates()).TEMPLATES.find((t) => t.id === 'leveled')?.files['levels/level-kit.js']; if (typeof f !== 'string') throw new Error('The level kit is missing from this copy of PocketStudio.'); return f; };
 function outputs(): Out[] {
   const l = S.level, b = fileBase(l), csv = TILE_LAYERS.filter((k) => k === 'main' || l.cells[k].some((v) => v));
   return [
@@ -201,17 +200,18 @@ export function LevelPanel({ edit, refresh, close }: PanelProps) {
   }
   async function out(o: Out, keep: boolean) {
     try {
-      const data = o.make(); if (!keep) { download(new Blob([data as BlobPart], { type: o.type }), o.name); return; }
+      const data = await o.make(); if (!keep) { download(new Blob([data as BlobPart], { type: o.type }), o.name); return; }
       const path = 'levels/' + o.name, old = get().project?.files[path]; if (old !== undefined && old !== data && o.id !== 'kit' && !(await confirm('Replace ' + path + '?', 'It was exported before. The new one takes its place.', 'Replace'))) return;
       await putFiles([{ path, data }]); toast('Added ' + path, 'ok');
     } catch (e) { toast((e as Error).message, 'bad'); }
   }
   async function game() {
-    const t = TEMPLATES.find((x) => x.id === 'leveled'), pic = sheetNow(l); if (!t || busy) return;
+    const pic = sheetNow(l); if (busy) return;
     if (!pic || pic.missing) { toast('The tile picture is missing, so a game would have no tiles. Choose a tile set first.', 'bad'); return; }
     if (!l.objects.some((o) => o.type === 'door') && !(await confirm('Make a game without a door?', 'A door finishes the level. Without one the player can walk around but never win.', 'Make it anyway'))) return;
     setBusy(true);
     try {
+      const t = (await loadTemplates()).TEMPLATES.find((x) => x.id === 'leveled'); if (!t) return;
       const file = 'levels/' + fileBase(l) + '.level.json', image = l.sheet.builtin ? l.sheet.image : 'levels/' + fileBase(l) + '-tiles.png';
       const files = newGameFiles(t.files, l.name, { file, text: serializeLevel({ ...l, sheet: { ...l.sheet, image } }) }, { path: image, b64: sheetBase64(l) });
       const p = await createProject(l.name, await templateFiles({ ...t, files }), 'Level Studio', 'preview'); if (!p) return;

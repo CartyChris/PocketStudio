@@ -1,7 +1,8 @@
 /* Getting files in and out: ZIP import/export, GitHub repos (one or many),
    loose uploads and folders. Text stays text; everything else becomes a Blob
    in IndexedDB referenced by a BinRef. */
-import { unzip, zip, type Unzipped } from 'fflate';
+import type { Unzipped } from 'fflate';
+import { zipper } from '../core/zip';
 import { BIN_MIME, LIMITS, cleanPath, extOf, isBin, looksLikeText, mimeOf, type FileMap } from '../core/paths';
 import { Store, uid } from '../core/store';
 import { ARTIFACT } from '../core/env';
@@ -12,7 +13,8 @@ export interface Incoming { path: string; bytes: Uint8Array }
 export interface ImportResult { files: FileMap; added: number; skipped: string[]; bytes: number }
 
 /** Unzips in a worker (fflate), skipping junk folders before they are decompressed. */
-export function readZip(buf: Uint8Array): Promise<Incoming[]> {
+export async function readZip(buf: Uint8Array): Promise<Incoming[]> {
+  const { unzip } = await zipper();
   return new Promise((resolve, reject) => {
     unzip(buf, { filter: (f) => !f.name.endsWith('/') && !SKIP.test(f.name) && f.originalSize <= LIMITS.binBytes }, (err, data: Unzipped) => {
       if (err) return reject(new Error('Not a readable ZIP file: ' + err.message));
@@ -86,6 +88,7 @@ export async function zipProject(files: FileMap, getBlob: (id: string) => Promis
     if (isBin(e)) { const b = await getBlob(e.id); if (b) data[p] = new Uint8Array(await b.arrayBuffer()); }
     else data[p] = enc.encode(e);
   }
+  const { zip } = await zipper();
   return new Promise((resolve, reject) => {
     zip(data, { level: 6 }, (err, out) => (err ? reject(err) : resolve(new Blob([out as BlobPart], { type: 'application/zip' }))));
   });

@@ -4,26 +4,30 @@ import { useRef, useState } from 'react';
 import { Icon } from './icons';
 import { Switch } from './ui';
 import { set, useS } from '@/lib/studio/state';
-import { backUp, remindLater, restoreFrom, saveBackup, type Made, type Restored } from '@/lib/studio/backup';
+import { toast } from '@/lib/studio/actions';
+import { remindLater } from '@/lib/studio/backup-times';
+import type { Made, Restored } from '@/lib/studio/backup';
 import { backupDue, lastBackupText } from '@/lib/core/safekeeping';
 
+/** The nudge is on the first screen, so the work itself is fetched when it is asked for. */
+const tool = () => import('@/lib/studio/backup');
 const some = (l: string[]) => l.slice(0, 8).join(', ') + (l.length > 8 ? ' and ' + (l.length - 8) + ' more' : '');
 
 export function BackupCard() {
   const last = useS((s) => s.backupAt);
   const [cps, setCps] = useState(true), [status, setStatus] = useState(''), [busy, setBusy] = useState(false), [done, setDone] = useState<Made | null>(null), [back, setBack] = useState<Restored | null>(null);
   const pick = useRef<HTMLInputElement>(null);
-  async function go(job: () => Promise<void>) { setBusy(true); setDone(null); setBack(null); await job(); setStatus(''); setBusy(false); }
+  async function go(job: () => Promise<void>) { setBusy(true); setDone(null); setBack(null); await job().catch((e: Error) => toast('That did not work: ' + e.message, 'bad')); setStatus(''); setBusy(false); }
   return (
     <div className="safe" role="group" aria-label="Backup">
       <p className="muted small">A backup is one ZIP file with all your projects, their files, chats, saves and settings. API keys, access tokens and projects in Recently deleted are left out. {lastBackupText(last, Date.now())}</p>
       <Switch checked={cps} onChange={setCps} label="Include checkpoints" hint="The history of each project. Makes the file larger." />
       <div className="row">
-        <button type="button" className="btn small" disabled={busy} onClick={() => go(async () => setDone(await backUp(cps, setStatus)))}><Icon name="download" size={16} />Back up everything</button>
+        <button type="button" className="btn small" disabled={busy} onClick={() => go(async () => setDone(await (await tool()).backUp(cps, setStatus)))}><Icon name="download" size={16} />Back up everything</button>
         <button type="button" className="btn small" disabled={busy} onClick={() => pick.current?.click()}><Icon name="upload" size={16} />Restore a backup</button>
-        <input ref={pick} type="file" accept=".zip,application/zip" aria-label="Backup file" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void go(async () => setBack(await restoreFrom(f, setStatus))); }} />
+        <input ref={pick} type="file" accept=".zip,application/zip" aria-label="Backup file" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void go(async () => setBack(await (await tool()).restoreFrom(f, setStatus))); }} />
       </div>
-      {done ? <div className="row"><button type="button" className="btn small" onClick={() => { void saveBackup(done); }}><Icon name="download" size={16} />Download again</button></div> : null}
+      {done ? <div className="row"><button type="button" className="btn small" onClick={() => { void tool().then((m) => m.saveBackup(done)).catch((e: Error) => toast('That did not work: ' + e.message, 'bad')); }}><Icon name="download" size={16} />Download again</button></div> : null}
       <div role="status">
         {status ? <p className="muted small">{status}</p> : null}
         {done ? <p className="small">{done.text}</p> : null}

@@ -4,13 +4,8 @@ import { Store, uid, explain } from '../core/store';
 import { readBackup, restoreBackup, writeBackup, type RestoreReport } from '../core/backup';
 import { download } from '../import/archive';
 import { confirm, flushSave, refreshAI, refreshList, setPrefs, toast } from './actions';
+import { backedUp } from './backup-times';
 import { get, set } from './state';
-
-const LAST = 'pforge.backup.last', LATER = 'pforge.backup.later';
-const read = (k: string): number => { try { const n = Number(localStorage.getItem(k)); return Number.isFinite(n) && n > 0 ? n : 0; } catch { return 0; } };
-const keep = (k: string, t: number): void => { try { localStorage.setItem(k, String(t)); } catch { /* not kept */ } };
-export function loadBackupTimes(): void { set({ backupAt: read(LAST), backupLater: read(LATER) }); }
-export function remindLater(): void { const t = Date.now(); keep(LATER, t); set({ backupLater: t }); }
 
 const inflate = (b: Uint8Array, size: number): Uint8Array => inflateSync(b, { out: new Uint8Array(size) });     // a fixed buffer: it cannot grow past the stated size
 const breathe = () => new Promise<void>((r) => setTimeout(r));                                                  // lets the status text appear
@@ -19,7 +14,7 @@ export interface Made { text: string; zip: Blob; name: string }
 /** Hands a finished backup to the browser as a download. Some phones ask first or refuse after a long wait, so the card can do it again. */
 export async function saveBackup(m: Made): Promise<boolean> {
   if (!(await download(m.zip, m.name))) return false;
-  const t = Date.now(); keep(LAST, t); set({ backupAt: t });
+  backedUp();
   return true;
 }
 /** Makes the ZIP and downloads it. Null when there is none. */

@@ -1,10 +1,13 @@
 /* PreviewHost: owns one sandboxed iframe. Assembles, boots, validates every
    message, maps error locations back to source, keeps preview localStorage. */
 import { LIMITS, type FileMap } from '../core/paths';
-import { assemble, cssUpdate, mapLocation, type AssembleInput, type AssembleResult } from './assemble';
-import { BRIDGE_MARK, LOADER_MARK, loaderHtml } from './frame';
+import type { AssembleInput, AssembleResult } from './assemble';
+import { BRIDGE_MARK, IDB_PREFIX, LOADER_MARK } from './marks';
 import { cleanLog, cleanNet, type Level, type Loc, type LogEntry, type NetEntry } from './logs';
-import { IDB_PREFIX } from './shims';
+
+/** What puts a page together (with its JavaScript parser) is fetched for the first run, not for the first screen. */
+export const loadAssemble = async () => { const [a, f] = await Promise.all([import('./assemble'), import('./frame')]).catch(() => { throw new Error('a part of the studio could not be loaded. Check the connection and run it again.'); }); return { ...a, loaderHtml: f.loaderHtml }; };
+type Kit = Awaited<ReturnType<typeof loadAssemble>>;
 
 export const FRAME_SANDBOX = 'allow-scripts allow-modals allow-forms allow-pointer-lock allow-downloads';
 // "*" because the sandboxed frame has no origin of its own: Safari does not match a plain "gamepad" to it and refuses.
@@ -48,6 +51,7 @@ export class PreviewHost {
   private place: [number, number] = [0, 0];
   private perfOn = false;
   result: AssembleResult | null = null;
+  private kit: Kit | null = null;       // there whenever `result` is
   kv: Record<string, string> = {};
   private files: FileMap = {};
   private runId = 0;
@@ -73,8 +77,11 @@ export class PreviewHost {
     this.kv = { ...(input.kv || {}) };
     this.firstError = false;
     this.ev.onStatus('Building…');
-    let r: AssembleResult;
-    try { r = await assemble({ ...input, mode: 'preview', kv: this.kv, apart: /Firefox|AppleWebKit/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent) }); }
+    let r: AssembleResult, kit: Kit;
+    try {
+      kit = this.kit ||= await loadAssemble(); if (id !== this.runId) return null;
+      r = await kit.assemble({ ...input, mode: 'preview', kv: this.kv, apart: /Firefox|AppleWebKit/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent) });
+    }
     catch (e) { this.log('error', 'The preview could not be built: ' + ((e as Error).message || e), null); this.ev.onStatus('Build failed'); return null; }
     if (id !== this.runId) return null;                     // a newer run started
     this.result = r;
@@ -82,7 +89,7 @@ export class PreviewHost {
     if (keep && (this.place[0] || this.place[1])) r.cfg.scroll = this.place;
     r.notes.forEach((n) => this.log('warn', n, null));
     const ready = new Promise<boolean>((res) => { this.waitLoader = res; setTimeout(() => res(false), 8000); });
-    this.leaving = true; this.frame.srcdoc = loaderHtml();
+    this.leaving = true; this.frame.srcdoc = kit.loaderHtml();
     const ok = await ready;
     this.waitLoader = null;
     if (id !== this.runId) return null;
@@ -95,8 +102,8 @@ export class PreviewHost {
   }
   /** Swaps edited stylesheets into the running page. False when it has to start again instead. */
   swapCss(files: FileMap): boolean {
-    if (!this.live || !this.result || !this.frame.contentWindow) return false;
-    const sheets = cssUpdate(this.result, this.files, files); if (!sheets) return false;
+    if (!this.live || !this.result || !this.kit || !this.frame.contentWindow) return false;
+    const sheets = this.kit.cssUpdate(this.result, this.files, files); if (!sheets) return false;
     this.files = { ...files }; Object.assign(this.result.sheets, sheets);
     this.frame.contentWindow.postMessage({ __pf: BRIDGE_MARK, type: 'css', sheets }, '*');
     return true;
@@ -144,12 +151,12 @@ export class PreviewHost {
   }
   /** Validates a location from the frame and maps compiled code back to source. */
   private locOf(d: any): Loc | null {
-    if (typeof d.file !== 'string' || d.file.length > 300 || !this.result) return null;
+    if (typeof d.file !== 'string' || d.file.length > 300 || !this.result || !this.kit) return null;
     const line = Number(d.line), col = Number(d.col);
     if (!isFinite(line) || line < 1 || line > 1e7) return null;
     const known = Object.prototype.hasOwnProperty.call(this.files, d.file) || Object.prototype.hasOwnProperty.call(this.result.virtual, d.file);
     if (!known) return null;
-    const m = mapLocation(this.result, d.file, Math.floor(line), isFinite(col) && col > 0 ? Math.floor(col) : 1);
+    const m = this.kit.mapLocation(this.result, d.file, Math.floor(line), isFinite(col) && col > 0 ? Math.floor(col) : 1);
     return Object.prototype.hasOwnProperty.call(this.files, m.file) ? m : null;
   }
   private onMessage(ev: MessageEvent) {

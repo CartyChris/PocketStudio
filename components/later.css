@@ -1,0 +1,8 @@
+/* The placeholder of a part that is on its way (later.tsx). It appears after a moment, so a quick one does not flash. */
+.later { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; flex: 1; min-height: min(46dvh, 380px); padding: 24px; color: var(--muted); text-align: center; }
+.later p { margin: 0; max-width: 40ch; }
+.later .row { justify-content: center; flex-wrap: wrap; }
+.later.wait > * { max-width: 34ch; animation: fade .2s .25s backwards; }
+.later .spin { width: 26px; height: 26px; border: 2.5px solid var(--border); border-top-color: var(--accent-text); border-radius: 50%; }
+.later.wait .spin { animation: turn .8s linear infinite, fade .2s .25s backwards; }
+@media (prefers-reduced-motion: reduce) { .later.wait .spin { animation: none; } }

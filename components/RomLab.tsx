@@ -15,6 +15,7 @@ import { byId } from '@/lib/emu/systems';
 import { bgr555, n64ToZ64, n64Order, type SysId } from '@/lib/wasm/romlab';
 import { createPatch } from '@/lib/wasm/patch';
 import { download } from '@/lib/import/archive';
+import { focusComposer } from './parts';
 
 type Tab = 'info' | 'text' | 'colors' | 'tiles' | 'hex' | 'cheats';
 const hex6 = (n: number) => '0x' + n.toString(16).padStart(6, '0');
@@ -130,7 +131,7 @@ function Info({ facts, bytes, path, modPath, modText }: { facts: RomFacts; bytes
             </div>
           </>
         ) : <span className="muted small">No mod yet. Edit text, colours or bytes here, or ask the AI tab, and {modPath} is created.</span>}
-        <button type="button" className="btn small accent" onClick={() => { set({ sheet: null, view: 'ai' }); setTimeout(() => { const t = document.querySelector<HTMLTextAreaElement>('.composer textarea'); if (t) { t.focus(); } }, 50); }}><Icon name="spark" size={16} />Mod with AI</button>
+        <button type="button" className="btn small accent" onClick={() => { set({ sheet: null, view: 'ai' }); focusComposer(); }}><Icon name="spark" size={16} />Mod with AI</button>
       </div>
     </div>
   );

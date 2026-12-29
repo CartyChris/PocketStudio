@@ -6,6 +6,7 @@ public/vendor/
 public/pfterm.py
 server/pfterm-source.generated.ts
 lib/templates/bundle.generated.ts
+lib/templates/list.generated.ts
 tests/.out/
 tests/.emu/
 homebrew/gba/.build/

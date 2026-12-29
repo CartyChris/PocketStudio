@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from './icons';
 import { IconBtn, Menu, Sheet, Empty } from './ui';
 import { bus, get, set, useS } from '@/lib/studio/state';
-import { deleteFile, flushSave, importInto, newFile, openFile, renameFile, run, setFileText, setView, toast, replaceFiles } from '@/lib/studio/actions';
+import { deleteFile, flushSave, importInto, loadAgent, newFile, openFile, renameFile, run, setFileText, setView, toast, replaceFiles } from '@/lib/studio/actions';
 import { useMonaco as prefersMonaco, type Prefs } from '@/lib/core/prefs';
 import { baseName, dirOf, extOf, fmtBytes, isBin, mimeOf, resolveRef, sortPaths, type BinRef } from '@/lib/core/paths';
 import { Store, uid } from '@/lib/core/store';
@@ -154,7 +154,7 @@ export function CodePane() {
         <div className="rtbar" role="alert">
           <Icon name="bug" size={18} />
           <button type="button" className="rt-text" onClick={() => bus.emit('reveal', { path: rtErr.path, line: rtErr.line, col: rtErr.col })}>{rtErr.path}:{rtErr.line} {rtErr.message}</button>
-          <button type="button" className="btn small" onClick={() => { set({ view: 'ai' }); import('@/lib/studio/agent').then((m) => m.askAI('Fix this error: ' + rtErr.message + ' (' + rtErr.path + ':' + rtErr.line + ')', { fix: true })); }}><Icon name="spark" size={16} />Fix</button>
+          <button type="button" className="btn small" onClick={() => { set({ view: 'ai' }); loadAgent().then((m) => m.askAI('Fix this error: ' + rtErr.message + ' (' + rtErr.path + ':' + rtErr.line + ')', { fix: true })); }}><Icon name="spark" size={16} />Fix</button>
           <IconBtn icon="x" label="Dismiss error" onClick={() => set({ rtErr: null })} size={16} />
         </div>
       ) : null}

@@ -6,7 +6,7 @@ import { Cover, TemplateArt, ToolArt } from './HomeArt';
 import { Menu, Sheet, ago } from './ui';
 import { set, useS, type Meta } from '@/lib/studio/state';
 import { createFromTemplate, deleteProject, duplicateProject, exportZip, openProject, renameProject } from '@/lib/studio/actions';
-import { TEMPLATES, type TemplateDef } from '@/lib/templates/bundle.generated';
+import { TEMPLATE_LIST } from '@/lib/templates/list.generated';
 import { TPL_GROUPS, backupLine, groupOf, kindName, type TplGroup } from '@/lib/core/home';
 import { READY } from '@/lib/core/ideas';
 import { fmtBytes } from '@/lib/core/paths';
@@ -84,6 +84,7 @@ export function DetailsSheet({ id }: { id: string }) {
 }
 
 /* ----- tools ----- */
+/** Picture, name, blurb, what it opens, class. The picture's name is also the part to fetch (components/parts.tsx). */
 const TOOLS: [string, string, string, () => void, string?][] = [
   ['console', 'New console game', '60 complete games to start from', () => set({ sheet: 'starters' }), 'st-open'],
   ['level', 'Level Studio', 'Paint a level and play it', () => set({ sheet: 'level', level: '' })],
@@ -99,7 +100,7 @@ export const MakeSection = memo(function MakeSection() {
       <h2 className="h2" id="home-make">Make something</h2>
       <div className="make-row">
         {TOOLS.map(([art, name, blurb, open, cls]) => (
-          <button key={art} type="button" className={'make-card ' + (cls || '')} onClick={open}>
+          <button key={art} type="button" className={'make-card ' + (cls || '')} data-later={art} onClick={open}>
             <ToolArt name={art} />
             <span className="make-text"><span className="make-name">{name}</span><span className="make-blurb">{blurb}</span></span>
           </button>
@@ -129,8 +130,8 @@ export const TemplateSection = memo(function TemplateSection() {
         <div className="tpl-group" key={id}>
           <h3 className="h3">{name}</h3>
           <ul className="tpl-strip" aria-label={name + ' templates'}>
-            {TEMPLATES.filter((t: TemplateDef) => groupOf(t.tags) === id).map((t) => (
-              <li key={t.id}><button type="button" className="tpl" onClick={() => { void createFromTemplate(t.id); }}>
+            {TEMPLATE_LIST.filter((t) => groupOf(t.tags) === id).map((t) => (
+              <li key={t.id}><button type="button" className="tpl" data-later="templates" onClick={() => { void createFromTemplate(t.id); }}>
                 <TemplateArt id={t.id} name={t.name} art={t.art} />
                 <span className="tpl-name">{t.name}</span>
                 <span className="tpl-blurb">{t.blurb}</span>

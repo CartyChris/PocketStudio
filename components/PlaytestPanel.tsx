@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
 import { IconBtn } from './ui';
 import { get, set, useS } from '@/lib/studio/state';
-import { setView, toast } from '@/lib/studio/actions';
+import { loadAgent, setView, toast } from '@/lib/studio/actions';
 import { chat } from '@/lib/ai/client';
 import { providerById } from '@/lib/ai/providers';
 import { fixRequest, playtest, type Report, type Step } from '@/lib/playtest/agent';
@@ -53,7 +53,7 @@ export function PlaytestPanel({ host, run, frame, onClose }: Props) {
     if (!report) return;
     const last = report.steps[report.steps.length - 1]?.shot;
     setView('ai');
-    const m = await import('@/lib/studio/agent'), images = last ? [last] : [];
+    const m = await loadAgent(), images = last ? [last] : [];
     set((s) => ({ ai: { ...s.ai, images } }));
     m.askAI(fixRequest(report), { images }).catch((e) => toast((e as Error).message, 'bad'));
   }
