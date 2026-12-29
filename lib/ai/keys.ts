@@ -63,7 +63,7 @@ export function enableKeyless(id: ProviderId, on: boolean): void {
   writeJson(BASES, all);
 }
 export function readyProviders(houseOn: boolean): ProviderId[] {
-  return (['claude', 'house', 'openrouter', 'gemini', 'groq', 'cerebras', 'mistral', 'nvidia', 'huggingface', 'pollinations', 'ovh', 'local', 'custom'] as ProviderId[]).filter((id) => isReady(id, houseOn));
+  return (['claude', 'house', 'openrouter', 'anthropic', 'openai', 'gemini', 'groq', 'cerebras', 'mistral', 'nvidia', 'huggingface', 'pollinations', 'ovh', 'local', 'custom'] as ProviderId[]).filter((id) => isReady(id, houseOn));
 }
 export function forget(id: ProviderId): void {
   setKey(id, null);
