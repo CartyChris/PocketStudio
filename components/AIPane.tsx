@@ -6,7 +6,7 @@ import { IconBtn, Menu } from './ui';
 import { RichText } from './RichText';
 import { get, set, setAI, useS } from '@/lib/studio/state';
 import { setPrefs, toast } from '@/lib/studio/actions';
-import { apply, clearChat, reject, stop } from '@/lib/studio/ai';
+import { apply, canRetry, clearChat, reject, retry, rewind, stop } from '@/lib/studio/ai';
 import { askAI, say, stopAgent } from '@/lib/studio/agent';
 import { AgentPanel } from './AgentPanel';
 import { Delay, Offer, Queue, ResumeCard, Thought, UsageLine } from './AIStatus';
@@ -107,7 +107,7 @@ function Chat() {
             <div className="chips">{(project && project.files['rom.json'] !== undefined ? IDEAS_CONSOLE : project && Object.keys(project.files).some((f) => isGameFile(f, Object.keys(project.files))) ? IDEAS_ROM : project && Object.keys(project.files).length ? IDEAS_EDIT : IDEAS_NEW).map((i) => <button key={i} type="button" className="chip" onClick={() => go(i)}>{i}</button>)}</div>
           </div>
         ) : null}
-        {chat.map((m, i) => <Bubble key={i} role={m.role} content={m.content} applied={m.applied} model={m.model} shot={m.shot} thought={m.thought} usage={m.usage} />)}
+        {chat.map((m, i) => <Bubble key={i} role={m.role} content={m.content} applied={m.applied} model={m.model} shot={m.shot} thought={m.thought} usage={m.usage} edit={ai.busy ? undefined : () => rewind(i)} />)}
         <AgentPanel />
         {ai.busy && !ai.agent ? (
           <div className="msg assistant live">
@@ -119,7 +119,7 @@ function Chat() {
         <Delay /><Offer />
         <Queue send={(t) => void askAI(t)} />
         <ResumeCard />
-        {ai.error ? <div className="note bad" role="alert">{ai.error}<button type="button" className="link" onClick={() => setAI({ error: null })}>Dismiss</button></div> : null}
+        {ai.error ? <div className="note bad" role="alert">{ai.error}{canRetry() ? <button type="button" className="link" onClick={() => void retry()}>Try again</button> : null}<button type="button" className="link" onClick={() => setAI({ error: null })}>Dismiss</button></div> : null}
         {ai.proposal ? <Review changes={ai.proposal} cut={ai.cut} /> : null}
       </div>
       <form className="composer" onSubmit={(e) => { e.preventDefault(); go(); }}>
@@ -154,9 +154,9 @@ async function shrink(f: File): Promise<string> {
   return c.toDataURL('image/jpeg', 0.85);
 }
 
-function Bubble({ role, content, applied, model, shot, thought, usage }: { role: string; content: string; applied?: string; model?: string; shot?: string; thought?: string; usage?: Usage }) {
+function Bubble({ role, content, applied, model, shot, thought, usage, edit }: { role: string; content: string; applied?: string; model?: string; shot?: string; thought?: string; usage?: Usage; edit?: () => void }) {
   const parsed = useMemo(() => (role === 'assistant' ? parseReply(content) : null), [role, content]);
-  if (role === 'user') return <div className="msg user"><RichText text={content} /></div>;
+  if (role === 'user') return <div className="msg user"><RichText text={content} />{edit ? <button type="button" className="ai-edit" aria-label={'Edit and send again: ' + content.slice(0, 60)} onClick={edit}><Icon name="pencil" size={14} />Edit</button> : null}</div>;
   return (
     <div className="msg assistant">
       {thought ? <Thought text={thought} /> : null}

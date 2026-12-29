@@ -208,3 +208,14 @@ test('the record stays small in a long run, and older turns are marked for cachi
   assert.equal(r.status, 'limit'); assert.equal(sizes.length, 12); assert.ok(Math.max(...sizes) < 60000, 'largest ' + Math.max(...sizes));
   assert.equal(seen[5].filter((m) => m.cache).length, 1); const at = seen[5].findIndex((m) => m.cache); assert.deepEqual(seen[5].slice(3, at + 1).map(text), seen[6].slice(3, at + 1).map(text), 'the marked part is the same next time');
 });
+
+test('calls in the formats other models were trained on are understood, but not inside files', async () => {
+  const calls = (t) => parseAgentReply(t).calls;
+  assert.deepEqual(calls('Reading.\n<tool_call>\n{"name": "files.read", "arguments": {"path": "main.c"}}\n</tool_call>'), [{ tool: 'files.read', args: { path: 'main.c' } }]);
+  assert.deepEqual(calls('<tool_call><function=files.read>\n<parameter=path>\nmain.c\n</parameter>\n<parameter=from>\n10\n</parameter>\n</function></tool_call>'), [{ tool: 'files.read', args: { path: 'main.c', from: 10 } }]);
+  assert.deepEqual(calls('<function_calls><invoke name="game.play"><parameter name="script">[{"wait":30}]</parameter></invoke></function_calls>'), [{ tool: 'game.play', args: { script: [{ wait: 30 }] } }]);
+  const f = parseAgentReply('<pf-file path="a.md">\n<invoke name="x"></invoke>\n</pf-file>'); assert.equal(f.calls.length, 0); assert.match(f.ops[0].content, /<invoke name="x">/);
+  assert.equal(parseAgentReply('Fine. <tool_call>{"name":"files.list","arguments":{}}</tool_call>').prose, 'Fine.');
+  const seen = [], r = await runAgent({ goal: 'x', tools: [tool('files.read', async () => ({ text: 'found it' }))], ctx: context(), ask: scripted(['<pf-call tool="files_read">{}</pf-call>', '<pf-done>ok</pf-done>'], seen) });
+  assert.equal(r.status, 'done'); assert.match(text(seen[1].at(-1)), /<result tool="files\.read"[\s\S]*found it/);
+});

@@ -85,10 +85,41 @@ export interface ContextOpts {
   files: FileMap; current?: string | null; budget: Budget;
   errors?: string[]; picked?: (Picked & { file?: string; line?: number }) | null;
   extra?: string;                       // e.g. ROM analysis (lib/emu/analyze.ts)
+  prompt?: string;                      // the request: files it is about are shown first
+}
+
+const COMMON = new Set('about after again also because before could does every file files from have here into just like make more need only please should some than that them then there these they this those want when where which will with work would your change changes create'.split(' '));
+/** Words of a request that could name something in the code. Names in quotes, backticks and camelCase count most. */
+export function keywords(prompt: string): { word: string; weight: number }[] {
+  const out = new Map<string, number>();
+  for (const m of prompt.slice(0, 4000).matchAll(/[`"'“]([^`"'”\n]{3,60})[`"'”]|([A-Za-z_$][\w$-]{3,})/g)) {
+    const w = (m[1] || m[2]).trim().toLowerCase(), named = !!m[1] || /[a-z][A-Z]|_|\d/.test(m[2] || '');
+    if (!COMMON.has(w)) out.set(w, Math.max(out.get(w) || 0, named ? 4 : 1));
+  }
+  return [...out].slice(0, 40).map(([word, weight]) => ({ word, weight }));
+}
+/** How much a file has to do with the request: its name counts more than its text. */
+export function relevance(path: string, text: string, words: { word: string; weight: number }[], prompt: string): number {
+  const p = path.toLowerCase(), t = text.toLowerCase(), base = p.split('/').pop()!, ask = prompt.toLowerCase(); let n = 0;
+  if (base.length > 3 && ask.includes(base)) n += 20;
+  for (const { word, weight } of words) { if (base.includes(word)) n += 3 * weight; if (t.includes(word)) n += weight; }
+  return n;
+}
+/** The parts of a long file that a request is about, whole lines as they are, so they can be quoted in an edit. */
+export function excerpts(text: string, words: { word: string; weight: number }[], room: number): string {
+  const lines = text.split('\n'), score = lines.map((l) => { const t = l.toLowerCase(); return words.reduce((n, w) => n + (t.includes(w.word) ? w.weight : 0), 0); });
+  const best = score.map((s, i) => ({ s, i })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s || a.i - b.i), keep = new Set<number>(); let left = room;
+  for (const { i } of best) for (let k = Math.max(0, i - 6); k < Math.min(lines.length, i + 15); k++) { if (keep.has(k)) continue; if (left < lines[k].length + 1) return show(); keep.add(k); left -= lines[k].length + 1; }
+  return show();
+  function show(): string {
+    const at = [...keep].sort((a, b) => a - b); let out = '', from = 0;
+    at.forEach((k, n) => { if (n + 1 === at.length || at[n + 1] !== k + 1) { out += `[lines ${at[from] + 1} to ${k + 1} of ${lines.length}]\n` + lines.slice(at[from], k + 1).join('\n') + '\n'; from = n + 1; } });
+    return out;
+  }
 }
 
 /** Builds the project context message: file tree, instructions, then as many file bodies as fit. */
-export function buildContext(o: ContextOpts): { text: string; included: string[]; omitted: string[] } {
+export function buildContext(o: ContextOpts): { text: string; included: string[]; omitted: string[]; /** Too long to show whole: excerpts only. */ parts: string[] } {
   const paths = sortPaths(Object.keys(o.files));
   const tree = paths.map((p) => {
     const e = o.files[p];
@@ -105,7 +136,8 @@ export function buildContext(o: ContextOpts): { text: string; included: string[]
   }
   const order = paths.filter((p) => typeof o.files[p] === 'string' && p !== instr && !SKIP_CONTENT.test(p));
   const rank = (p: string) => (p === o.current ? 0 : p === o.picked?.file ? 1 : /^index\.html?$|^main\.(py|tsx?|jsx?)$/i.test(p) ? 2 : (o.files[p] as string).length < 20000 ? 3 : 4);
-  order.sort((a, b) => rank(a) - rank(b) || (o.files[a] as string).length - (o.files[b] as string).length);
+  const words = keywords(o.prompt || ''), near = new Map(order.map((p) => [p, words.length ? relevance(p, o.files[p] as string, words, o.prompt!) : 0]));
+  order.sort((a, b) => rank(a) - rank(b) || near.get(b)! - near.get(a)! || (o.files[a] as string).length - (o.files[b] as string).length);
   const included: string[] = [], omitted: string[] = [];
   let left = o.budget.chars - out.length;
   out += '\n# File contents\n';
@@ -116,8 +148,16 @@ export function buildContext(o: ContextOpts): { text: string; included: string[]
     left -= body.length + p.length + 40;
     included.push(p);
   }
+  // Files that are too long still show the places the request is about.
+  const parts: string[] = [];
+  for (const p of omitted.filter((x) => near.get(x)! > 0 && !looksMinified(o.files[x] as string)).sort((a, b) => near.get(b)! - near.get(a)!).slice(0, 4)) {
+    const piece = left > 1500 ? excerpts(o.files[p] as string, words, Math.min(left - 200, 12000)) : ''; if (!piece) continue;
+    out += '\n<current-file-parts path="' + p + '">\n' + piece + '</current-file-parts>\n'; left -= piece.length + p.length * 2 + 60; parts.push(p);
+  }
+  if (parts.length) out += '\n(Only parts of these long files are shown: ' + parts.join(', ') + '. Change them with pf-edit and quote lines you can see; never rewrite them with pf-file.)\n';
+  for (const p of parts) omitted.splice(omitted.indexOf(p), 1);
   if (omitted.length) out += '\n(Not shown to save space: ' + omitted.join(', ') + '. Ask for one if you need it, or rewrite it completely with pf-file.)\n';
-  return { text: out, included, omitted };
+  return { text: out, included, omitted, parts };
 }
 
 /* ----- Parsing the reply ----- */

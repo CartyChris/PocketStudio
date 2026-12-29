@@ -14,6 +14,8 @@ import { AI_IDLE, bus, get, set, setAI } from './state';
 import { checkpoint, createProject, flushSave, markDirty, recentErrors, replaceFiles, toast } from './actions';
 
 let ctrl: AbortController | null = null;
+/** The last message sent, so it can be sent again after an error. */
+let sent: { projectId: string; text: string; opts: SendOpts } | null = null;
 
 /** Older turns are kept short: file blocks become one-line summaries. */
 function compact(m: ChatMessage): string {
@@ -46,13 +48,14 @@ export async function send(prompt: string, opts: SendOpts = {}): Promise<void> {
   const model = get().prefs.aiModel, provider = get().prefs.aiProvider;
   const images = opts.images ?? get().ai.images;
   const errors = opts.fix ? recentErrors() : [];
+  sent = { projectId: project.id, text, opts: { ...opts, images } };
   // ROM projects: a factual analysis (system, header, text, palettes with offsets) so the AI can write verified mods.
   let extra = '';
   const budget = budgetFor(await contextFor(provider, model));
   const roms = romCandidates(project.files, get().file, get().page);
   const factBudget = Math.min(roms.length > 1 ? 5000 : 9000, Math.floor(budget.chars * 0.5 / Math.max(1, roms.length)));
   for (const r of roms) { const f = await romFacts(project.files, r, (id) => Store.getBlob(id)).catch(() => null); if (f) extra += '\n' + factsText(f, factBudget); }
-  const ctx = buildContext({ files: project.files, current: get().file, budget, errors, picked: get().picked, extra });
+  const ctx = buildContext({ files: project.files, current: get().file, budget, errors, picked: get().picked, extra, prompt: text });
   const userTurn: ChatMessage = { role: 'user', content: text + (get().picked ? '\n[selected element: ' + get().picked!.selector + ']' : '') + (images.length ? '\n[' + images.length + ' image' + (images.length > 1 ? 's' : '') + ' attached]' : ''), at: Date.now() };
   const history = (project.chat || []).slice(-8);
   const finalText = ctx.text + '\n\n# Request\n' + text + (fresh ? '\n\n' + NEW_APP_HINT : '');
@@ -134,6 +137,21 @@ export async function apply(paths: string[]): Promise<void> {
   if (get().prefs.aiAutoRun) bus.emit('run', { reason: 'ai' });
 }
 export function reject(): void { setAI({ proposal: null }); }
+
+/** Takes the conversation back to just before one of the person's messages and hands its text to the composer. Files stay
+    as they are (History undoes those). */
+export function rewind(index: number): void {
+  const p = get().project, before = p?.chat || [], m = before[index]; if (!p || get().ai.busy || m?.role !== 'user') return;
+  p.chat = before.slice(0, index); markDirty(); setAI({ agent: null, error: null });
+  dispatchEvent(new CustomEvent('pf-ai-draft', { detail: m.content.replace(/\n\[(selected element: |\d+ images? attached)[^\n]*\]/g, '') }));
+  toast('Edit your message and send it again. Your files are unchanged.', '', { label: 'Undo', run: () => { const q = get().project; if (q?.id === p.id && (q.chat || []).length === index) { q.chat = before; markDirty(); } } });
+}
+/** Can the last message be sent again as it was? */
+export const canRetry = (): boolean => { const p = get().project, last = p?.chat?.[p.chat.length - 1]; return !!sent && !!p && sent.projectId === p.id && last?.role === 'user' && !get().ai.busy; };
+export async function retry(): Promise<void> {
+  const p = get().project; if (!p?.chat || !sent || !canRetry()) return;
+  p.chat = p.chat.slice(0, -1); markDirty(); await send(sent.text, sent.opts);
+}
 
 export function clearChat(): void {
   const p = get().project; if (!p) return;

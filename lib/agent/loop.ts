@@ -182,7 +182,7 @@ export async function runAgent(o: AgentOptions): Promise<AgentReport> {
   };
 
   const runCall = async (asked: Call): Promise<Result> => {
-    const id = ++calls, tool = tools.get(asked.tool), c: Call = tool ? { tool: asked.tool, args: fitArgs(tool, asked.args) } : asked, args = stable(c.args), had = new Set(ctx.list()); let r: ToolResult;
+    const like = (n: string) => n.toLowerCase().replace(/[^a-z0-9]/g, ''), id = ++calls, tool = tools.get(asked.tool) || o.tools.find((t) => like(t.name) === like(asked.tool)), c: Call = tool ? { tool: tool.name, args: fitArgs(tool, asked.args) } : asked, args = stable(c.args), had = new Set(ctx.list()); let r: ToolResult;
     emit({ type: 'call', id, tool: c.tool, args: c.args });
     if (!tool) { const near = names.filter((n) => n.split('.')[1] === c.tool.split(/[._]/).pop() || n.startsWith(c.tool.split('.')[0] + '.')); r = { ok: false, text: `There is no tool "${c.tool}". ${near.length ? 'Did you mean ' + near.join(', ') + '?' : 'Tools: ' + names.join(', ')}` }; }
     else {
