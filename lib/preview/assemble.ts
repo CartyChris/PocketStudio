@@ -20,6 +20,7 @@ import { SourceMap } from './sourcemap';
 import { BRIDGE_MARK, pfAssets, pfBridge } from './frame';
 import { pfIdb, pfStandins } from './shims';
 import { PROBE_JS } from './probe';
+import { pfConsole, pfTools } from './devtools';
 import { appPage, detectTarget, gameBuildNotes, markdownPage, mediaPage, messagePage, pythonPage, readPackageJson, wasmPage, type Target } from './runtimes';
 
 const escAttr = (v: string) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -39,7 +40,7 @@ export interface AssembleInput {
 }
 export interface AssembleResult {
   html: string; files: Record<string, OutFile>; notes: string[]; target: Target; page: string;
-  maps: Record<string, SourceMap>; virtual: Record<string, VirtualMap>; shifts: Record<string, Shift[]>; cfg: Record<string, unknown>; imports: Record<string, string>;
+  maps: Record<string, SourceMap>; virtual: Record<string, VirtualMap>; shifts: Record<string, Shift[]>; sheets: Record<string, string>; cfg: Record<string, unknown>; imports: Record<string, string>;
 }
 
 const NODE_BUILTINS = new Set(['fs', 'path', 'os', 'child_process', 'http', 'https', 'net', 'tls', 'crypto', 'stream', 'zlib', 'worker_threads', 'cluster', 'dgram', 'dns', 'readline', 'vm', 'module', 'process', 'buffer', 'url', 'util', 'events', 'assert']);
@@ -102,6 +103,8 @@ export class Assembler {
   maps: Record<string, SourceMap> = {};
   virtual: Record<string, VirtualMap> = {};
   shifts: Record<string, Shift[]> = {};
+  /** The text of every project stylesheet the page uses, so that an edit can be swapped in (cssUpdate). */
+  sheets: Record<string, string> = {};
   private guard: boolean;
   private building = new Set<string>();
   private noted = new Set<string>();
@@ -271,13 +274,15 @@ export class Assembler {
     });
     return this.cssUrls(src, path);
   }
+  /** A stylesheet the page itself asks for (not one that only another stylesheet imports). */
+  sheet(path: string): string { return this.sheets[path] ??= this.cssText(path); }
   cssLink(path: string): string {
     const k = '@css/' + path;
-    if (!this.out[k]) this.out[k] = { text: this.cssText(path) + '\n/*# sourceURL=pf:' + path + ' */', type: 'text/css' };
+    if (!this.out[k]) this.out[k] = { text: this.sheet(path) + '\n/*# sourceURL=pf:' + path + ' */', type: 'text/css' };
     return k;
   }
   cssModule(path: string): string {
-    return 'const s=document.createElement("style");s.dataset.pfFile=' + JSON.stringify(path) + ';s.textContent=' + JSON.stringify(this.cssText(path)) + ';document.head.appendChild(s);export default s.textContent;';
+    return 'const s=document.createElement("style");s.dataset.pfFile=' + JSON.stringify(path) + ';s.textContent=' + JSON.stringify(this.sheet(path)) + ';document.head.appendChild(s);export default s.textContent;';
   }
 
   /* ----- HTML ----- */
@@ -358,7 +363,7 @@ export class Assembler {
       if (/stylesheet/.test(rel) && /^(css|scss|less)$/.test(extOf(t))) {
         // Inside a Claude artifact, stylesheets may only come from the page itself or inline <style>; blob: links
         // can be refused. Inline the (already @import-resolved) CSS instead.
-        if (ARTIFACT) { const media = getAttr(tag, 'media'); return '<style data-pf-file="' + escAttr(t) + '"' + (media ? ' media="' + escAttr(media) + '"' : '') + '>' + this.cssText(t).replace(/<\/style/gi, '<\\/style') + '\n/*# sourceURL=pf:' + t + ' */</style>'; }
+        if (ARTIFACT) { const media = getAttr(tag, 'media'); return '<style data-pf-file="' + escAttr(t) + '"' + (media ? ' media="' + escAttr(media) + '"' : '') + '>' + this.sheet(t).replace(/<\/style/gi, '<\\/style') + '\n/*# sourceURL=pf:' + t + ' */</style>'; }
         return setAttr(tag, 'href', ph(this.cssLink(t)));
       }
       if (/modulepreload/.test(rel)) return '';
@@ -434,13 +439,15 @@ export class Assembler {
     if (this.input.mode === 'preview') { cfg.kv = this.input.kv || {}; cfg.root = PREVIEW_ROOT; if (ARTIFACT) cfg.hosted = true; cfg.idb = target.kind === 'web' || target.kind === 'app'; }
     const boot = '(function(){var pf=window.__pf||{};var cfg=pf.cfg||{};(' + pfAssets.toString() + ')(cfg,pf.urls||{});' +
       (this.input.mode === 'preview' ? 'var post=function(m){try{m.__pf="' + BRIDGE_MARK + '";window.parent.postMessage(m,"*")}catch(e){}};var saved=(' + pfStandins.toString() + ')(cfg,window,post);' +
-        (cfg.idb ? '(' + pfIdb.toString() + ')(window,saved,post);' : '') + '(' + pfBridge.toString() + ')(cfg);' + PROBE_JS : '') + '})();';
+        (cfg.idb ? '(' + pfIdb.toString() + ')(window,saved,post);' : '') +
+        'var con=(' + pfConsole.toString() + ')(window,post,function(s){var m=/pf:([^\\s:()]+):(\\d+):(\\d+)/.exec(s);return m?{file:m[1],line:+m[2],col:+m[3]}:null});' +
+        'var tools=(' + pfTools.toString() + ')(window,cfg,post);(' + pfBridge.toString() + ')(cfg,con,tools);' + PROBE_JS : '') + '})();';
     this.out['@rt/boot.js'] = { text: (this.guard ? GUARD_JS : '') + boot, type: 'text/javascript' };
     const prefix = (this.input.mode === 'preview' ? '<base href="' + PREVIEW_ROOT + dirOf(page) + '">' : '') +
       '<script src="' + ph('@rt/boot.js') + '"><\/script>' +
       (Object.keys(this.imports).length ? '<script type="importmap">' + JSON.stringify({ imports: this.imports }).replace(/</g, '\\u003c') + '<\/script>' : '');
     html = injectPrefix(html, prefix);
-    return { html, files: this.out, notes: this.notes, target, page, maps: this.maps, virtual: this.virtual, shifts: this.shifts, cfg, imports: this.imports };
+    return { html, files: this.out, notes: this.notes, target, page, maps: this.maps, virtual: this.virtual, shifts: this.shifts, sheets: this.sheets, cfg, imports: this.imports };
   }
 }
 
@@ -453,6 +460,18 @@ export function injectPrefix(html: string, prefix: string): string {
 
 export async function assemble(input: AssembleInput): Promise<AssembleResult> {
   return new Assembler(input).run();
+}
+
+/** When only stylesheets of the running page changed: their new text by path, ready to swap in. Null when the page has to start again. */
+export function cssUpdate(prev: Pick<AssembleResult, 'sheets' | 'notes' | 'target'>, before: FileMap, after: FileMap): Record<string, string> | null {
+  const names = Object.keys(after);
+  if (names.length !== Object.keys(before).length || (prev.target.kind !== 'web' && prev.target.kind !== 'app')) return null;
+  const changed = names.filter((p) => before[p] !== after[p]);
+  if (!changed.length || changed.some((p) => before[p] === undefined || !/^(css|scss|less)$/.test(extOf(p)))) return null;
+  const a = new Assembler({ files: after, mode: 'preview', vendor: '', getBlob: async () => undefined }), out: Record<string, string> = {};
+  for (const p of Object.keys(prev.sheets)) { const t = a.cssText(p); if (t !== prev.sheets[p]) out[p] = t; }
+  // A stylesheet the page does not use, or a new mistake worth a note: start again and say so.
+  return Object.keys(out).length && a.notes.every((n) => prev.notes.includes(n)) ? out : null;
 }
 
 /** Maps a frame-reported location back to the source the user edited. */

@@ -98,7 +98,7 @@ export function pfAssets(cfg: any, urls: Record<string, string>) {
       return URL.createObjectURL(new Blob([bytes], { type: head.split(';')[0] }));
     } catch (e) { return null; }
   }
-  (window as any).__pfUrlFor = urlFor;
+  (window as any).__pfUrlFor = urlFor; (window as any).__pfPath = toPath;
   var nativeFetch = window.fetch;
   if (nativeFetch) {
     window.fetch = function (this: any, input: any, init?: any) {
@@ -169,22 +169,14 @@ export function pfAssets(cfg: any, urls: Record<string, string>) {
   // srcset and CSS set from scripts are the documented gaps.
 }
 
-/* Preview-only: console + error capture with file:line, link navigation
-   between pages, element picker. Storage and history stand-ins: shims.ts. */
-export function pfBridge(cfg: any) {
+/* Preview-only: error capture with file:line, link navigation between pages,
+   element picker. Storage and history: shims.ts. Console: devtools.ts. */
+export function pfBridge(cfg: any, con: any, tools: any) {
   'use strict';
   var MARK = 'pf-bridge-v3';
   var parentWin = window.parent, page = cfg.page || 'index.html';
   var reverse: Record<string, string> = (window as any).__pfReverse || {};
   function post(msg: any) { try { msg.__pf = MARK; parentWin.postMessage(msg, '*'); } catch (e) { /* closed */ } }
-  function fmt(a: any): string {
-    try {
-      if (typeof a === 'string') return a;
-      if (a instanceof Error) return a.stack || (a.name + ': ' + a.message);
-      if (a && typeof a === 'object') { var s = JSON.stringify(a, null, 0); return s && s.length > 2000 ? s.slice(0, 2000) + '…' : s; }
-      return String(a);
-    } catch (e) { return '[unprintable value]'; }
-  }
   function fileOf(filename: string): string | null {
     if (!filename) return null;
     if (filename.indexOf('pf:') === 0) return filename.slice(3);
@@ -198,50 +190,26 @@ export function pfBridge(cfg: any) {
     if (stack && (m = /pf:([^\s:()]+):(\d+):(\d+)/.exec(String(stack)))) return { file: m[1], line: +m[2], col: +m[3] };
     return null;
   }
-  function emit(level: string, args: ArrayLike<any>) {
-    var parts: string[] = [], loc: any = null;
-    for (var i = 0; i < args.length; i++) {
-      parts.push(fmt(args[i]));
-      if (!loc && args[i] instanceof Error) loc = locOf('', 0, 0, args[i].stack);
-    }
-    var text = parts.join(' ');
-    if (text.length > 8000) text = text.slice(0, 8000) + ' …';
-    var msg: any = { type: 'console', level: level, text: text };
-    if (loc) { msg.file = loc.file; msg.line = loc.line; msg.col = loc.col; }
-    post(msg);
-  }
-  ['log', 'info', 'warn', 'error', 'debug'].forEach(function (lv) {
-    var orig = (console as any)[lv];
-    (console as any)[lv] = function () {
-      try { emit(lv === 'debug' || lv === 'info' ? 'log' : lv, arguments); } catch (e) { /* ignore */ }
-      try { if (orig) orig.apply(console, arguments); } catch (e) { /* ignore */ }
-    };
-  });
   window.addEventListener('error', function (ev: any) {
     if (ev.target && ev.target !== window && ev.target.tagName) {
       var t = ev.target, ref = t.getAttribute('src') || t.getAttribute('href') || '';
       var rp = reverse[ref] || (ref.indexOf('blob:') === 0 ? '(project file)' : ref);
       var own = /^@[a-z]+\//.test(rp) ? rp.replace(/^@[a-z]+\//, '') : '', packages: string[] = cfg.packages || [];
-      if (own && t.tagName === 'SCRIPT' && t.type === 'module' && packages.length) post({ type: 'error', text: own + ' did not start, because a package could not be downloaded: ' + packages.slice(0, 6).join(', ') + '. Check the connection, and that the package name and version exist.' });
-      else post({ type: 'error', text: 'Could not load <' + t.tagName.toLowerCase() + '> ' + (own || rp) });
+      if (own && t.tagName === 'SCRIPT' && t.type === 'module' && packages.length) con.error(own + ' did not start, because a package could not be downloaded: ' + packages.slice(0, 6).join(', ') + '. Check the connection, and that the package name and version exist.', null);
+      else con.error('Could not load <' + t.tagName.toLowerCase() + '> ' + (own || rp), null);
       return;
     }
     if (/^ResizeObserver loop/.test(String(ev.message))) return;  // a scheduling notice from the browser, not a fault in the app
     var loc = locOf(ev.filename, ev.lineno, ev.colno, ev.error && ev.error.stack);
-    var msg: any = { type: 'error', text: String(ev.message || 'Error').replace(/^Uncaught /, '') };
-    if (loc) { msg.file = loc.file; msg.line = loc.line; msg.col = loc.col; }
-    post(msg);
+    con.error(String(ev.message || 'Error').replace(/^Uncaught /, ''), loc);
   }, true);
   (window as any).__pfWorkerError = function (ev: any) {
-    var loc = locOf(ev.filename, ev.lineno, ev.colno), msg: any = { type: 'error', text: String(ev.message || 'A worker could not start').replace(/^Uncaught /, '') + ' (in a worker)' };
-    if (loc) { msg.file = loc.file; msg.line = loc.line; msg.col = loc.col; }
-    post(msg);
+    con.error(String(ev.message || 'A worker could not start').replace(/^Uncaught /, '') + ' (in a worker)', locOf(ev.filename, ev.lineno, ev.colno));
   };
   window.addEventListener('unhandledrejection', function (ev: any) {
     var r = ev.reason, loc = r && r.stack ? locOf('', 0, 0, r.stack) : null;
-    var msg: any = { type: 'error', text: 'Unhandled promise rejection: ' + fmt(r && r.message ? (r.name || 'Error') + ': ' + r.message : r) };
-    if (loc) { msg.file = loc.file; msg.line = loc.line; msg.col = loc.col; }
-    post(msg);
+    var what = ''; try { what = r && r.message ? (r.name || 'Error') + ': ' + r.message : r && typeof r === 'object' ? JSON.stringify(r).slice(0, 2000) : String(r); } catch (e) { what = 'a value that cannot be shown'; }
+    con.error('Unhandled promise rejection: ' + what, loc);
   });
   // Safari throws when a framed page asks for game controllers without permission, which stops a game loop that polls them. No controllers is the honest answer.
   try { if (navigator.getGamepads) navigator.getGamepads(); } catch (e) { try { Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: function () { return []; } }); } catch (x) { /* locked */ } }
@@ -355,14 +323,39 @@ export function pfBridge(cfg: any) {
     document.addEventListener('pointermove', pick.move, true); document.addEventListener('click', pick.click, true);
     document.addEventListener('keydown', pick.key, true);
   }
+  // An edited stylesheet takes the place of the old one; the page keeps running. The old one stays until the new one is ready.
+  function swapCss(sheets: Record<string, string>) {
+    var urls = ((window as any).__pf || {}).urls || {};
+    Object.keys(sheets).forEach(function (path) {
+      var text = String(sheets[path]).replace(/__PFURL__\(([^)]*)\)/g, function (_m: string, p: string) { return urls[p] || ''; });
+      Array.prototype.forEach.call(document.querySelectorAll('style[data-pf-file]'), function (s: any) { if (s.getAttribute('data-pf-file') === path) s.textContent = text; });
+      Array.prototype.forEach.call(document.querySelectorAll('link'), function (old: any) {
+        if (old.__pfOld || reverse[old.href] !== '@css/' + path) return;
+        var url = URL.createObjectURL(new Blob([text], { type: 'text/css' })), fresh = old.cloneNode(false), end = function () { if (old.parentNode) old.parentNode.removeChild(old); };
+        reverse[url] = '@css/' + path; old.__pfOld = true; fresh.href = url; fresh.onload = fresh.onerror = end; old.parentNode.insertBefore(fresh, old.nextSibling);
+      });
+    });
+  }
+  // The place in a long page survives a restart, unless the person has moved on already.
+  var goal = cfg.scroll, told = 0;
+  function there() { return !goal || Math.abs(window.scrollY - goal[1]) < 2; }
+  function restore() { if (goal && !there()) window.scrollTo({ left: goal[0], top: goal[1], behavior: 'instant' as ScrollBehavior }); if (there()) goal = null; }
+  if (goal) {
+    ['wheel', 'touchstart', 'keydown', 'pointerdown'].forEach(function (t) { window.addEventListener(t, function () { goal = null; }, { passive: true, capture: true }); });
+    document.addEventListener('DOMContentLoaded', restore); window.addEventListener('load', restore);
+    [60, 200, 500, 1200, 2500].forEach(function (ms) { setTimeout(function () { restore(); if (ms === 2500) goal = null; }, ms); });
+  }
+  window.addEventListener('scroll', function () { if (goal || told) return; told = window.setTimeout(function () { told = 0; post({ type: 'scroll', x: window.scrollX, y: window.scrollY }); }, 200); }, { passive: true });
   window.addEventListener('message', function (ev: any) {
     if (ev.source !== parentWin || !ev.data || ev.data.__pf !== MARK) return;
+    if (ev.data.type === 'css') { swapCss(ev.data.sheets || {}); return; }
     if (ev.data.type === 'pick') { if (ev.data.on) startPick(); else stopPick(); return; }
     if (ev.data.type === 'eval') {
       // Console input typed by the user in the studio. It runs here, in the sandbox.
-      try { var r = (0, eval)(String(ev.data.code)); emit('result', [r]); }
-      catch (err) { emit('error', [err]); }
+      var show = function (v: any) { con.emit('result', [v]); }, bad = function (x: any) { con.emit('error', [x]); };
+      try { var r = (0, eval)(String(ev.data.code)); if (r && typeof r.then === 'function') r.then(show, bad); else show(r); }
+      catch (err) { bad(err); }
     }
   });
-  post({ type: 'ready', sab: typeof SharedArrayBuffer !== 'undefined', idb: !!cfg.idb });
+  post({ type: 'ready', sab: typeof SharedArrayBuffer !== 'undefined', idb: !!cfg.idb, rec: !!tools.rec });
 }
