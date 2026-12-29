@@ -140,5 +140,7 @@ export function reject(): void { setAI({ proposal: null }); }
 
 export function clearChat(): void {
   const p = get().project; if (!p) return;
+  const old = p.chat || [], id = p.id;
   p.chat = []; markDirty(); setAI({ ...AI_IDLE });
+  if (old.length) toast('Chat cleared.', '', { label: 'Undo', run: () => { const q = get().project; if (q?.id === id) { q.chat = [...old, ...(q.chat || [])]; set({ project: { ...q } }); markDirty(); } } });
 }

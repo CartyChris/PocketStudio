@@ -315,6 +315,8 @@ function showNewer(p: Project): void {
   const f = get().file, file = f && p.files[f] !== undefined ? f : sortPaths(Object.keys(p.files)).find((k) => typeof p.files[k] === 'string') || null;
   set((s) => ({ project: p, file, rev: s.rev + 1, save: 'saved', saveErr: null, conflict: null }));
   bus.emit('files', {});
+  // A running preview writes its saves on top of what it was started with: give it the newer ones, so it adds to them instead.
+  void import('@/components/PreviewPane').then((m) => { const h = m.previewHost(); if (h && get().project?.id === p.id) h.kv = { ...p.kv }; }).catch(() => {});
 }
 /** The person's choice after a clash. 'both': this tab's version becomes a project of its own. The version that gives way is always
     kept as a checkpoint first; if that cannot be saved, nothing changes. */
@@ -449,7 +451,11 @@ export async function importRepos(specs: string[], token: string | null, onStatu
 export async function exportZip(): Promise<void> {
   const p = get().project; if (!p) return;
   await flushSave();
-  try { download(await zipProject(p.files, (id) => Store.getBlob(id)), safeName(p.name) + '.zip'); }
+  let lost = 0;
+  try {
+    download(await zipProject(p.files, async (id) => { const b = await Store.getBlob(id); if (!b) lost++; return b; }), safeName(p.name) + '.zip');
+    if (lost) toast(lost + ' file' + (lost === 1 ? ' has' : 's have') + ' no stored data and could not be included.', 'bad');
+  }
   catch (e) { toast('Export failed: ' + (e as Error).message, 'bad'); }
 }
 export const safeName = (s: string) => s.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'project';

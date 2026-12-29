@@ -32,7 +32,7 @@ export function uid(): string {
 
 export function explain(e: unknown): string {
   const n = (e as { name?: string })?.name || '';
-  if (n === 'QuotaExceededError') return 'Storage is full. Export a backup and delete unused projects or large files.';
+  if (n === 'QuotaExceededError') return 'Storage is full. Delete projects or large files you no longer need, then empty Recently deleted.';
   if (n === 'InvalidStateError' || n === 'NotFoundError') return 'Storage is unavailable in this window.';
   return (e as Error)?.message || 'Unknown storage error.';
 }
