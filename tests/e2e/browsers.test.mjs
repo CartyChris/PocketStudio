@@ -47,23 +47,31 @@ async function run(page) { await go(page, 'Preview'); await page.click('.pane-pr
 /** Starts a project whose page is `html` and waits for `ready` inside the preview. */
 async function show(page, html, ready = '#up') { await blank(page); await write(page, html); await run(page); await frame(page).locator(ready).waitFor({ timeout: 20000 }); }
 const says = (loc, t, timeout = 20000) => loc.filter({ hasText: t }).first().waitFor({ timeout });
-/** Firefox can leave a question to a frame that is just being replaced without an answer, for ever. */
+/** Firefox's driver can leave a question to a frame that was replaced without an answer, for ever. */
 const soon = (p, ms = 4000) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('no answer from the page')), ms); })]).finally(() => clearTimeout(t)); };
-/** The frame a console game plays in, once it has drawn a second of frames. */
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Asks the running game the way a person can: through the console under the preview. */
+async function byConsole(page, code) {
+  const line = page.locator('.repl input'), answers = page.locator('.console .log.result'); if (!(await line.count())) await page.click('.pane-preview .ibtn[aria-label="Console"]');
+  const n = await answers.count(); await line.fill('JSON.stringify(' + code + ')'); await line.press('Enter');
+  await answers.nth(n).waitFor({ state: 'attached', timeout: 20000 }); return JSON.parse((await answers.nth(n).textContent()).replace('← ', ''));
+}
+/** Waits until a console game has drawn a second of frames; gives a function that asks its page. */
 async function player(page, system, seconds = 120) {
-  for (let i = 0; i < seconds * 2; i++) {
-    for (const f of page.frames()) { try { if (await soon(f.evaluate((want) => !!window.PocketPlayer?.running && window.PocketPlayer.machine.frames > 60 && JSON.parse(document.getElementById('pp-meta').textContent).system === want, system))) return f; } catch { /* loading */ } }
-    await page.waitForTimeout(500);
+  const on = `!!window.PocketPlayer?.running && window.PocketPlayer.machine.frames > 60 && JSON.parse(document.getElementById('pp-meta').textContent).system === '${system}'`, end = Date.now() + seconds * 1000;
+  for (let deaf = 0; Date.now() < end; await page.waitForTimeout(500)) {
+    for (const f of page.frames()) { try { if (await soon(f.evaluate(on))) return (code) => soon(f.evaluate(code), 20000); } catch (e) { if (/no answer/.test(e.message)) deaf++; } }
+    if (deaf > 2 && await byConsole(page, on).catch(() => false)) { console.log(system + ': the driver gets no answer from the frame, the studio does'); return (code) => byConsole(page, code); }
   }
   assert.fail(system + ' never started: ' + await page.locator('.pane-preview').innerText().catch(() => ''));
 }
 /** Watches the picture of a running game until it has changed, and asks for more than a blank screen. A title screen that
     stands still is left with Start (Enter), as a person would. */
-async function moves(f, what) {
-  const look = () => soon(f.evaluate(() => { const p = window.PocketPlayer.machine.picture(), px = new Uint32Array(p.data.buffer, p.data.byteOffset, p.w * p.h); let h = 0; for (const v of px) h = (Math.imul(h, 31) + v) | 0; return { h, colours: new Set(px).size, frames: window.PocketPlayer.machine.frames }; }), 20000);
+async function moves(ask, what) {
+  const look = () => ask('(() => { const p = window.PocketPlayer.machine.picture(), px = new Uint32Array(p.data.buffer, p.data.byteOffset, p.w * p.h); let h = 0; for (const v of px) h = (Math.imul(h, 31) + v) | 0; return { h, colours: new Set(px).size, frames: window.PocketPlayer.machine.frames }; })()');
   const first = await look(), seen = new Set([first.h]); let most = first.colours, last = first;
   for (let i = 0; i < 80 && (seen.size < 2 || most < 3); i++) {
-    await f.waitForTimeout(250); if (i % 16 === 8 && seen.size < 2) for (const t of ['keydown', 'keyup']) { await soon(f.evaluate((type) => { dispatchEvent(new KeyboardEvent(type, { code: 'Enter', key: 'Enter', bubbles: true })); }, t)); await f.waitForTimeout(300); }
+    await pause(250); if (i % 16 === 8 && seen.size < 2) for (const t of ['keydown', 'keyup']) { await ask(`dispatchEvent(new KeyboardEvent('${t}', { code: 'Enter', key: 'Enter', bubbles: true }))`); await pause(300); }
     last = await look(); seen.add(last.h); most = Math.max(most, last.colours);
   }
   assert.ok(last.frames > first.frames, what + ' goes on: frame ' + last.frames); assert.ok(most >= 3, what + ' draws ' + most + ' colours'); assert.ok(seen.size > 1, what + ' draws a picture that changes');
@@ -95,12 +103,12 @@ for (const [size, viewport] of SIZES) {
   it('console games: NES and SNES compile and play, and one becomes an HTML file that plays', 400000, async (page, ctx) => {
     for (const [chip, system] of [['NES', 'nes'], ['SNES', 'snes']]) {
       await go(page, 'Projects'); await page.click('.st-open'); await page.click(`.st-tabs .chip:text-is("${chip}")`); await page.waitForSelector(`.st-tabs .chip.on:text-is("${chip}")`); await page.locator('.st-card').first().click();
-      const f = await player(page, system); console.log(ENGINE, size, chip, 'runs'); await moves(f, chip); console.log(ENGINE, size, chip, 'moves');
+      const ask = await player(page, system); console.log(ENGINE, size, chip, 'runs'); await moves(ask, chip); console.log(ENGINE, size, chip, 'moves');
     }
     const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 90000 }), page.click('.emubar button:has-text("HTML")')]), file = join(out, size + '.html'); await soon(dl.saveAs(file), 60000); console.log(ENGINE, size, 'HTML file saved');
     const alone = await ctx.newPage(); await alone.goto(pathToFileURL(file).href);
     await alone.waitForFunction(() => document.getElementById('pp-play')?.textContent === 'Play', null, { timeout: 60000 }); await alone.click('#pp-play'); await alone.waitForFunction(() => window.PocketPlayer?.running); console.log(ENGINE, size, 'HTML file runs');
-    await moves(alone, 'the HTML file'); assert.deepEqual(page.errors, []);
+    await moves((code) => soon(alone.evaluate(code), 20000), 'the HTML file'); assert.deepEqual(page.errors, []);
   });
 
   it('console, network list, and an endless loop that is stopped with its line', 120000, async (page) => {

@@ -60,7 +60,7 @@ jobs:
       - if: matrix.setup
         run: ${{ matrix.setup }}
       - run: ${{ matrix.run }}
-        env: { BROWSER: '${{ matrix.browsers }}' }
+        env: { BROWSER: '${{ matrix.browsers }}', TOUR_STRICT: '1' }   # the tour fails on a page wider than the window or a control outside it
       - if: always()
         uses: actions/upload-artifact@v4
         with:
