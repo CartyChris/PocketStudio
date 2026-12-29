@@ -5,13 +5,17 @@ import { factsText, romCandidates, romFacts } from '../emu/analyze';
 import { applyMod, parseMod } from '../emu/mods';
 import { identify, type SysId } from '../wasm/romlab';
 import { isBin, baseName } from '../core/paths';
-import { chat, contextFor, AIError, type Msg, type Part } from '../ai/client';
+import { contextFor, type Msg, type Part } from '../ai/client';
+import { answer, countUsage } from './answer';
+import type { Usage } from '../ai/usage';
 import { providerById } from '../ai/providers';
 import { NEW_APP_HINT, SYSTEM_PROMPT, applyChanges, budgetFor, buildContext, checkpointLabel, parseReply, plan, type Change } from '../ai/protocol';
 import { AI_IDLE, bus, get, set, setAI } from './state';
 import { secure, createProject, flushSave, markDirty, recentErrors, replaceFiles, toast } from './actions';
 
 let ctrl: AbortController | null = null;
+/** The last message sent, so it can be sent again after an error. */
+let sent: { projectId: string; text: string; opts: SendOpts } | null = null;
 
 /** Older turns are kept short: file blocks become one-line summaries. */
 function compact(m: ChatMessage): string {
@@ -44,13 +48,14 @@ export async function send(prompt: string, opts: SendOpts = {}): Promise<void> {
   const model = get().prefs.aiModel, provider = get().prefs.aiProvider;
   const images = opts.images ?? get().ai.images;
   const errors = opts.fix ? recentErrors() : [];
+  sent = { projectId: project.id, text, opts: { ...opts, images } };
   // ROM projects: a factual analysis (system, header, text, palettes with offsets) so the AI can write verified mods.
   let extra = '';
   const budget = budgetFor(await contextFor(provider, model));
   const roms = romCandidates(project.files, get().file, get().page);
   const factBudget = Math.min(roms.length > 1 ? 5000 : 9000, Math.floor(budget.chars * 0.5 / Math.max(1, roms.length)));
   for (const r of roms) { const f = await romFacts(project.files, r, (id) => Store.getBlob(id)).catch(() => null); if (f) extra += '\n' + factsText(f, factBudget); }
-  const ctx = buildContext({ files: project.files, current: get().file, budget, errors, picked: get().picked, extra });
+  const ctx = buildContext({ files: project.files, current: get().file, budget, errors, picked: get().picked, extra, prompt: text });
   const userTurn: ChatMessage = { role: 'user', content: text + (get().picked ? '\n[selected element: ' + get().picked!.selector + ']' : '') + (images.length ? '\n[' + images.length + ' image' + (images.length > 1 ? 's' : '') + ' attached]' : ''), at: Date.now() };
   const history = (project.chat || []).slice(-8);
   const finalText = ctx.text + '\n\n# Request\n' + text + (fresh ? '\n\n' + NEW_APP_HINT : '');
@@ -60,28 +65,23 @@ export async function send(prompt: string, opts: SendOpts = {}): Promise<void> {
   markDirty();
   ctrl = new AbortController();
   setAI({ ...AI_IDLE, busy: true });
-  let full = '', finish = '', usedModel = model;
-  const label = (m: string) => (provider === 'openrouter' ? m : (providerById(provider)?.name || provider) + ' · ' + m);
-  let last = 0;
+  const seat = { provider, model }, pid = project.id, label = (m: string) => (seat.provider === 'openrouter' ? m : (providerById(seat.provider)?.name || seat.provider) + ' · ' + m);
+  let last = 0, thought = '';
   try {
-    full = await chat(provider, model, messages, {
-      onText: (t) => {
-        full += t;
-        const now = performance.now();
-        if (now - last > 60) { last = now; setAI({ stream: full }); }
-      },
-      onReasoning: (t) => setAI({ reasoning: (get().ai.reasoning + t).slice(-600) }),
-      onMeta: (m) => { if (m.finish) finish = m.finish; if (m.model) usedModel = m.model; }
-    }, ctrl.signal);
-  } catch (e) {
-    const aborted = ctrl.signal.aborted;
-    setAI({ busy: false, stream: full, error: aborted ? null : (e as AIError).message || String(e) });
-    if (aborted && full) finishReply(full, text, label(usedModel), 'stopped');
+    const r = await answer(seat, messages, ctrl.signal, {
+      onText: (full) => { const now = performance.now(); if (now - last > 60) { last = now; setAI({ stream: full }); } },
+      onReasoning: (t) => { thought = (thought + t).slice(-8000); setAI({ reasoning: thought }); }
+    });
     ctrl = null;
-    return;
+    if (!r.text.trim()) { setAI({ busy: false, stream: '', error: 'The AI sent no answer' + (thought ? ', only its thinking' : '') + '. Send your message again, or pick another model.' }); countUsage(r.usage, pid); return; }
+    countUsage(r.usage, pid);
+    finishReply(r.text, text, label(r.usedModel), r.finish, { thought, usage: r.usage });
+  } catch (e) {
+    const aborted = ctrl?.signal.aborted, err = e as Error & { partial?: string; usage?: Usage; code?: string }, part = err.code === 'refused' ? '' : err.partial || '';
+    ctrl = null; countUsage(err.usage, pid);
+    setAI({ busy: false, stream: '', error: aborted ? null : err.message || String(e) });
+    if (part) finishReply(part, text, label(seat.model), 'stopped', { thought });       // what arrived is kept, marked as cut off
   }
-  ctrl = null;
-  finishReply(full, text, label(usedModel), finish);
 }
 
 /** Mod files proposed by the AI are tried against their ROM before you apply them. */
@@ -105,13 +105,13 @@ async function dryRunMods(changes: Change[]): Promise<void> {
   }
 }
 
-async function finishReply(full: string, prompt: string, model: string, finish: string): Promise<void> {
+async function finishReply(full: string, prompt: string, model: string, finish: string, more: { thought?: string; usage?: Usage } = {}): Promise<void> {
   const p = get().project; if (!p) return;
   const { ops } = parseReply(full);
   const changes = plan(p.files, ops);
   await dryRunMods(changes).catch(() => {});
-  const cut = finish === 'length' || finish === 'stopped' || ops.some((o) => !o.done);
-  p.chat = [...(p.chat || []), { role: 'assistant', content: full, at: Date.now(), model }];
+  const cut = finish === 'length' || finish === 'context' || finish === 'stopped' || ops.some((o) => !o.done);
+  p.chat = [...(p.chat || []), { role: 'assistant', content: full, at: Date.now(), model, ...(more.thought ? { thought: more.thought.slice(-4000) } : {}), ...(more.usage ? { usage: more.usage } : {}), ...(cut ? { cut } : {}) }];
   markDirty();
   set((s) => ({ picked: null, ai: { ...s.ai, busy: false, stream: '', reasoning: '', images: [], proposal: changes.length ? changes : null, proposalPrompt: prompt, cut } }));
   if (changes.length && get().prefs.aiAutoApply && !cut && changes.every((c) => !c.problems.length)) apply(changes.map((c) => c.path));
@@ -137,6 +137,30 @@ export async function apply(paths: string[]): Promise<void> {
   if (get().prefs.aiAutoRun) bus.emit('run', { reason: 'ai' });
 }
 export function reject(): void { setAI({ proposal: null }); }
+/** Applies what fits, then asks for the edits that did not match the files. */
+export async function repair(paths: string[]): Promise<void> {
+  const bad = (get().ai.proposal || []).flatMap((c) => { const n = c.problems.filter((x) => /did not match/.test(x)); return n.length ? ['- ' + c.path + ': ' + n.join(' ')] : []; });
+  if (!bad.length || get().ai.busy) return;
+  await apply(paths);
+  await send('Some of your edits did not match the current files and were skipped:\n' + bad.join('\n') + '\nSend only those changes again. Copy the SEARCH lines exactly from the files as they are now.');
+}
+
+/** A message as it was typed, without the notes about what was attached. */
+export const plainText = (s: string): string => s.replace(/\n\[(selected element: |\d+ images? attached)[^\n]*\]/g, '');
+/** Takes the conversation back to just before one of the person's messages and hands its text to the composer. Files stay
+    as they are (History undoes those). */
+export function rewind(index: number): void {
+  const p = get().project, before = p?.chat || [], m = before[index]; if (!p || get().ai.busy || m?.role !== 'user') return;
+  p.chat = before.slice(0, index); markDirty(); setAI({ agent: null, error: null });
+  dispatchEvent(new CustomEvent('pf-ai-draft', { detail: plainText(m.content) }));
+  toast('Edit your message and send it again. Your files are unchanged.', '', { label: 'Undo', run: () => { const q = get().project; if (q?.id === p.id && (q.chat || []).length === index) { q.chat = before; markDirty(); } } });
+}
+/** Can the last message be sent again as it was? */
+export const canRetry = (): boolean => { const p = get().project, last = p?.chat?.[p.chat.length - 1]; return !!sent && !!p && sent.projectId === p.id && last?.role === 'user' && !get().ai.busy; };
+export async function retry(): Promise<void> {
+  const p = get().project; if (!p?.chat || !sent || !canRetry()) return;
+  p.chat = p.chat.slice(0, -1); markDirty(); await send(sent.text, sent.opts);
+}
 
 export function clearChat(): void {
   const p = get().project; if (!p) return;

@@ -31,9 +31,19 @@ export function resolve(req: Request): Resolved {
 
 export function upstreamHeaders(t: Target, origin: string): Record<string, string> {
   const h: Record<string, string> = { 'content-type': 'application/json' };
+  if (t.p.wire === 'anthropic') { h['anthropic-version'] = '2023-06-01'; if (t.key) h['x-api-key'] = t.key; return h; }
   if (t.key) h.authorization = 'Bearer ' + t.key;
   if (t.p.id === 'openrouter') { h['HTTP-Referer'] = origin; h['X-Title'] = 'PocketStudio'; }
   return h;
+}
+
+/** The one address a chat request may go to: the provider's fixed base plus its fixed path. */
+export const upstreamChat = (t: Target): string => t.p.base + (t.p.wire === 'anthropic' ? '/messages' : '/chat/completions');
+/** Tells the browser how long to wait. Only these two headers of the provider's answer are passed on. */
+export function waitHeaders(up: Headers): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const k of ['retry-after', 'retry-after-ms']) { const v = up.get(k); if (v && v.length < 60) out[k] = v; }
+  return out;
 }
 
 /* Best-effort per-IP limit for the built-in AI (per server instance; Vercel may run several). */

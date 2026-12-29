@@ -7,7 +7,7 @@ export interface Prefs {
   editor: 'auto' | 'monaco' | 'codemirror'; edSize: number; edWrap: boolean; edLines: boolean; edTab: 2 | 4;
   edComplete: boolean; edLint: boolean; edBrackets: boolean; edMinimap: boolean;
   autoRun: boolean; warnLeave: boolean; lastProject: string;
-  aiProvider: ProviderId; aiModel: string; aiAutoApply: boolean; aiAutoRun: boolean; /** The AI works in steps with tools (build, play, look) instead of answering once. */ aiAgent: boolean;
+  aiProvider: ProviderId; aiModel: string; aiAutoApply: boolean; aiAutoRun: boolean; /** The AI works in steps with tools (build, play, look) instead of answering once. */ aiAgent: boolean; /** Go on with another connected free provider when one runs out, without asking. */ aiAutoSwitch: boolean;
   device: 'full' | 'phone' | 'tablet' | 'desktop';
 }
 
@@ -16,7 +16,7 @@ export const DEFAULTS: Prefs = {
   theme: 'midnight', accent: '', density: 'comfortable', uiSize: 15,
   editor: 'auto', edSize: 14, edWrap: false, edLines: true, edTab: 2, edComplete: true, edLint: true, edBrackets: true, edMinimap: false,
   autoRun: false, warnLeave: true, lastProject: '',
-  aiProvider: 'openrouter', aiModel: '~anthropic/claude-sonnet-latest', aiAutoApply: false, aiAutoRun: true, aiAgent: true,
+  aiProvider: 'openrouter', aiModel: '~anthropic/claude-sonnet-latest', aiAutoApply: false, aiAutoRun: true, aiAgent: true, aiAutoSwitch: false,
   device: 'full'
 };
 
@@ -39,7 +39,7 @@ export function sanitize(o: Partial<Record<keyof Prefs, unknown>>): Prefs {
   p.lastProject = typeof o.lastProject === 'string' ? o.lastProject.slice(0, 80) : '';
   p.aiProvider = pickOne(o.aiProvider, PROVIDER_IDS, DEFAULTS.aiProvider);
   p.aiModel = typeof o.aiModel === 'string' && MODEL_RE.test(o.aiModel) ? o.aiModel : DEFAULTS.aiModel;
-  p.aiAutoApply = bool(o.aiAutoApply, DEFAULTS.aiAutoApply); p.aiAutoRun = bool(o.aiAutoRun, DEFAULTS.aiAutoRun); p.aiAgent = bool(o.aiAgent, DEFAULTS.aiAgent);
+  p.aiAutoApply = bool(o.aiAutoApply, DEFAULTS.aiAutoApply); p.aiAutoRun = bool(o.aiAutoRun, DEFAULTS.aiAutoRun); p.aiAgent = bool(o.aiAgent, DEFAULTS.aiAgent); p.aiAutoSwitch = bool(o.aiAutoSwitch, DEFAULTS.aiAutoSwitch);
   p.device = pickOne(o.device, ['full', 'phone', 'tablet', 'desktop'] as const, DEFAULTS.device);
   return p;
 }

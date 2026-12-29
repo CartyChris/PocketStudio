@@ -1,6 +1,9 @@
+'use client';
 /* Safe rendering of model text: fenced code, paragraphs, lists, `code` and **bold**.
    Builds React elements only (never innerHTML), because replies are untrusted. */
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Icon } from './icons';
+
 
 function inline(s: string, key: string): ReactNode[] {
   const out: ReactNode[] = [];
@@ -16,11 +19,27 @@ function inline(s: string, key: string): ReactNode[] {
   return out;
 }
 
+/** A code block with a copy button. Where the browser refuses the clipboard, the code is selected instead. */
+function Code({ text }: { text: string }) {
+  const [state, setState] = useState(''), pre = useRef<HTMLPreElement>(null);
+  useEffect(() => { if (!state) return; const t = setTimeout(() => setState(''), 2500); return () => clearTimeout(t); }, [state]);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); setState('Copied'); }
+    catch { const s = getSelection(); if (pre.current && s) s.selectAllChildren(pre.current); setState('Selected, copy it now'); }
+  };
+  return (
+    <div className="rt-block">
+      <pre ref={pre} className="rt-code">{text}</pre>
+      <button type="button" className="rt-copy" onClick={() => void copy()} aria-label="Copy code"><Icon name="copy" size={14} /><span role="status">{state || 'Copy'}</span></button>
+    </div>
+  );
+}
+
 export function RichText({ text }: { text: string }) {
   const blocks: ReactNode[] = [];
   const parts = text.split(/```[\w.+-]*\n?/);
   parts.forEach((part, i) => {
-    if (i % 2 === 1) { blocks.push(<pre key={'c' + i} className="rt-code">{part.replace(/\n$/, '')}</pre>); return; }
+    if (i % 2 === 1) { blocks.push(<Code key={'c' + i} text={part.replace(/\n$/, '')} />); return; }
     part.split(/\n{2,}/).forEach((para, j) => {
       const p = para.trim(); if (!p) return;
       const lines = p.split('\n');

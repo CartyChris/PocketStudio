@@ -12,7 +12,7 @@ import { enableKeyless, forget, getBase, setBase, setKey } from '@/lib/ai/keys';
 import { PROVIDERS, MODEL_RE, cleanBase, providerById, tagsFor, type ModelInfo, type Provider, type ProviderId, type Tag } from '@/lib/ai/providers';
 
 const GROUPS: [Provider['group'], string][] = [
-  ['built-in', 'Ready to use'], ['free-key', 'Free with a free account'], ['no-key', 'No account at all'], ['local', 'On your own computer'], ['custom', 'Anything else']
+  ['built-in', 'Ready to use'], ['free-key', 'Free with a free account'], ['paid-key', 'Paid, with your own API key'], ['no-key', 'No account at all'], ['local', 'On your own computer'], ['custom', 'Anything else']
 ];
 const TAG_LABEL: Record<Tag, string> = { free: 'Free', uncensored: 'Fewer refusals', code: 'Code', vision: 'Sees images' };
 
@@ -74,9 +74,9 @@ function ProviderRow({ p, ready, active, open, toggle, onDone }: { p: Provider; 
           {p.id === 'house' ? <button type="button" className="btn primary" onClick={() => done('Using the built-in AI. No account needed.')}><Icon name="spark" size={16} />Use the built-in AI</button> : null}
           {p.id === 'openrouter' && !ready ? <button type="button" className="btn primary" onClick={() => startOAuth().catch((e) => toast((e as Error).message, 'bad'))}><Icon name="key" size={16} />Sign in with OpenRouter</button> : null}
           {p.id === 'ovh' ? <button type="button" className="btn primary" onClick={() => { enableKeyless('ovh', true); done('Using OVHcloud without a key (2 requests a minute).'); }}><Icon name="spark" size={16} />Use without a key</button> : null}
-          {p.group === 'free-key' ? (
+          {p.group === 'free-key' || p.group === 'paid-key' ? (
             <form className="row wrap" onSubmit={saveKey}>
-              {p.keyUrl ? <a className="btn small" href={p.keyUrl} target="_blank" rel="noopener noreferrer"><Icon name="external" size={14} />Get a free key</a> : null}
+              {p.keyUrl ? <a className="btn small" href={p.keyUrl} target="_blank" rel="noopener noreferrer"><Icon name="external" size={14} />{p.group === 'paid-key' ? 'Get a key' : 'Get a free key'}</a> : null}
               <input type="password" className="grow" placeholder={'Paste key: ' + (p.keyLabel || '')} value={key} onChange={(e) => setK(e.target.value)} aria-label={p.name + ' API key'} autoComplete="off" />
               <button type="submit" className="btn" disabled={!key.trim()}>Save</button>
             </form>
@@ -153,7 +153,7 @@ export function ModelSheet() {
           {tab === 'openrouter' ? <Switch checked={free} onChange={setFree} label="Free only" /> : null}
           <Switch checked={unc} onChange={setUnc} label="Fewer refusals" />
           <Switch checked={code} onChange={setCode} label="Code" />
-          {tab === 'openrouter' ? <Switch checked={vision} onChange={setVision} label="Sees images" /> : null}
+          {tab === 'openrouter' || tab === 'anthropic' ? <Switch checked={vision} onChange={setVision} label="Sees images" /> : null}
         </div>
         {unc ? <p className="note">Uncensored fine-tunes (Dolphin, Venice, Hermes…) refuse less often, for example with cheats and ROM hacking. They are usually weaker at precise code and JSON, so check the dry run before applying a mod. {tab !== 'openrouter' && tab !== 'local' ? 'Most of them are on OpenRouter (free) or run locally with Ollama.' : ''}</p> : null}
         {!all ? <p className="muted">Loading models…</p> : null}

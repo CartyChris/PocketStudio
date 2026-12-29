@@ -1,11 +1,11 @@
-/* AI providers. Every one speaks the OpenAI chat-completions format, so one
-   client handles them all. Shared by the browser and the server relay: the
+/* AI providers. All but Claude's own API speak the OpenAI chat-completions format,
+   so one client handles them all (lib/ai/anthropic.ts translates for Claude). Shared by the browser and the server relay: the
    relay only ever talks to the fixed `base` of a provider listed here.
 
    Free tiers change often; the `free` lines describe them as of October 2026
    and the UI links to each provider's own page. */
 
-export type ProviderId = 'claude' | 'house' | 'openrouter' | 'gemini' | 'groq' | 'cerebras' | 'mistral' | 'nvidia' | 'huggingface' | 'ovh' | 'pollinations' | 'local' | 'custom';
+export type ProviderId = 'claude' | 'house' | 'openrouter' | 'anthropic' | 'openai' | 'gemini' | 'groq' | 'cerebras' | 'mistral' | 'nvidia' | 'huggingface' | 'ovh' | 'pollinations' | 'local' | 'custom';
 export type Tag = 'free' | 'uncensored' | 'code' | 'vision';
 export interface Suggest { id: string; name: string; note?: string }
 export interface Provider {
@@ -23,7 +23,11 @@ export interface Provider {
   maxInput: number;
   defaultModel: string;
   models: Suggest[];
-  group: 'built-in' | 'free-key' | 'no-key' | 'local' | 'custom';
+  /** The request format when it is not OpenAI chat completions. */
+  wire?: 'anthropic';
+  /** Accepts stream_options, which makes the last chunk carry the token counts. */
+  counts?: boolean;
+  group: 'built-in' | 'free-key' | 'paid-key' | 'no-key' | 'local' | 'custom';
   note?: string;
 }
 
@@ -41,7 +45,7 @@ export const PROVIDERS: Provider[] = [
     id: 'openrouter', name: 'OpenRouter', base: 'https://openrouter.ai/api/v1', key: 'required', keyUrl: 'https://openrouter.ai/keys', keyLabel: 'sk-or-v1-…',
     keyRe: /^(sk-or-[\w-]{16,190}|[\w-]{32,200})$/,
     free: 'Free account. Models marked free cost nothing (about 50 requests a day; 1,000 after a one-time $10 top-up). Hundreds of paid models too.',
-    direct: true, relay: true, maxInput: 200000, defaultModel: '~anthropic/claude-sonnet-latest', group: 'free-key',
+    direct: true, relay: true, maxInput: 200000, defaultModel: '~anthropic/claude-sonnet-latest', group: 'free-key', counts: true,
     models: [
       { id: 'cognitivecomputations/dolphin-mistral-24b-venice-edition:free', name: 'Venice Uncensored (Dolphin Mistral 24B)', note: 'good for cheats and ROM hacking' },
       { id: '~anthropic/claude-sonnet-latest', name: 'Claude Sonnet (always latest)', note: 'paid, best for building apps' }
@@ -51,21 +55,21 @@ export const PROVIDERS: Provider[] = [
     id: 'gemini', name: 'Google Gemini', base: 'https://generativelanguage.googleapis.com/v1beta/openai', key: 'required', keyUrl: 'https://aistudio.google.com/apikey', keyLabel: 'AIza…',
     keyRe: /^AIza[\w-]{30,}$/,
     free: 'Free tier with a Google account: Flash models with daily caps. Outside the EU/UK, free-tier prompts may be used to improve Google products.',
-    direct: true, relay: true, maxInput: 200000, defaultModel: 'gemini-flash-latest', group: 'free-key',
+    direct: true, relay: true, maxInput: 200000, defaultModel: 'gemini-flash-latest', group: 'free-key', counts: true,
     models: [{ id: 'gemini-flash-latest', name: 'Gemini Flash (latest)', note: 'fast, large context' }]
   },
   {
     id: 'groq', name: 'Groq', base: 'https://api.groq.com/openai/v1', key: 'required', keyUrl: 'https://console.groq.com/keys', keyLabel: 'gsk_…',
     keyRe: /^gsk_\w{20,}$/,
     free: 'Free tier, no card: about 1,000 requests a day per model and very fast replies, but only ~8,000 tokens a minute, so big projects get trimmed context.',
-    direct: false, relay: true, maxInput: 5000, defaultModel: 'openai/gpt-oss-120b', group: 'free-key',
+    direct: false, relay: true, maxInput: 5000, defaultModel: 'openai/gpt-oss-120b', group: 'free-key', counts: true,
     models: [{ id: 'openai/gpt-oss-120b', name: 'GPT-OSS 120B' }, { id: 'openai/gpt-oss-20b', name: 'GPT-OSS 20B', note: 'faster' }]
   },
   {
     id: 'cerebras', name: 'Cerebras', base: 'https://api.cerebras.ai/v1', key: 'required', keyUrl: 'https://cloud.cerebras.ai', keyLabel: 'csk-…',
     keyRe: /^csk-[\w-]{20,}$/,
     free: 'Free trial tier: up to 1M tokens a day at 5 requests a minute. Extremely fast.',
-    direct: true, relay: true, maxInput: 24000, defaultModel: 'gpt-oss-120b', group: 'free-key',
+    direct: true, relay: true, maxInput: 24000, defaultModel: 'gpt-oss-120b', group: 'free-key', counts: true,
     models: [{ id: 'gpt-oss-120b', name: 'GPT-OSS 120B' }]
   },
   {
@@ -97,6 +101,18 @@ export const PROVIDERS: Provider[] = [
     models: [{ id: 'openai', name: 'Default model' }]
   },
   {
+    id: 'anthropic', name: 'Claude (Anthropic)', base: 'https://api.anthropic.com/v1', key: 'required', keyUrl: 'https://platform.claude.com/settings/keys', keyLabel: 'sk-ant-…',
+    keyRe: /^sk-ant-[\w-]{20,}$/,
+    free: 'Paid: Claude straight from Anthropic, billed to your own API account. A Claude subscription does not include it.',
+    direct: true, relay: true, maxInput: 200000, defaultModel: 'claude-sonnet-5-6', group: 'paid-key', wire: 'anthropic', models: []
+  },
+  {
+    id: 'openai', name: 'OpenAI', base: 'https://api.openai.com/v1', key: 'required', keyUrl: 'https://platform.openai.com/api-keys', keyLabel: 'sk-…',
+    keyRe: /^sk-(?!ant-|or-)[\w-]{20,}$/,
+    free: 'Paid: GPT models, billed to your own API account. A ChatGPT subscription does not include it.',
+    direct: true, relay: true, maxInput: 200000, defaultModel: 'gpt-5', group: 'paid-key', counts: true, models: []
+  },
+  {
     id: 'ovh', name: 'OVHcloud (no key)', base: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1', key: 'optional',
     free: 'No account needed: 2 requests a minute per model from your connection. Good for trying things out.',
     direct: true, relay: true, maxInput: 24000, defaultModel: 'Qwen3-Coder-30B-A3B-Instruct', group: 'no-key',
@@ -110,7 +126,7 @@ export const PROVIDERS: Provider[] = [
     models: [{ id: 'dolphin3', name: 'Dolphin 3 (Llama 3.1 8B)', note: 'uncensored' }, { id: 'dolphin-mistral', name: 'Dolphin Mistral', note: 'uncensored' }, { id: 'qwen2.5-coder:14b', name: 'Qwen2.5 Coder 14B', note: 'code' }]
   },
   {
-    id: 'custom', name: 'Any OpenAI-compatible API', base: '', key: 'optional', free: 'DeepSeek, Together, Venice, OpenAI, a self-hosted server… any base URL that serves /chat/completions.',
+    id: 'custom', name: 'Any OpenAI-compatible API', base: '', key: 'optional', free: 'DeepSeek, Together, Venice, a self-hosted server… any base URL that serves /chat/completions.',
     direct: true, relay: false, maxInput: 60000, defaultModel: '', group: 'custom', models: []
   }
 ];
@@ -148,6 +164,8 @@ export function cleanBase(u: string): string | null {
 export interface Built { url: string; headers: Record<string, string> }
 /** URL and headers for a chat call straight to a provider. */
 export function chatRequest(p: Provider, base: string, key: string | null, origin: string): Built {
+  // Anthropic asks browser apps to say so with the last header; the key is the visitor's own.
+  if (p.wire === 'anthropic') return { url: base + '/messages', headers: { 'content-type': 'application/json', ...(key ? { 'x-api-key': key } : {}), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' } };
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (key) headers.authorization = 'Bearer ' + key;
   if (p.id === 'openrouter') { headers['HTTP-Referer'] = origin; headers['X-Title'] = 'PocketStudio'; }
@@ -155,7 +173,7 @@ export function chatRequest(p: Provider, base: string, key: string | null, origi
 }
 
 /** Normalises a provider's /models reply into the app's model list. */
-export interface ModelInfo { id: string; name: string; ctx: number; inPrice: number; outPrice: number; vision: boolean; free: boolean; created: number }
+export interface ModelInfo { id: string; name: string; ctx: number; inPrice: number; outPrice: number; vision: boolean; free: boolean; created: number; /** Longest reply, in tokens. */ maxOut?: number; /** Takes adaptive thinking. */ thinks?: boolean }
 const NOT_CHAT = /embed|whisper|tts|speech|transcri|moderation|guard|rerank|image-?gen|dall-?e|imagen|veo|audio|ocr|clip|bge-|e5-|sdxl|flux|stable-diffusion|parakeet|canary/i;
 export function slimGeneric(provider: ProviderId, data: unknown): ModelInfo[] {
   const list = Array.isArray(data) ? data : Array.isArray((data as { data?: unknown[] })?.data) ? (data as { data: unknown[] }).data : Array.isArray((data as { models?: unknown[] })?.models) ? (data as { models: unknown[] }).models : [];
@@ -165,11 +183,26 @@ export function slimGeneric(provider: ProviderId, data: unknown): ModelInfo[] {
     let id = typeof m.id === 'string' ? m.id : typeof m.name === 'string' ? m.name : '';
     if (provider === 'gemini') id = id.replace(/^models\//, '');
     if (!id || !MODEL_RE.test(id) || NOT_CHAT.test(id)) continue;
-    if (m.active === false) continue;
-    const ctx = Number(m.context_length ?? m.context_window ?? m.max_context_length ?? m.inputTokenLimit ?? 0) || 0;
-    out.push({ id, name: String(m.display_name || m.displayName || id).slice(0, 80), ctx, inPrice: -1, outPrice: -1, vision: /vision|vl\b|-vl-|gemini|gpt-4o|pixtral|llava/i.test(id), free: provider !== 'openrouter', created: Number(m.created) || 0 });
+    if (m.active === false || m.lifecycle === 'retired') continue;
+    if (provider === 'openai' && /realtime|instruct|davinci|babbage|codex|deep-research|-pro\b|search|computer-use|sora/i.test(id)) continue;   // not for chat completions
+    const can = m.capabilities as Record<string, any> | undefined;
+    const ctx = Number(m.context_length ?? m.context_window ?? m.max_context_length ?? m.max_input_tokens ?? m.inputTokenLimit ?? 0) || 0;
+    out.push({ id, name: String(m.display_name || m.displayName || id).slice(0, 80), ctx, inPrice: -1, outPrice: -1, vision: !!can?.image_input?.supported || /vision|vl\b|-vl-|gemini|gpt-4o|pixtral|llava/i.test(id), free: provider !== 'openrouter' && providerById(provider)?.group !== 'paid-key', created: Number(m.created) || Math.floor(Date.parse(m.created_at) / 1000) || 0,
+      ...(Number(m.max_tokens) > 0 ? { maxOut: Number(m.max_tokens) } : {}), ...(can?.thinking?.types?.adaptive?.supported ? { thinks: true } : {}) });
   }
   return out.sort((a, b) => b.created - a.created || a.id.localeCompare(b.id));
+}
+
+/** Providers that could take over, the ones that take most text first. */
+export function takeOver(ready: ProviderId[], from: ProviderId, spent: Set<ProviderId>): ProviderId[] {
+  const size = (id: ProviderId) => (id === 'local' ? 1 : providerById(id)?.maxInput || 0);
+  return ready.filter((id) => id !== from && !spent.has(id)).sort((a, b) => size(b) - size(a));
+}
+export const isPaid = (id: ProviderId): boolean => providerById(id)?.group === 'paid-key' || id === 'custom';
+
+/** The newest plain GPT of a live list ("gpt-5.2", not its mini, dated or chat variants). */
+export function pickOpenAI(list: ModelInfo[]): string {
+  return list.filter((m) => m.created && /^gpt-\d+(\.\d+)?$/.test(m.id)).sort((a, b) => b.created - a.created)[0]?.id || '';
 }
 
 /** Built-in AI (house key) settings, read from the server environment. */
@@ -178,7 +211,7 @@ export function houseConfig(env: Record<string, string | undefined>): HouseConfi
   const key = (env.PF_FREE_AI_KEY || '').trim();
   const pid = (env.PF_FREE_AI_PROVIDER || 'openrouter').trim() as ProviderId;
   const p = providerById(pid);
-  const ok = !!key && !!p && p.relay && !!p.base && pid !== 'house';
+  const ok = !!key && !!p && p.relay && !!p.base && pid !== 'house' && p.group !== 'paid-key';     // visitors must not spend on a paid-only account
   const models = (env.PF_FREE_AI_MODELS || '').split(',').map((s) => s.trim()).filter((s) => MODEL_RE.test(s));
   // With OpenRouter and no list, any free (":free") model is allowed, so the deployer's credits are never spent.
   const anyFree = pid === 'openrouter' && !models.length;

@@ -9,7 +9,7 @@ import { detectTarget } from '../preview/runtimes';
 import type { LogEntry } from '../preview/host';
 import { loadCore } from '../wasm/patch';
 import { finishOAuth } from '../ai/openrouter';
-import { houseInfo, modelsFor } from '../ai/client';
+import { houseInfo, modelsFor, liveDefault } from '../ai/client';
 import { readyProviders } from '../ai/keys';
 import { providerById, type ProviderId } from '../ai/providers';
 import { TEMPLATES, type TemplateDef } from '../templates/bundle.generated';
@@ -45,6 +45,7 @@ export async function defaultModel(id: ProviderId): Promise<string> {
     const free = (await modelsFor('house').catch(() => [])).map((m) => m.id).filter((m) => m.endsWith(':free'));
     return free.find((m) => /qwen.*coder|gpt-oss-120b|deepseek|kimi|glm|llama-3\.3-70b/i.test(m)) || free[0] || 'cognitivecomputations/dolphin-mistral-24b-venice-edition:free';
   }
+  if (id === 'anthropic' || id === 'openai') return liveDefault(id);
   return providerById(id)?.defaultModel || DEFAULT_MODEL;
 }
 const DEFAULT_MODEL = '~anthropic/claude-sonnet-latest';
