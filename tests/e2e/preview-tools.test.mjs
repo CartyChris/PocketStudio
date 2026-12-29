@@ -108,7 +108,7 @@ for (const [name, viewport] of [['phone', PHONE], ['laptop', LAPTOP]]) test('per
 
 test('an endless loop ends with an error, and the studio stays usable; the switch is in Settings', { timeout: 90000 }, async () => {
   const page = await open(PHONE); await show(page, '<!doctype html><html><body><p id="up">up</p><script>setTimeout(() => {\nwhile (true) {}\n}, 100)</script></body></html>', '#up');
-  await page.click('.ibtn[aria-label="Console"]'); const e = page.locator('.log.error', { hasText: 'This loop ran for 4 seconds without stopping' }); await e.waitFor({ timeout: 20000 }); assert.equal(await e.locator('.loc').innerText(), 'index.html:2');
+  await page.click('.ibtn[aria-label="Console"]'); const e = page.locator('.log.error', { hasText: 'This loop ran for 4 seconds without stopping' }); await e.waitFor({ timeout: 20000 }); assert.equal(await e.locator('.loc').textContent(), 'index.html:2');
   assert.equal(await frame(page).locator('#up').innerText(), 'up'); await page.evaluate(() => document.querySelector('[aria-label="Settings"]')?.click());
   await page.locator('.switch-row', { hasText: 'Stop endless loops' }).waitFor(); await page.context().close();
 });
