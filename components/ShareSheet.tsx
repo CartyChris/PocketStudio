@@ -99,7 +99,7 @@ function LeftOut({ left, allow, onAllow }: { left: Left[]; allow: ReadonlySet<st
   const keys = left.some((f) => f.may);
   const flip = (path: string, on: boolean) => { const v = new Set(allow); if (on) v.add(path); else v.delete(path); onAllow(v); };
   return (
-    <details className="sh-left" open={keys || undefined}>
+    <details className="sh-left" open={keys || allow.size > 0 || undefined}>
       <summary>{left.length ? count(left.length) + (left.length === 1 ? ' stays here' : ' stay here') : 'Files you added'}</summary>
       {keys ? <p className="note warn">A key in a shared file can be used by anyone who gets it, on your account. Take the key out of the file before you share it.</p> : null}
       <ul className="sh-list">
@@ -243,9 +243,9 @@ function Save({ name, allow, onAllow }: { name: string; allow: ReadonlySet<strin
           {!edit ? <button type="button" className="btn" onClick={() => setEdit(true)} disabled={busy}>Change</button> : null}
         </div>
       </form>
-      {step ? <ol className="sh-steps" role="status">{STEPS.map(([s, label], i) => (
+      {step ? <div role="status"><ol className="sh-steps">{STEPS.map(([s, label], i) => (
         <li key={s} className={i === at ? (bad ? 'on bad' : 'on') : i < at ? 'on' : ''}>{i < at ? <Icon name="check" size={16} /> : <i aria-hidden="true" />}<span>{label}{i === at ? (bad ? ': stopped' : ': ' + step.detail) : ''}</span></li>
-      ))}</ol> : null}
+      ))}</ol></div> : null}
       {bad ? <div className={'note ' + (bad.why === 'public' || bad.why === 'same' ? 'warn' : 'bad')} role="alert">
         <p>{bad.text}</p>
         {bad.why === 'public' ? <div className="row"><button type="button" className="btn small" disabled={busy} onClick={() => void push({ publicOk: true })}>Save to public {target}</button></div> : null}
