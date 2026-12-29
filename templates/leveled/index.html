@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Level pack platformer</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="game">
+    <header class="hud">
+      <div><span class="k">Level</span> <strong id="level">1</strong></div>
+      <div><span class="k">Coins</span> <strong id="coins">0/0</strong></div>
+      <div><span class="k">Time</span> <strong id="time">0.0</strong></div>
+      <button id="mute" type="button" class="pill-btn" aria-pressed="false">Sound on</button>
+      <button id="pause" type="button" class="pill-btn">Pause</button>
+    </header>
+    <div class="stage" id="stage">
+      <canvas id="c" role="img" aria-label="The level"></canvas>
+      <p class="sign" id="sign" role="status" hidden></p>
+      <div class="overlay" id="overlay">
+        <h1 id="title">Level pack platformer</h1>
+        <p id="msg">Loading the levels...</p>
+        <button id="start" type="button" class="big" disabled>Start</button>
+        <p class="hint">Keys: arrows or A and D to move, Up and Down to climb, Space to jump (hold for higher), P to pause. A game controller works too.</p>
+      </div>
+    </div>
+    <div class="pad" aria-label="Touch controls">
+      <button type="button" data-k="left" class="pad-btn" aria-label="Move left">◀</button>
+      <button type="button" data-k="right" class="pad-btn" aria-label="Move right">▶</button>
+      <button type="button" data-k="up" class="pad-btn" aria-label="Up">▲</button>
+      <button type="button" data-k="down" class="pad-btn" aria-label="Down">▼</button>
+      <button type="button" data-k="jump" class="pad-btn jump" aria-label="Jump">Jump</button>
+    </div>
+  </main>
+  <script src="levels/level-kit.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
