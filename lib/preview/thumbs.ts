@@ -11,14 +11,15 @@ function open(): Promise<IDBDatabase | null> {
     try {
       const r = indexedDB.open('pocketstudio-thumbs', 1);
       r.onupgradeneeded = () => { r.result.createObjectStore('t'); };
-      r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); ok(r.result); };
+      // Safari ends connections while a phone sleeps: the next use opens a new one.
+      r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); r.result.onclose = () => { db = null; }; ok(r.result); };
       r.onerror = r.onblocked = () => ok(null);
     } catch { ok(null); }
   }));
 }
 async function ask<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T | undefined> {
   const d = await open(); if (!d) return undefined;
-  return new Promise((ok) => { try { const r = f(d.transaction('t', mode).objectStore('t')); r.onsuccess = () => ok(r.result); r.onerror = () => ok(undefined); } catch { ok(undefined); } });
+  return new Promise((ok) => { try { const r = f(d.transaction('t', mode).objectStore('t')); r.onsuccess = () => ok(r.result); r.onerror = () => ok(undefined); } catch { db = null; ok(undefined); } });
 }
 export const isThumb = (v: unknown): v is string => typeof v === 'string' && v.length <= THUMB_BYTES && /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(v);
 
