@@ -295,7 +295,8 @@ function solve(l, limit = 250000) {
   }
   return null;
 }
-for (const { f, text } of packed) test(f + ' can be finished, starting from its start', { timeout: 120000 }, () => { const path = solve(L.parseLevel(text)); assert.ok(path, 'no way to the door'); console.log(`# ${f}: door in ${(path.length * 7 / 60).toFixed(1)} s at best`); });
+const paths = new Map(), solved = (text) => { if (!paths.has(text)) paths.set(text, solve(L.parseLevel(text))); return paths.get(text); };
+for (const { f, text } of packed) test(f + ' can be finished, starting from its start', { timeout: 120000 }, () => { const path = solved(text); assert.ok(path, 'no way to the door'); console.log(`# ${f}: door in ${(path.length * 7 / 60).toFixed(1)} s at best`); });
 
 test('the guide for the AI is right: its example loads and can be finished, and its tile numbers match', () => {
   const doc = readFileSync(join(root, 'kb', 'level-format.md'), 'utf8'), l = L.parseLevel(/```json\n([\s\S]*?)```/.exec(doc)[1]);
@@ -330,4 +331,30 @@ test('the largest map draws only what is in sight, and the small map repaints on
     const look = { grid: true, kinds: true, selection: null, cursor: null, picked: -1, dpr: 1, outside: '#000' };
     for (const zoom of [0.1, 0.5, 0.8, 1, 2, 6]) { const g = fakeCanvas(); L.drawEditor(g.g, l, pic, o, { x: 500, y: 500, zoom }, 1920, 1000, look); const seen = (Math.ceil(1920 / 16 / zoom) + 1) * (Math.ceil(1000 / 16 / zoom) + 1); assert.ok(g.n.images <= (16 * zoom <= 12 ? 1 : seen * 3), `zoom ${zoom}: ${g.n.images}`); assert.ok(g.n.images >= 1); }
   } finally { delete globalThis.document; }
+});
+
+test('the template\'s game.js: title, all three levels played to the end, best time, and a door that names a level', { timeout: 180000 }, async () => {
+  const els = {}, frames = [], listen = {}, store = {};
+  const node = (id) => { const on = {}; return { id, hidden: false, disabled: false, textContent: '', dataset: {}, clientWidth: 390, clientHeight: 500, width: 0, height: 0, classList: { toggle() {}, remove() {} }, addEventListener: (k, f) => { on[k] = f; }, click: () => on.click(), setAttribute() {}, blur() {}, getContext: () => fakeCanvas().g, get parentElement() { return el('stage'); } }; };
+  const el = (id) => (els[id] ||= node(id)), add = (k, f) => { listen[k] = f; };
+  const win = { LevelKit: { ...Kit, picture: undefined, load: async (url) => Object.assign(Kit.parse(JSON.parse(readFileSync(join(tpl, url), 'utf8'))), { image: {} }) } };
+  const start = new Function('window', 'document', 'LevelKit', 'addEventListener', 'requestAnimationFrame', 'fetch', 'localStorage', 'navigator', 'setTimeout', readFileSync(join(tpl, 'game.js'), 'utf8'));
+  start(win, { title: 'x', getElementById: el, querySelectorAll: () => [], addEventListener: add }, win.LevelKit, add, (f) => frames.push(f), async (u) => ({ json: async () => JSON.parse(readFileSync(join(tpl, u), 'utf8')) }), { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } }, {}, () => 0);
+  let t = 0; const tick = () => { t += 10; frames.splice(0).forEach((f) => f(t)); };      // 10 ms: never more than one step of the game a frame
+  assert.equal(win.__game.state, 'loading'); tick(); for (let i = 0; i < 20; i++) await null; await new Promise((r) => setImmediate(r));
+  assert.equal(win.__game.state, 'title'); assert.equal(els.start.disabled, false); assert.match(els.msg.textContent, /3 levels/);
+  const CODE = { L: 'ArrowLeft', R: 'ArrowRight', U: 'ArrowUp', D: 'ArrowDown', J: 'Space' }, ev = (code) => ({ code, preventDefault() {} });
+  /** Presses the buttons the solver found, on the exact steps it found them for. */
+  const playOut = (n) => {
+    const path = solved(packed[n].text); let held = ''; assert.equal(win.__game.level, n + 1);
+    while (win.__game.state === 'playing') {
+      const a = path[Math.floor(Math.round(win.__game.play.time * 60) / 7)] ?? ''; for (const c of held) if (!a.includes(c)) listen.keyup(ev(CODE[c])); for (const c of a) if (!held.includes(c)) listen.keydown(ev(CODE[c]));
+      held = a; tick(); assert.ok(win.__game.play.time < 60, 'took too long');
+    }
+  };
+  els.start.click(); playOut(0); assert.equal(win.__game.state, 'clear'); win.__game.play.exit = 'three'; els.start.click(); assert.equal(win.__game.level, 3, '"to" picks a level by its file name');
+  playOut(2); assert.equal(win.__game.state, 'won'); assert.match(els.msg.textContent, /best time so far/);
+  els.start.click(); for (const n of [0, 1, 2]) { playOut(n); assert.equal(win.__game.state, n < 2 ? 'clear' : 'won'); if (n < 2) els.start.click(); }
+  assert.equal(win.__game.state, 'won'); assert.ok(Number(store['level-pack-best']) > 5); assert.match(els.msg.textContent, /Best time \d/, 'the longer way round is not a record');
+  els.start.click(); assert.equal(win.__game.level, 1); listen.keydown(ev('KeyP')); assert.equal(win.__game.state, 'paused'); assert.equal(els.title.textContent, 'Paused'); els.start.click(); assert.equal(win.__game.state, 'playing');
 });
