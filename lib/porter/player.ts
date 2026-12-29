@@ -142,7 +142,7 @@ async function boot() {
   const codes = new Codes(m, sys, rom.length), cheat = () => { store.set('cheats', JSON.stringify({ on: cheats.flatMap((c, i) => (c.on && !c.own ? [i] : [])), own: cheats.filter((c) => c.own) })); codes.set(cheats.filter((c) => c.on).map((c) => c.code)); };
 
   /* ----- running ----- */
-  let paused = true, started = false, still = false, speed = 1, acc = 0, last = 0, cost = 2, sinceState = 0, saved = '', nextSave = 0, beat = 0, pace = 1, held2 = false;
+  let paused = true, started = false, still = false, speed = 1, acc = 0, last = 0, cost = 2, sinceState = 0, saved = '', nextSave = 0, beat = 0, pace = 1, settling = false;
   const keys = [new Set<Action>(), new Set<Action>()], fingers = new Map<number, { dpad: boolean; mask: number }>(), padMask = [0, 0], latched = [0, 0]; let padHot: Hotkey[] = [], backHeld = false;
   const held = (p: 0 | 1) => { let k = maskOf(keys[p]) | padMask[p]; if (!p) for (const f of fingers.values()) k |= f.mask; return k; }, hot = (h: Hotkey) => keys[0].has(h) || keys[1].has(h) || padHot.includes(h);
   // Rewind: a ring of states within a memory budget; big states are taken less often instead of keeping less history.
@@ -257,10 +257,10 @@ async function boot() {
     const now = [0, 0], hotNow: Hotkey[] = []; let nth = 0;
     for (const g of attempt(() => Array.from(navigator.getGamepads?.() || []), [])) if (g?.connected) {
       const list = padInputs(g), p = padPlayer(controls, nth++, two);
-      if (capture?.set === 'pad') { const rest = capture.resting.get(g.index) || [], fresh = list.find((c) => !rest.includes(c)); capture.resting.set(g.index, rest.filter((c) => list.includes(c))); if (fresh) { take(fresh); held2 = true; } continue; }
+      if (capture?.set === 'pad') { const rest = capture.resting.get(g.index) || [], fresh = list.find((c) => !rest.includes(c)); capture.resting.set(g.index, rest.filter((c) => list.includes(c))); if (fresh) { take(fresh); settling = true; } continue; }
       const r = readPad(controls.sets.pad, list); now[p] |= r.mask; hotNow.push(...r.hot);
     }
-    if (held2) { if (now[0] | now[1] || hotNow.length) return; held2 = false; } // the press that set a control does nothing else
+    if (settling) { if (now[0] | now[1] || hotNow.length) return; settling = false; } // the press that set a control does nothing else
     const fresh = hotNow.filter((h) => !padHot.includes(h)); padHot = hotNow;
     if (menu.hasAttribute('open')) { if (fresh.includes('menu')) closeMenu(); } else if (!moving) for (const h of fresh) if (h !== 'rewind' && h !== 'fast') press(h);
     for (const p of [0, 1]) { if (now[p] & ~padMask[p]) { latched[p] |= now[p] & ~padMask[p]; if (!paused) touch(false); } padMask[p] = now[p]; } if (paused) latched[0] = latched[1] = 0;
