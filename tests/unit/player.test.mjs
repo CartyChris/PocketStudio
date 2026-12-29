@@ -4,18 +4,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { load, root } from '../rom/harness.mjs';
+import { nesRom } from './bare-page.mjs';
 const I = await load('lib/porter/input'), L = await load('lib/porter/layout'), K = await load('lib/porter/codes'), S = await load('lib/porter/slots'), P = await load('lib/porter/looks'), V = await load('lib/porter/clip');
 const { Machine, maskOf } = await load('lib/pocketcore/runtime'), { coreSystem } = await load('lib/pocketcore/systems'), { encodeGameGenie } = await load('lib/romtools/cheats');
 const machine = async (id, rom, name) => { const s = coreSystem(id), m = await Machine.create(new Uint8Array(readFileSync(root + '/cores/dist/' + s.core + '.wasm')), { options: s.options, ramBase: s.ramBase }); m.load(rom, name); m.run(5); return m; };
 const kit = async (t) => { const { buildRom } = await load('lib/forge/index'), dir = root + '/templates/make-' + t + '/'; return buildRom(new Map(readdirSync(dir).filter((f) => f !== 'template.json').map((f) => [f, readFileSync(dir + f, 'utf8')])), async (n) => new Uint8Array(readFileSync(root + '/toolchain/dist/' + n))); };
 
-/** NES: stores both controllers at $10 and $11, a ROM constant at $12, and counts frames at $13. */
-function nesRom() {
-  const r = new Uint8Array(16 + 16384 + 8192); r.set([0x4e, 0x45, 0x53, 0x1a, 1, 1]);
-  r.set([0x78, 0xd8, 0xa2, 0xff, 0x9a, 0xa9, 1, 0x8d, 0x16, 0x40, 0xa9, 0, 0x8d, 0x16, 0x40, 0xa2, 8, 0xad, 0x16, 0x40, 0x4a, 0x26, 0x10, 0xca, 0xd0, 0xf7, 0xa2, 8, 0xad, 0x17, 0x40, 0x4a, 0x26, 0x11, 0xca, 0xd0, 0xf7,
-    0xa9, 0x42, 0x85, 0x12, 0xe6, 0x13, 0x2c, 0x02, 0x20, 0x10, 0xfb, 0x4c, 5, 0x80], 16);
-  r[16 + 0x33] = 0x40; r.set([0x33, 0x80, 0, 0x80, 0x33, 0x80], 16 + 0x3ffa); return r;
-}
 /** SNES: a ROM constant at $7E0010, frames at $7E0011, controllers at $12 and $13. */
 function snesRom() {
   const r = new Uint8Array(0x8000); r.set([0x78, 0x18, 0xfb, 0xa9, 0x42, 0x8d, 0x10, 0, 0xee, 0x11, 0, 0xa9, 1, 0x8d, 0, 0x42, 0xad, 0x18, 0x42, 0x8d, 0x12, 0, 0xad, 0x1a, 0x42, 0x8d, 0x13, 0, 0x4c, 3, 0x80]);
