@@ -21,3 +21,8 @@ export async function keepProjects(o: { ua: string; installed: boolean; told: bo
   if (await o.persisted().catch(() => false)) return;
   if (!(await o.persist().catch(() => false)) && engine === 'webkit' && !o.installed && !o.told) o.tell();
 }
+
+/** Whether the preview can show the page of another server (a dev server in the cloud computer). The studio is cross-origin
+    isolated, and then a browser refuses such pages unless its frames can load "credentialless"; Firefox has no such frames.
+    `frame` is HTMLIFrameElement.prototype. */
+export const canFrameOthers = (isolated: boolean, frame: object): boolean => !isolated || 'credentialless' in frame;
