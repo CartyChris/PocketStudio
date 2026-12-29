@@ -101,6 +101,9 @@ code { font-size: .9em; background: var(--panel-3); padding: 1px 5px; border-rad
 .pane { display: none; flex-direction: column; min-height: 0; min-width: 0; background: var(--bg); }
 .app[data-view='preview'] .top-run { display: none; }
 .app[data-kb] .nav { display: none; }
+/* The on-screen keyboard is up: only the part above it is for the studio (lib/core/browser.ts). */
+:root[data-kb-pin] :is(.app, .scrim, .palette-backdrop) { position: fixed; inset: var(--vv-top) 0 auto; height: var(--vv-h); }
+:root[data-kb-pin] .scrim .sheet { max-height: 100%; }
 .app[data-view='projects'] .pane-projects, .app[data-view='code'] .pane-code, .app[data-view='preview'] .pane-preview,
 .app[data-view='ai'] .pane-ai, .app[data-view='terminal'] .pane-terminal, .app[data-view='settings'] .pane-settings { display: flex; }
 .scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }

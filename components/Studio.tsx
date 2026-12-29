@@ -1,5 +1,6 @@
 'use client';
 import { ARTIFACT, asset } from '@/lib/core/env';
+import { keyboardRoom } from '@/lib/core/browser';
 import { useEffect } from 'react';
 import { Icon, type IconName } from './icons';
 import { DialogHost, Toasts } from './ui';
@@ -58,8 +59,15 @@ export default function Studio() {
     // Hide the bottom navigation while the on-screen keyboard is up, so the editor keeps its room.
     const vv = window.visualViewport;
     let tall = 0, wide = innerWidth;
-    const onVV = () => { if (!vv) return; if (innerWidth !== wide) { wide = innerWidth; tall = 0; } tall = Math.max(tall, vv.height); const up = tall - vv.height > 140 && matchMedia('(pointer: coarse)').matches; const r = document.querySelector('.app'); if (r) { if (up) r.setAttribute('data-kb', ''); else r.removeAttribute('data-kb'); } };
-    vv?.addEventListener('resize', onVV); onVV();
+    const onVV = () => {
+      if (!vv) return;
+      if (innerWidth !== wide) { wide = innerWidth; tall = 0; }
+      tall = Math.max(tall, vv.height * vv.scale);
+      const { up, pin } = keyboardRoom(vv, tall, matchMedia('(pointer: coarse)').matches), page = document.documentElement;
+      document.querySelector('.app')?.toggleAttribute('data-kb', up); page.toggleAttribute('data-kb-pin', !!pin);
+      if (pin) { page.style.setProperty('--vv-top', pin.top + 'px'); page.style.setProperty('--vv-h', pin.height + 'px'); }
+    };
+    vv?.addEventListener('resize', onVV); vv?.addEventListener('scroll', onVV); onVV();
     // A small documented console API (power users, automation, tests).
     (window as unknown as { PocketStudio: object }).PocketStudio = Object.freeze({
       version: '3.0',
@@ -80,7 +88,7 @@ export default function Studio() {
       });
       navigator.serviceWorker.register('/sw.js?v=' + (process.env.NEXT_PUBLIC_BUILD || 'dev')).catch(() => {});
     }
-    return () => { removeEventListener('keydown', k); removeEventListener('keydown', pal, true); vv?.removeEventListener('resize', onVV); };
+    return () => { removeEventListener('keydown', k); removeEventListener('keydown', pal, true); vv?.removeEventListener('resize', onVV); vv?.removeEventListener('scroll', onVV); };
   }, []);
 
   return (
