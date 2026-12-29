@@ -120,7 +120,7 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:0;ba
 #pp-toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);width:max-content;max-width:92%;padding:8px 14px;border-radius:12px;background:#0b0d12f0;border:1px solid #3a435c;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;text-align:center}
 #pp-toast.on{opacity:1}
 /* --d is the size of the direction pad and the button group: 154px times the player's own size, or what a small window leaves beside the shoulder and Start rows. */
-#pp{--s:1}#pp-pad{--lr:0px;--h:min(44vh,calc(162px + 154px*var(--s)));--d:min(calc(154px*var(--s)),calc(var(--h) - var(--lr) - 54px),max(154px,calc(50vw - 18px)));flex:none;height:var(--h);position:relative;touch-action:none;margin:0 max(10px,calc(50% - 260px)) 8px}#pp-pad.lr{--lr:52px;--h:min(48vh,calc(162px + 154px*var(--s)))}
+#pp{--s:1}#pp-pad{--lr:0px;--h:min(44vh,calc(162px + 154px*var(--s)));--d:min(calc(154px*var(--s)),calc(var(--h) - var(--lr) - 54px),calc(50vw - 18px));flex:none;height:var(--h);position:relative;touch-action:none;margin:0 max(10px,calc(50% - 260px)) 8px}#pp-pad.lr{--lr:52px;--h:min(48vh,calc(162px + 154px*var(--s)))}
 #pp-pad>*{position:absolute}
 #pp-pad button{background:#232a3c;color:#fff;font-weight:700;border:1px solid #4a5470;touch-action:none;pointer-events:none}
 #pp-pad button.on{background:var(--ac);color:var(--on);border-color:var(--ac)}

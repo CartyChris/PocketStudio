@@ -94,6 +94,9 @@ test('codes: every format is read, wrong ones are explained with an example', ()
   assert.throws(() => K.readCode('psx', 'D00A1234 0063'), /starts with D0/); assert.throws(() => K.readCode('nes', '  '), /Type a code/);
   for (const s of ['nes', 'gb', 'snes', 'segaMD', 'segaMS', 'segaGG', 'gba', 'psx', 'lynx', 'pce', 'atari2600', 'atari7800']) assert.throws(() => K.readCode(s, 'hello there'), /is not a code for this system\. [A-Z].*such as/, s);
 });
+test('codes: every example in a hint is a code that works there', () => {
+  for (const s of ['nes', 'gb', 'snes', 'segaMD', 'segaMS', 'segaGG', 'gba', 'psx', 'lynx']) { const all = [...K.codeHint(s).matchAll(/such as ([0-9A-Z:-]+(?: [0-9A-F]{4}\b)?)/g)].map((m) => m[1]); assert.ok(all.length >= 1, s); for (const c of all) { const r = K.readCode(s, c); assert.equal(r.parts.length + r.raw.length, 1, s + ' ' + c); } }
+});
 test('NES: both controllers, codes on and off, and a state that goes on the same', async () => {
   const m = await machine('nes', nesRom(), 't.nes'), z = () => [...m.read(0x10, 4)], c = new K.Codes(m, coreSystem('nes'), 0);
   m.pad(maskOf(['a'])); m.pad(maskOf(['b', 'up']), 1); m.run(3); assert.deepEqual(z().slice(0, 3), [0x80, 0x48, 0x42]); m.pad(0); m.pad(0, 1);
@@ -115,5 +118,6 @@ test('Game Boy, Master System and GBA: codes reach the game and leave it as it w
   const [, , plain] = await play([]), [m, c, broken] = await play([encodeGameGenie('gb', 0x150, 0x76, gb.rom[0x150])]); assert.notEqual(broken, plain, 'the code changes the game'); c.set([]); m.reset(); m.run(120); assert.equal(hash(m), plain, 'switched off, the game is whole again');
   c.set(['01AAA0D0']); c.tick(); assert.equal(m.read(0xd0a0, 1)[0], 0xaa); assert.throws(() => c.set([encodeGameGenie('gb', 0x150, 0x76, gb.rom[0x150] ^ 1)]), /another version/);
   const sms = await kit('sms'), s = await machine('segaMS', sms.rom, sms.name), sc = new K.Codes(s, coreSystem('segaMS'), 0); sc.set(['00D000-5A']); sc.tick(); assert.equal(s.read(0xd000, 1)[0], 0x5a);
+  const run = async (codes) => { const x = await machine('segaMS', sms.rom, sms.name), k = new K.Codes(x, coreSystem('segaMS'), 0); k.set(codes); x.reset(); x.run(90); return hash(x); }; assert.notEqual(await run([encodeGameGenie('segaGG', 0, 0x76, sms.rom[0])]), await run([]), 'a Game Genie code changes the game (here it halts at the first byte)');
   const gba = await kit('gba'), a = await machine('gba', gba.rom, gba.name), ac = new K.Codes(a, coreSystem('gba'), gba.rom.length); ac.set(['82000000 1234', '02000010:63', '08000100:77']); ac.tick(); a.run(3); assert.deepEqual([...a.read(0x02000000, 2), ...a.read(0x02000010, 1), ...a.read(0x08000100, 1)], [0x34, 0x12, 0x63, 0x77]); ac.set([]); assert.equal(a.read(0x08000100, 1)[0], gba.rom[0x100]);
 });
