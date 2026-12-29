@@ -91,7 +91,7 @@ export async function writeBackup(o: BackupInput): Promise<{ zip: Blob; projects
       return refs;
     };
     const files = await put(p.files, true);
-    await json(folder + 'project.json', { id: p.id, name: p.name, template: p.template, createdAt: p.createdAt, updatedAt: p.updatedAt, lastFile: p.lastFile, kv: cleanKv(p.kv), emu: cleanEmu(p.emu), chat: cleanChat(p.chat), files });
+    await json(folder + 'project.json', { id: p.id, name: p.name, template: p.template, createdAt: p.createdAt, updatedAt: p.updatedAt, lastFile: p.lastFile, shared: p.shared, kv: cleanKv(p.kv), emu: cleanEmu(p.emu), chat: cleanChat(p.chat), files });
     if (o.checkpoints) {
       const out: { at: number; label: string; files: FileRef[] }[] = [];
       for (const s of await o.snapshots(p.id)) out.push({ at: s.at, label: s.label, files: await put(s.files, false) });
@@ -106,7 +106,7 @@ export async function writeBackup(o: BackupInput): Promise<{ zip: Blob; projects
 
 /* ----- reading ----- */
 interface Body { path: string; entry: ZipEntry; bin: boolean; mime: string }
-export interface BackupProject { meta: Pick<Project, 'id' | 'name' | 'template' | 'createdAt' | 'updatedAt' | 'lastFile'>; kv: Record<string, string>; emu: NonNullable<Project['emu']>; chat: ChatMessage[]; files: Body[]; checkpoints: { at: number; label: string; files: Body[] }[] }
+export interface BackupProject { meta: Pick<Project, 'id' | 'name' | 'template' | 'createdAt' | 'updatedAt' | 'lastFile' | 'shared'>; kv: Record<string, string>; emu: NonNullable<Project['emu']>; chat: ChatMessage[]; files: Body[]; checkpoints: { at: number; label: string; files: Body[] }[] }
 export interface Backup { createdAt: number; prefs: Prefs; projects: BackupProject[]; /** Files left out because their name is not allowed. */ dropped: string[]; body(e: ZipEntry): Promise<Blob> }
 
 /** Reads and checks the whole file. Nothing is written anywhere; anything wrong throws. */
@@ -159,7 +159,7 @@ export async function readBackup(file: Blob, inflate: Inflate, now: number, onSt
     const name = str(p.name, 60).replace(/[\u0000-\u001f\u007f]/g, ' ').trim() || 'Untitled', files = refs(p.files, folder, name), last = str(p.lastFile, 240);
     const cps = good.has(folder + 'checkpoints.json') ? await parse(good.get(folder + 'checkpoints.json'), 'the history of "' + name + '"') : [];
     projects.push({
-      meta: { id: String(p.id), name, template: typeof p.template === 'string' ? p.template.slice(0, 80) : null, createdAt: time(p.createdAt, now), updatedAt: time(p.updatedAt, now), ...(files.some((f) => f.path === last) ? { lastFile: last } : {}) },
+      meta: { id: String(p.id), name, template: typeof p.template === 'string' ? p.template.slice(0, 80) : null, createdAt: time(p.createdAt, now), updatedAt: time(p.updatedAt, now), ...(files.some((f) => f.path === last) ? { lastFile: last } : {}), ...(p.shared === true ? { shared: true as const } : {}) },
       kv: cleanKv(p.kv), emu: cleanEmu(p.emu), chat: cleanChat(p.chat), files,
       checkpoints: (Array.isArray(cps) ? cps : []).slice(0, LIMITS.snapshotsPerProject).map((s) => ({ at: time(obj(s)?.at, now), label: str(obj(s)?.label, 120) || 'Checkpoint', files: refs(obj(s)?.files, folder, name) }))
     });

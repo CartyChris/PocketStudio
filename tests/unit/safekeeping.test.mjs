@@ -212,6 +212,12 @@ test('zip: other programs can read it, and it reads back byte for byte', async (
   if (ok) assert.equal(ok, 'None <h1>héllo ✓</h1>');
 });
 
+test('a project from a link that was never run here still waits for the Run button after a backup', async () => {
+  const { s } = await studio(); await s.put(proj('p3', undefined, { shared: true }), null);
+  const t = await memory(); await S.restoreBackup(await S.readBackup((await write(s)).zip, inflate, NOW), into(t));
+  assert.equal((await t.get('p3')).shared, true); assert.equal((await t.get('p1')).shared, undefined);
+});
+
 test('backup and restore on an empty studio: everything is the same again', async () => {
   const { s, bytes } = await studio(), w = await write(s); assert.deepEqual([w.projects, w.checkpoints, w.missing], [2, 2, []]);
   const names = [...(await S.readDirectory(w.zip)).keys()]; assert.equal(names.filter((n) => /game\.gba|older/.test(n)).length, 3, 'a file shared by checkpoints is stored once: ' + names);
