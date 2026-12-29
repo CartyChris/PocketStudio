@@ -59,6 +59,12 @@ test('a page that closed before its save finished: its work comes back, and neve
   const kept = await t.snapshots('a'); assert.deepEqual(kept.map((s) => [s.label, s.files['index.html'], s.left]), [['Unsaved when the page closed', 'mine', undefined]]); assert.equal(left(), false); await t.pickUp('a'); await t.pickUp('nothing'); b.end();
 });
 
+test('changes are saved after a pause, and at the latest after five seconds when they never pause', () => {
+  assert.equal(S.saveIn(NOW, NOW), 600); assert.equal(S.saveIn(NOW, NOW + 4700), 300); assert.equal(S.saveIn(NOW, NOW + 9000), 0);
+  let since = NOW, due = NOW + S.saveIn(since, NOW); for (let t = NOW + 16; t < due; t += 16) due = t + S.saveIn(since, t);      // a game that stores its score every frame
+  assert.ok(due <= NOW + 5000 + 16);
+});
+
 test('Recently deleted: 30 days, and a wrong clock never removes early', () => {
   assert.equal(S.daysLeft(NOW, NOW), 30); assert.equal(S.daysLeft(NOW - 29.5 * DAY, NOW), 1); assert.equal(S.daysLeft(NOW - 40 * DAY, NOW), 0);
   assert.equal(S.expired(NOW - 30 * DAY + 1, NOW), false); assert.equal(S.expired(NOW - 30 * DAY, NOW), true); assert.equal(S.expired(NOW + 90 * DAY, NOW), false);
@@ -214,6 +220,12 @@ test('zip: other programs can read it, and it reads back byte for byte', async (
   const at = join(root, 'tests', '.out', 'backup.zip'); writeFileSync(at, Buffer.from(await zip.arrayBuffer()));
   let ok = ''; try { ok = execFileSync('python3', ['-c', 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); print(z.testzip(), z.read("projects/001-My-game/files/index.html").decode())', at], { encoding: 'utf8', env: { ...process.env, PYTHONIOENCODING: 'utf8' } }).trim(); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   if (ok) assert.equal(ok, 'None <h1>héllo ✓</h1>');
+});
+
+test('a project from a link that was never run here still waits for the Run button after a backup', async () => {
+  const { s } = await studio(); await s.put(proj('p3', undefined, { shared: true }), null);
+  const t = await memory(); await S.restoreBackup(await S.readBackup((await write(s)).zip, inflate, NOW), into(t));
+  assert.equal((await t.get('p3')).shared, true); assert.equal((await t.get('p1')).shared, undefined);
 });
 
 test('backup and restore on an empty studio: everything is the same again', async () => {

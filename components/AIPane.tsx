@@ -97,7 +97,7 @@ function Chat() {
         <Menu label="AI options" items={[
           { label: autoApply ? 'Review changes before applying' : 'Apply changes automatically', icon: 'check', run: () => setPrefs({ aiAutoApply: !autoApply }) },
           { label: prefsSwitch ? 'Ask before changing provider' : 'Change provider by itself when one runs out', icon: 'spark', run: () => setPrefs({ aiAutoSwitch: !prefsSwitch }) },
-          { label: 'Clear this conversation', icon: 'trash', run: clearChat, disabled: !chat.length },
+          { label: 'Clear this conversation', icon: 'trash', run: clearChat, disabled: !chat.length || ai.busy },
           { label: 'AI providers and keys', icon: 'key', run: () => set({ sheet: 'providers' }) },
           total ? { label: 'This project: ' + total, run: () => {}, disabled: true } : null
         ]} />

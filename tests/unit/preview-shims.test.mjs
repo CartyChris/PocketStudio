@@ -161,3 +161,12 @@ test('IndexedDB: a database that is too large stays for the run and says so', as
   const { w, msgs, kv } = boot({}, true), db = await openDb(w, 'big', 1, (d) => d.createObjectStore('s')); const tx = db.transaction('s', 'readwrite'); tx.objectStore('s').put('x'.repeat(5e6), 1); await finished(tx); await wait(320);
   assert.equal((await done(db.transaction('s').objectStore('s').get(1))).length, 5e6); assert.ok(msgs.some((m) => /larger than 4 MB/.test(m.text))); assert.deepEqual(kv(), {});
 });
+test('localStorage and IndexedDB share the 8 MB the studio keeps, so no database is saved with a piece missing', async () => {
+  const { w, msgs, kv } = boot({}, true), fill = async (name, n) => { const db = await openDb(w, name, 1, (d) => d.createObjectStore('s')), tx = db.transaction('s', 'readwrite'); tx.objectStore('s').put('x'.repeat(n), 1); await finished(tx); db.close(); await wait(300); };
+  await fill('a', 3.5e6); await fill('b', 3.5e6); const had = Object.keys(kv()).length; assert.equal(had, 8);
+  await fill('c', 3.5e6); assert.equal(Object.keys(kv()).length, had, 'the third stays for this run only'); assert.ok(msgs.some((m) => /"c" does not fit in the 8 MB/.test(m.text)));
+  assert.throws(() => w.localStorage.setItem('big', 'x'.repeat(2e6)), { name: 'QuotaExceededError' }); w.localStorage.setItem('small', '1'); w.sessionStorage.setItem('big', 'x'.repeat(2e6));
+  assert.ok(Object.entries(kv()).reduce((n, [k, v]) => n + k.length + v.length, 0) <= 8 * 1024 * 1024);
+  const next = boot({ kv: kv() }, true); assert.throws(() => next.w.localStorage.setItem('big', 'x'.repeat(2e6)), { name: 'QuotaExceededError' }, 'counted on the next run too');
+  await done(w.indexedDB.deleteDatabase('a')); await wait(300); w.localStorage.setItem('big', 'x'.repeat(2e6));
+});

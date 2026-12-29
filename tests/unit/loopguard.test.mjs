@@ -106,6 +106,7 @@ test('what is left alone: large, minified, vendor and engine files', () => {
   const loop = 'for (;;) {}\n';
   assert.ok(G.guardable('src/game.js', loop)); assert.ok(G.guardable('lib/util.ts', loop)); assert.ok(!G.guardable('a.js', 'const x = 1;'));
   for (const p of ['vendor/three.js', 'js/phaser.min.js', 'Build/game.framework.js', 'node_modules/a/i.js', 'dist/x.js', 'a.bundle.js']) assert.ok(!G.guardable(p, loop), p);
+  assert.ok(!G.guardable('a.js', 'function job() { ' + loop + ' }\nnew Worker(URL.createObjectURL(new Blob(["(" + job + ")()"])));'), 'its text runs where the countdown does not exist'); assert.ok(G.guardable('a.js', loop + 'save(new Blob([text]));'));
   assert.ok(!G.guardable('a.js', loop.repeat(50000))); assert.ok(!G.guardable('a.js', ('for(;;){' + 'a=1;'.repeat(300) + '}\n').repeat(10)));
 });
 

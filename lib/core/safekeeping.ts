@@ -28,6 +28,11 @@ export function nextRecord(stored: Project | undefined, mine: Project, base: num
   return { ...mine, rev: base + 1 };
 }
 
+/* ----- when to save ----- */
+/** Milliseconds until the save. A pause in the changes starts it; a game that stores something every frame never pauses,
+    so five seconds after the first unsaved change (`since`) it goes ahead anyway. */
+export const saveIn = (since: number, now: number): number => Math.max(0, Math.min(600, since + 5000 - now));
+
 /* ----- recently deleted ----- */
 export const daysLeft = (deletedAt: number, now: number): number => Math.max(0, Math.ceil((deletedAt + TRASH_DAYS * DAY - now) / DAY));
 /** A deletion time in the future (the clock was wrong then) never removes a project early. */

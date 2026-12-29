@@ -209,6 +209,8 @@ test('MIDI: format 0, running status, many parts, odd pitches; broken and hostil
   const z = Mi.fromMidi(file(0, [[0, 0x90, 60, 127, 0, 64, 127, 0, 67, 127, 0, 48, 127, 96, 60, 0, 0, 64, 0, 0, 67, 0, 0, 48, 0, 0, 0xff, 0x2f, 0]]));
   assert.deepEqual(z.tune.patterns[0].tracks.map((x) => x.map((y) => [y.s, y.n, y.l])), [[[0, 67, 4]], [[0, 64, 4]], [[0, 48, 4]], []]); assert.match(z.notes.join(), /1 note was left out/); assert.equal(z.tune.bpm, 120);
   const five = Mi.fromMidi(file(1, [90, 70, 60, 40, 10].map((p, i) => [0, 0x90 | i, p, 100, 96, 0x80 | i, p, 0, 0, 0xff, 0x2f, 0]))); assert.match(five.notes.join(' '), /5 parts.*octaves/s); assert.equal(five.tune.patterns[0].tracks[2][0].n, 46);
+  // A setup message (here: General MIDI on) at the start takes no time.
+  const gm = Mi.fromMidi(file(0, [[0, 0xf0, 5, 0x7e, 0x7f, 9, 1, 0xf7, 0, 0x90, 60, 100, 96, 0x80, 60, 0, 0, 0xff, 0x2f, 0]])); assert.deepEqual(gm.tune.patterns[gm.tune.order[0]].tracks.flat().map((y) => [y.s, y.n, y.l]), [[0, 60, 4]]);
   const ok = Mi.toMidi(G.makeTune('menu', 1));
   assert.throws(() => Mi.fromMidi(new Uint8Array(3)), /not a MIDI/); assert.throws(() => Mi.fromMidi(new Uint8Array(Mi.MIDI_LIMITS.bytes + 1)), /2 MB/); assert.throws(() => Mi.fromMidi(file(2, [[0]])), /format 2/); assert.throws(() => Mi.fromMidi(file(1, [[0]], 0xe728)), /film/); assert.throws(() => Mi.fromMidi(file(0, [[0, 0xff, 0x2f, 0]])), /no notes/);
   const far = Mi.fromMidi(file(0, [[0, 0x90, 60, 100, 10, 60, 0, 0xff, 0xff, 0xff, 0x7f, 60, 100, 10, 60, 0, 0, 0xff, 0x2f, 0]])); assert.ok(far.tune.order.length <= M.MAX.order); assert.match(far.notes.join(), /Only the first/);

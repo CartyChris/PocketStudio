@@ -23,7 +23,7 @@ import EngineLab from './EngineLab';
 import { MOD, Palette, togglePalette } from './Palette';
 import { PaneDividers, PaneToggles, useThree } from './PaneToggles';
 import { isWide, setSpace, showOnly, space, useSpace, useWide } from '@/lib/studio/workspace';
-import { find as findShortcut } from '@/lib/core/shortcuts';
+import { find as findShortcut, writes } from '@/lib/core/shortcuts';
 import { MAC, ShortcutsSheet } from './ShortcutsSheet';
 import { GoSheet } from './GoSheet';
 import { stepTab } from './EditorTabs';
@@ -74,6 +74,7 @@ export default function Studio() {
       const s = get(), at = e.target instanceof Element ? e.target : null; if (s.dialog || e.defaultPrevented || !['', 'files', 'search', 'goto', 'symbols', 'shortcuts'].includes(s.sheet || '')) return;
       const id = findShortcut(e, MAC)?.id; if (!id || ['palette', 'run', 'save', 'ask'].includes(id)) return;                          // those are handled above and below
       if (id === 'shortcuts' ? !!at?.closest('input, textarea, select, [contenteditable], .monaco-editor, .cm-editor, .xterm') : !!at?.closest('.xterm') && !id.startsWith('view-')) return;
+      if (writes(e) && at?.closest('input, textarea, [contenteditable], .monaco-editor, .cm-editor, .xterm')) return;
       const text = !!s.file && typeof s.project?.files[s.file] === 'string', code = s.view === 'code' || s.view === 'ai';
       if (id.startsWith('view-')) goPane(id.slice(5) as View);
       else if (id === 'shortcuts') set({ sheet: s.sheet === 'shortcuts' ? null : 'shortcuts' });

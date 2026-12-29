@@ -1,5 +1,5 @@
 /* The project's flat list of paths as folders: rows for the file list, and what a move or a rename does to the paths. */
-import { baseName, dirOf, sortPaths } from './paths';
+import { baseName, dirOf, sortPaths, type FileMap } from './paths';
 
 /** A line of the file list. Folder paths end with a slash. */
 export interface Row { path: string; dir: boolean; depth: number; open: boolean; /** Files inside a folder. */ count: number }
@@ -58,6 +58,11 @@ export function movesInto(paths: string[], picked: string[], dir: string): Moves
 /** A file or a folder gets a new path. */
 export function renameMoves(paths: string[], from: string, to: string): Moves {
   return check(paths, from.endsWith('/') ? paths.filter((p) => p.startsWith(from)).map((p) => [p, to + p.slice(from.length)]) : [[from, to]]);
+}
+/** Puts what an import added or replaced (`after`, made from `before`) onto the files as they are now, so edits made meanwhile stay. */
+export function onto(now: FileMap, before: FileMap, after: FileMap): FileMap {
+  const out = { ...now }; for (const k in after) if (after[k] !== before[k]) out[k] = after[k];
+  return out;
 }
 export function copyName(path: string, paths: string[]): string {
   const name = baseName(path), dot = name.lastIndexOf('.'), stem = dirOf(path) + (dot > 0 ? name.slice(0, dot) : name), ext = dot > 0 ? name.slice(dot) : '';

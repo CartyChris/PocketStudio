@@ -14,7 +14,7 @@
      replaces, so the page's own line numbers are unchanged. */
 import { Parser } from 'acorn';
 import { ARTIFACT } from '../core/env';
-import { ENTRY, isBin, mimeOf, extOf, resolveRef, dirOf, type FileMap } from '../core/paths';
+import { ENTRY, isBin, mimeOf, extOf, resolveRef, dirOf, fileMark, type FileMap } from '../core/paths';
 import { compileModule, needsCompile } from './compile';
 import { GUARD_JS, applyEdits, guardable, loopEdits, unshift, type Edit, type Shift } from './loopguard';
 import { SourceMap } from './sourcemap';
@@ -57,7 +57,7 @@ function setAttr(tag: string, name: string, value: string): string {
   const re = new RegExp('(\\s' + name + '\\s*=\\s*)(?:"[^"]*"|\'[^\']*\'|[^\\s>]+)', 'i');
   return tag.replace(re, (_m, pre) => pre + '"' + value.replace(/"/g, '&quot;') + '"');
 }
-const ph = (key: string) => '__PFURL__(' + key + ')';
+const ph = fileMark;
 
 interface Spec { start: number; end: number; value: string; json: boolean }
 const parse = (code: string, module: boolean): any => Parser.parse(code, { ecmaVersion: 'latest', sourceType: module ? 'module' : 'script', allowHashBang: true, allowAwaitOutsideFunction: true });
@@ -263,7 +263,8 @@ export class Assembler {
 
   /* ----- CSS ----- */
   cssUrls(css: string, from: string): string {
-    return css.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi, (all, _q, ref) => {
+    return css.replace(/url\(\s*(?:"([^"]+)"|'([^']+)'|([^"')]+))\s*\)/gi, (all, a, b, c) => {
+      const ref: string = a ?? b ?? c;
       const t = resolveRef(from, ref);
       if (t == null) return all;
       if (!this.has(t)) { this.note(from + ' refers to "' + ref + '", which is not in the project.'); return all; }

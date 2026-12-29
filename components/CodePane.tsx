@@ -323,7 +323,8 @@ function PatchSheet() {
       if (check.length !== pb.length || check.some((x, i) => x !== pb[i])) throw new Error('verification failed');
       const name = b.replace(/\.[^.]+$/, '') + '.' + fmt, id = uid();
       await Store.putBlob(id, new Blob([out as BlobPart]));
-      replaceFiles({ ...p.files, [name]: { bin: true, id, size: out.length, mime: 'application/octet-stream' } }, name);
+      if (get().project?.id !== p.id) throw new Error('another project was opened');
+      replaceFiles({ ...get().project!.files, [name]: { bin: true, id, size: out.length, mime: 'application/octet-stream' } }, name);
       toast('Created ' + name + ' (' + fmtBytes(out.length) + ', verified, ' + engineName(patchEngine) + ').', 'ok');
       set({ sheet: null });
     } catch (e) { toast('Could not make the patch: ' + (e as Error).message, 'bad'); }

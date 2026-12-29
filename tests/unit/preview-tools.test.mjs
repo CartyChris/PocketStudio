@@ -30,6 +30,7 @@ test('project pictures: size, checks, and keeping them without a database', asyn
   assert.deepEqual(T.thumbSize(1280, 720), { w: 320, h: 180 }); assert.deepEqual(T.thumbSize(100, 50), { w: 100, h: 50 }); assert.deepEqual(T.thumbSize(9000, 1), { w: 320, h: 1 });
   const url = 'data:image/webp;base64,AAAA', seen = [], off = T.onThumb((id) => seen.push(id)); assert.equal(await T.saveThumb('p1', url, ['p1']), true); assert.equal(await T.getThumb('p1'), url); assert.equal(await T.getThumb('p2'), null); off();
   for (const bad of ['data:image/svg+xml;base64,AAAA', 'https://x/y.png', url + 'A'.repeat(24 * 1024), 5]) assert.equal(await T.saveThumb('p1', bad), false); assert.deepEqual(seen, ['p1']);
+  await T.clearThumbs(); assert.equal(await T.getThumb('p1'), null, 'after "Delete all data"');
 });
 
 test('stylesheets: an edit is swapped in, everything else starts the page again', { skip }, async () => {
@@ -60,4 +61,27 @@ test('the whole runtime starts on a small fake page and reports to the studio', 
   assert.ok(told.every((m) => m.__pf === 'pf-bridge-v3')); assert.ok(told.some((m) => m.type === 'ready' && m.idb)); assert.ok(told.some((m) => m.type === 'kv' && m.key === 'k'));
   const items = told.filter((m) => m.type === 'logs').flatMap((m) => m.items), text = JSON.stringify(items); assert.match(text, /hello/); assert.match(text, /"v":"42"/); assert.ok(!/forged/.test(text)); const err = items.find((e) => e.x); assert.deepEqual(err.at, ['index.html', 3, 2]);
   const net = told.filter((m) => m.type === 'net').flatMap((m) => m.items); assert.equal(net[0].u, 'data.json'); assert.equal(net[0].own, 1); assert.equal(w.scrollY, 500);
+});
+
+const F = await load('preview-marks', "export { loaderHtml } from './lib/preview/frame'; export { fileMark } from './lib/core/paths'; export { buildExport } from './lib/preview/exporter'; export { mediaPage } from './lib/preview/runtimes'; export { emulatorHtml } from './lib/emu/page'");
+/** Runs the frame's loader, or an exported page, with a browser that only hands out addresses; returns the page it writes. */
+function boots(html, files) {
+  let page = '', heard = null; const code = html.replace(/<script type="application\/json"[\s\S]*?<\/script>/, '').match(/<script>([\s\S]*)<\/script>/)[1], data = /id="pf-data">([\s\S]*?)<\/script>/.exec(html)?.[1];
+  const parent = { postMessage() {} }, win = { parent, addEventListener: (_t, f) => { heard = f; }, removeEventListener() {} }, made = [];
+  const doc = { open() {}, close() {}, write: (t) => { page = t; }, getElementById: () => ({ textContent: data, parentNode: { removeChild() {} } }) };
+  new Function('window', 'document', 'URL', 'Blob', code)(win, doc, { createObjectURL: (b) => 'blob:' + made.push(b) }, class { constructor(p) { this.text = String(p[0]); } });
+  if (files) heard({ source: parent, data: { __pf: 'pf-loader-v3', type: 'boot', ...files } });
+  return { page, made };
+}
+test('files with brackets in their names reach the page: "hero (1).png", "Game (USA).nes"', async () => {
+  const mark = F.fileMark('art/hero (1).png');
+  const files = { 'art/hero (1).png': { text: 'PIC', type: 'image/png' }, '@css/a (2).css': { text: 'a{background:url("' + mark + '")}', type: 'text/css' } }, html = '<img src="' + mark + '"><link href="' + F.fileMark('@css/a (2).css') + '">';
+  for (const { page, made } of [boots(F.loaderHtml(), { html, files }), boots((await F.buildExport({ html, files, page: 'index.html' }, 'x')).html)]) {
+    assert.match(page, /^<img src="blob:1"><link href="blob:2">$/); assert.equal(made[1].text, 'a{background:url("blob:1")}');
+  }
+  assert.ok(F.mediaPage('Song (live).mp3').includes(F.fileMark('Song (live).mp3')));
+});
+test('the assembler finds them in tags and in stylesheets', { skip: !acorn && 'acorn is not installed here' }, async () => {
+  const r = await A.assemble({ files: { 'index.html': '<link rel="stylesheet" href="m.css"><img src="hero%20(1).png"><i style="background:url(&quot;hero (1).png&quot;)">', 'm.css': "a{background:url('hero (1).png')}b{background:url( hero.png )}", 'hero (1).png': 'x', 'hero.png': 'y' }, mode: 'preview', vendor: 'http://x/', getBlob: async () => undefined });
+  const mark = '__PFURL__(hero (1%29.png)'; assert.ok(r.html.includes('src="' + mark + '"')); assert.ok(r.html.includes('url(&quot;' + mark)); assert.match(r.files['@css/m.css'].text, /url\("__PFURL__\(hero \(1%29\.png\)"\).*url\("__PFURL__\(hero\.png\)"\)/); assert.deepEqual(r.notes, []);
 });

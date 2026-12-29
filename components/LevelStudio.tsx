@@ -323,7 +323,7 @@ function LevelPlay({ onStop }: { onStop(): void }) {
     };
     id = requestAnimationFrame(frame);
     const key = (down: boolean) => (e: KeyboardEvent) => {
-      if (get().dialog || e.ctrlKey || e.metaKey) return;
+      if (get().dialog || e.ctrlKey || e.metaKey || (down && typing(e))) return;      // the command palette can be open over the game
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (down) stop.current(); return; }
       const k = KEYS[e.code]; if (!k) return;
       e.preventDefault(); e.stopPropagation(); held.current[k] = down;

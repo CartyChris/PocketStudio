@@ -31,7 +31,7 @@ function pfLoader() {
     var files = d.files || {}, urls: Record<string, string> = Object.create(null), pending: string[] = [];
     var PH = /__PFURL__\(([^)]*)\)/g;
     function sub(text: string) {
-      return text.replace(PH, function (_m: string, p: string) { return urls[p] || ('https://pocketforge.invalid/missing/' + encodeURIComponent(p)); });
+      return text.replace(PH, function (_m: string, p: string) { p = p.replace(/%29/g, ')'); return urls[p] || ('https://pocketforge.invalid/missing/' + encodeURIComponent(p)); });
     }
     // Pass 1: files with no placeholders. Pass 2+: files that reference others.
     Object.keys(files).forEach(function (p) {
@@ -43,7 +43,7 @@ function pfLoader() {
       var next: string[] = [];
       pending.forEach(function (p) {
         var f = files[p], ok = true;
-        f.text.replace(PH, function (m: string, q: string) { if (!urls[q] && files[q] && pending.indexOf(q) >= 0) ok = false; return m; });
+        f.text.replace(PH, function (m: string, q: string) { q = q.replace(/%29/g, ')'); if (!urls[q] && files[q] && pending.indexOf(q) >= 0) ok = false; return m; });
         if (ok || pass === 5) urls[p] = URL.createObjectURL(new Blob([sub(f.text)], { type: f.type }));
         else next.push(p);
       });
@@ -335,7 +335,7 @@ export function pfBridge(cfg: any, con: any, tools: any, names: (text: any) => s
   function swapCss(sheets: Record<string, string>) {
     var urls = ((window as any).__pf || {}).urls || {};
     Object.keys(sheets).forEach(function (path) {
-      var text = String(sheets[path]).replace(/__PFURL__\(([^)]*)\)/g, function (_m: string, p: string) { return urls[p] || ''; });
+      var text = String(sheets[path]).replace(/__PFURL__\(([^)]*)\)/g, function (_m: string, p: string) { return urls[p.replace(/%29/g, ')')] || ''; });
       Array.prototype.forEach.call(document.querySelectorAll('style[data-pf-file]'), function (s: any) { if (s.getAttribute('data-pf-file') === path) s.textContent = text; });
       Array.prototype.forEach.call(document.querySelectorAll('link'), function (old: any) {
         if (old.__pfOld || reverse[old.href] !== '@css/' + path) return;

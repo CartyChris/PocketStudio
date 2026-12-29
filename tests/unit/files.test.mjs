@@ -58,3 +58,10 @@ test('references: a whole folder moved keeps its inner links, index files, TypeS
   assert.equal(fix({ 'index.html': '<img src="my%20pic.png"><img src="/my%20pic.png">', 'my pic.png': '' }, [['my pic.png', 'img/my pic.png']])['index.html'], '<img src="img/my%20pic.png"><img src="/img/my%20pic.png">');
   const [f] = F.findRefs({ 'a.html': 'x\n<img src="o.png">', 'n.png': '' }, [['o.png', 'n.png']]); assert.deepEqual([f.refs[0].line, f.refs[0].was, f.refs[0].now], [2, 'o.png', 'n.png']);
 });
+
+test('an import that took a while keeps what was written meanwhile', () => {
+  const before = { 'a.js': '1', 'b.js': '1', 'old.js': 'x' }, after = { ...before, 'a.js': 'imported', 'new.png': { bin: true, id: 'n', size: 1, mime: 'image/png' } };
+  const now = { 'a.js': '1', 'b.js': 'typed', 'ai.js': 'by the AI' };      // old.js was deleted meanwhile
+  assert.deepEqual(F.onto(now, before, after), { 'a.js': 'imported', 'b.js': 'typed', 'ai.js': 'by the AI', 'new.png': after['new.png'] });
+  assert.deepEqual(now, { 'a.js': '1', 'b.js': 'typed', 'ai.js': 'by the AI' }, 'the list itself is not touched');
+});

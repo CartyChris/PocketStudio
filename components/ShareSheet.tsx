@@ -32,14 +32,14 @@ export function ShareSheet() {
 }
 
 function Share({ name }: { name: string }) {
-  const rev = useS((s) => s.rev);
+  // The files themselves, not every change: a running game that stores its score all the time would never let the link be made.
+  const files = useS((s) => s.project?.files);
   const [allow, setAllow] = useState<ReadonlySet<string>>(new Set());
   const [made, setMade] = useState<{ picked: Picked; url: string } | null>(null);
   const [error, setError] = useState(''), [shown, setShown] = useState(false);
   useEffect(() => {
     if (ARTIFACT) return;
     let old = false;
-    // A running game saves often, and each save counts as a change: wait for a quiet moment.
     const t = setTimeout(async () => {
       const p = get().project; if (!p) return;
       try {
@@ -50,7 +50,7 @@ function Share({ name }: { name: string }) {
       } catch (e) { if (!old) setError(explain(e)); }
     }, 150);
     return () => { old = true; clearTimeout(t); };
-  }, [rev, allow]);
+  }, [files, allow]);
 
   const url = made?.url || '', far = url ? reach(url.length) : 'too long', ready = !!url && far !== 'too long';
   const qr = ready ? linkQr(url) : null;

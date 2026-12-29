@@ -126,6 +126,13 @@ test('a silent connection is dropped after the timeout, Stop is not a stall, lim
   await assert.rejects(C.chat('gemini', 'm', user('x'), { onText() {} }, signal()), (e) => e.code === 'quota');
 });
 
+test('a server that repeats the key in its error text does not get it into the chat', async () => {
+  const had = localStorage.getItem('pforge.ai.keys'), key = 'AIza' + 'k3Y_'.repeat(9); localStorage.setItem('pforge.ai.keys', JSON.stringify({ gemini: key }));
+  for (const f of [async () => Response.json({ error: { message: 'Bad key ' + key + ' for this model' } }, { status: 400 }), async () => stream('data: ' + JSON.stringify({ error: { message: 'Bad key ' + key } }) + '\n\n')]) {
+    globalThis.fetch = f; await assert.rejects(C.chat('gemini', 'm', user('x'), { onText() {} }, signal()), (e) => /Bad key …/.test(e.message) && !e.message.includes(key));
+  }
+  if (had) localStorage.setItem('pforge.ai.keys', had); else localStorage.removeItem('pforge.ai.keys');
+});
 test('limits told in words: a minute limit is waited out, a day limit and missing credit are not', async () => {
   const fail = async (status, body) => { globalThis.fetch = async () => Response.json(body, { status }); return C.chat('gemini', 'm', user('x'), { onText() {} }, signal()).then(() => null, (e) => e); };
   const minute = await fail(429, [{ error: { message: 'You exceeded your current quota, please check your plan. Please retry in 23.4s.' } }]); assert.equal(minute.code, undefined); assert.equal(minute.retryAfter, 23400); assert.match(minute.message, /Rate limited by Google Gemini/);

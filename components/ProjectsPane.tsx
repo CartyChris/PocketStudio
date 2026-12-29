@@ -77,7 +77,7 @@ export function ProjectsPane() {
 
   async function forge() {
     const text = idea.trim();
-    if (!text) return;
+    if (!text || busy) return;
     if (!connected) { set({ view: 'ai' }); toast('Pick an AI first (free options included). Your idea is kept in the box.'); return; }
     if (!(await safeToLeave())) return;
     set({ project: null, file: null, view: 'ai' });

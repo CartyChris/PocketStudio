@@ -126,3 +126,9 @@ test('link: the same with the real compressor', { skip: fflate ? false : 'fflate
   assert.throws(() => S.unpackLink(forge(new Uint8Array(64 * 1024 * 1024), 0), D.inflate), /more than 8 MB/);
   for (const cut of [20, 200, h.length - 30]) assert.throws(() => S.unpackLink(h.slice(0, cut), D.inflate), /damaged/);
 });
+test('whatever a link takes along, the link can be opened again', async () => {
+  const files = { 'App.js': '1', 'app.js': '2', 'src/constructor/a.js': '3', 'big.txt': 'x'.repeat(2 * 1024 * 1024 + 1), 'empty.txt': '', "it's (1).js": '4' };
+  const p = await S.pickFiles(files, async () => null, 'link'); assert.deepEqual(p.left.map((f) => f.path), ['app.js', 'big.txt', 'src/constructor/a.js']);
+  assert.deepEqual(open(S.packLink('x', p.take, deflate)).files.map((f) => [f.path, f.text]), [['App.js', '1'], ['empty.txt', ''], ["it's (1).js", '4']]);
+  assert.equal((await S.pickFiles(files, async () => null, 'github')).left.length, 0, 'GitHub keeps them all');
+});

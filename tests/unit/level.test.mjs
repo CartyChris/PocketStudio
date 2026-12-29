@@ -132,6 +132,10 @@ test('slicing: sizes, margins and spacing, and adding a drawing keeps the old ti
   assert.deepEqual([r.added, r.spec.count, r.spec.columns, r.spec.margin, r.sheet.w, r.sheet.h], [2, 4, 8, 0, 128, 16]);
   assert.equal(r.sheet.px[0], 0xff0000ff); assert.equal(r.sheet.px[16], 0x00ff00ff); assert.equal(r.sheet.px[32], 0x0000ffff); assert.equal(r.sheet.px[63], 0x0000ffff); assert.equal(r.sheet.px[64], 0);
   assert.equal(L.appendTiles(L.drawSheet('cave'), L.builtinSheet('cave'), 16, art).sheet.px[5], L.drawSheet('cave').px[5]);
+  // Another picture of the project is never written over, and tiles already in use keep their places.
+  const own = (image, more) => ({ ...spec, builtin: null, image, columns: 8, margin: 0, spacing: 0, ...more }), has = (f) => f === 'levels/cave-tiles.png';
+  assert.equal(L.tilesPath(own('art/my-tiles.png', { columns: 10 }), 'cave', has), 'levels/cave-tiles-2.png'); assert.equal(L.tilesPath(own('art/my-tiles.png', { margin: 1 }), 'cliff', has), 'levels/cliff-tiles.png');
+  assert.equal(L.tilesPath(L.builtinSheet('cave'), 'cave', has), 'levels/cave-tiles-2.png'); assert.equal(L.tilesPath(own('levels/cave-tiles-2.png'), 'cave', has), 'levels/cave-tiles-2.png');
 });
 
 test('resize keeps the anchored side, counts what no longer fits, and moves objects along', () => {

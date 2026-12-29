@@ -11,7 +11,7 @@ function exportLoader() {
   el.parentNode!.removeChild(el);
   var urls: Record<string, string> = Object.create(null), PH = /__PFURL__\(([^)]*)\)/g, pending: string[] = [];
   function bytes(b64: string) { var s = atob(b64), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
-  function sub(t: string) { return t.replace(PH, function (_m: string, p: string) { return urls[p] || ''; }); }
+  function sub(t: string) { return t.replace(PH, function (_m: string, p: string) { return urls[p.replace(/%29/g, ')')] || ''; }); }
   Object.keys(data.files).forEach(function (p) {
     var f = data.files[p];
     if (f.t != null && f.t.indexOf('__PFURL__(') >= 0) pending.push(p);
@@ -21,7 +21,7 @@ function exportLoader() {
     var next: string[] = [];
     pending.forEach(function (p) {
       var f = data.files[p], ok = true;
-      f.t.replace(PH, function (m: string, q: string) { if (!urls[q] && pending.indexOf(q) >= 0) ok = false; return m; });
+      f.t.replace(PH, function (m: string, q: string) { q = q.replace(/%29/g, ')'); if (!urls[q] && pending.indexOf(q) >= 0) ok = false; return m; });
       if (ok || pass === 5) urls[p] = URL.createObjectURL(new Blob([sub(f.t)], { type: f.y })); else next.push(p);
     });
     pending = next;

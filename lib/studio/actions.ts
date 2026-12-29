@@ -1,8 +1,9 @@
 /* Studio actions: projects, files, saving, history, preview logs, dialogs. */
 import { Store, uid, explain, type Project } from '../core/store';
-import { revOf, type ConflictError, type ConflictWhy } from '../core/safekeeping';
+import { revOf, saveIn, type ConflictError, type ConflictWhy } from '../core/safekeeping';
 import type { TabMessage } from '../core/tabs';
 import { ENTRY, LIMITS, cleanPath, isBin, projectBytes, sortPaths, mimeOf, type FileMap } from '../core/paths';
+import { onto } from '../core/filetree';
 import { loadPrefs, savePrefs, type Prefs } from '../core/prefs';
 import { ARTIFACT } from '../core/env';
 import { keepProjects } from '../core/browser';
@@ -159,14 +160,16 @@ export async function safeToLeave(): Promise<boolean> {
   return true;
 }
 export async function openProject(id: string, view: View = 'code'): Promise<boolean> {
-  if (get().project?.id === id && !(await flushSave())) {      // never swap unsaved work for the older stored version
-    set({ view }); if (view === 'preview') bus.emit('run', { reason: 'open' });
+  // Open already: never read again from storage. That would drop unsaved work, what an AI at work writes meanwhile, and changes waiting for review.
+  if (get().project?.id === id) {
+    await flushSave(); set({ view }); if (view === 'preview') bus.emit('run', { reason: 'open' });
     return true;
   }
   if (!(await safeToLeave())) return false;
   await Store.pickUp(id).catch(() => {});
   const p = await Store.get(id).catch(() => undefined);
   if (!p || p.deletedAt) { toast('That project could not be opened.', 'bad'); void refreshList(); return false; }
+  if (get().save !== 'saved' && !(await safeToLeave())) return false;           // the AI or a running game wrote something while this one was read
   const target = detectTarget(p.files);
   // ROM projects open on the game's code rather than on rom.json.
   const romCode = target.path === 'rom.json' ? ['main.c', 'main.asm'].find((f) => typeof p.files[f] === 'string') : undefined;
@@ -277,16 +280,20 @@ export async function emptyTrash(only?: string): Promise<void> {
 export async function deleteEverything(): Promise<void> {
   if (!(await confirm('Delete everything?', 'All projects, files and history in this browser will be removed, Recently deleted too. This cannot be undone.', 'Delete everything', true, true))) return;
   try { await Store.clearAll(); } catch (e) { toast('Could not delete: ' + explain(e), 'bad'); return; }
-  forgetProjects(); await forgetThumbs(); set(CLOSED); await refreshList(); toast('All local data deleted.');
+  // Pictures of projects, unsaved drawings and tunes, and where projects were saved on GitHub are kept outside the project store.
+  forgetProjects(); await forgetThumbs();
+  for (const k of ['pf.level.draft', 'pf.tune.draft', 'pforge.gh.saves']) try { localStorage.removeItem(k); } catch { /* storage off */ }
+  set(CLOSED); await refreshList(); toast('All local data deleted.');
 }
 
 /* ----- saving ----- */
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let waiting = 0;                                          // since when a change has not been saved
 let saving: Promise<boolean> | null = null;                // the last write that was started
 export function markDirty(): void {
   set((s) => ({ save: 'pending', rev: s.rev + 1 }));
-  if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => { saveTimer = null; flushSave(); }, 600);
+  if (saveTimer) clearTimeout(saveTimer); else waiting = Date.now();
+  saveTimer = setTimeout(() => { saveTimer = null; flushSave(); }, saveIn(waiting, Date.now()));
 }
 export function flushSave(): Promise<boolean> {
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
@@ -412,8 +419,9 @@ export async function newFile(dir = ''): Promise<void> {
   if (raw == null) return;
   const path = cleanPath(raw);
   if (!path) { toast('That file name is not allowed.', 'bad'); return; }
-  if (p.files[path] !== undefined) { openFile(path, 'code'); return; }
-  replaceFiles({ ...p.files, [path]: '' }, path);
+  if (get().project?.files[path] !== undefined) { openFile(path, 'code'); return; }
+  if (get().project?.id !== p.id) return;
+  replaceFiles({ ...get().project!.files, [path]: '' }, path);      // read again: an AI at work replaces the list while the question is open
   set({ view: 'code' });
 }
 export async function renameFile(path: string): Promise<void> {
@@ -430,16 +438,21 @@ export async function deleteFile(path: string): Promise<void> {
   const p = get().project; if (!p || p.files[path] === undefined) return;
   if (!(await confirm('Delete ' + path + '?', 'You can bring it back from History.', 'Delete', true))) return;
   if (!(await secure('Before deleting ' + path))) return;
-  const next = { ...p.files }; delete next[path];
+  if (get().project?.id !== p.id) return;
+  const next = { ...get().project!.files }; delete next[path];
   replaceFiles(next);
 }
 export async function importInto(incoming: Incoming[], prefix = '', label = 'Import'): Promise<number> {
   const p = get().project; if (!p) return 0;
   if (Object.keys(p.files).length && !(await secure('Before ' + label.toLowerCase()))) return 0;
-  const r = await addFiles(p.files, incoming, prefix).catch((e) => { toast(label + ' stopped: ' + explain(e), 'bad'); return null; });
+  const before = { ...(get().project?.id === p.id ? get().project! : p).files };
+  const r = await addFiles(before, incoming, prefix).catch((e) => { toast(label + ' stopped: ' + explain(e), 'bad'); return null; });
   if (!r) return 0;
-  if (projectBytes(r.files) > LIMITS.projectBytes) { toast('That would make the project larger than 2 GB.', 'bad'); return 0; }
-  replaceFiles(r.files);
+  // Storing large files takes a while. What the editor or the AI wrote meanwhile stays, and nothing lands in a project opened since.
+  if (get().project?.id !== p.id) { toast('Another project was opened, so nothing was added.', 'bad'); return 0; }
+  const files = onto(get().project!.files, before, r.files);
+  if (projectBytes(files) > LIMITS.projectBytes) { toast('That would make the project larger than 2 GB.', 'bad'); return 0; }
+  replaceFiles(files);
   toast(label + ': ' + r.added + ' file' + (r.added === 1 ? '' : 's') + (r.skipped.length ? ', ' + r.skipped.length + ' skipped' : ''), r.skipped.length ? '' : 'ok');
   if (r.skipped.length) console.warn('Skipped files:', r.skipped);
   return r.added;
@@ -467,7 +480,7 @@ export async function importZipFile(file: File, intoCurrent = false): Promise<vo
   } catch (e) { toast((e as Error).message, 'bad'); }
 }
 export async function importRepos(specs: string[], token: string | null, onStatus: (s: string) => void, intoCurrent = false): Promise<boolean> {
-  const all: Incoming[] = [];
+  const all: Incoming[] = [], target = get().project?.id;
   let name = '';
   for (const spec of specs) {
     onStatus('Downloading ' + spec + '…');
@@ -479,7 +492,8 @@ export async function importRepos(specs: string[], token: string | null, onStatu
     } catch (e) { toast(spec + ': ' + (e as Error).message, 'bad'); return false; }
   }
   onStatus('Unpacking ' + all.length + ' files…');
-  if (intoCurrent && get().project) await importInto(all, '', 'GitHub import');
+  if (intoCurrent && get().project?.id !== target) { toast('Another project was opened during the download, so nothing was added. Import it again from the project it is for.', 'bad'); return false; }
+  if (intoCurrent && target) await importInto(all, '', 'GitHub import');
   else await newProjectFromIncoming(specs.length > 1 ? name + ' + ' + (specs.length - 1) : name, all, 'GitHub');
   return true;
 }

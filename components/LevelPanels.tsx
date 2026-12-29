@@ -12,7 +12,7 @@ import { spriteToPixels } from '@/lib/assets/convert';
 import { encodePng } from '@/lib/pixel/sprite';
 import { KINDS, KIND_LABEL, LAYERS, LAYER_LABEL, MAX_PROPS, MAX_SIDE, OBJECT_LABEL, OBJECT_TYPES, TILE_LAYERS, TILE_SIZES, kindOf, setKind, sliceSheet, tileRect, type Kind, type Mode, type Mood, type ObjectType, type PropValue } from '@/lib/level/model';
 import { GROUND, resizeLevel } from '@/lib/level/tools';
-import { MOOD_LABEL, MOOD_SKY, appendTiles, builtinKinds, builtinSheet, fromBytes, tileName } from '@/lib/level/tiles';
+import { MOOD_LABEL, MOOD_SKY, appendTiles, builtinKinds, builtinSheet, fromBytes, tileName, tilesPath } from '@/lib/level/tiles';
 import { goodKey, serializeLevel } from '@/lib/level/format';
 import { pictureFits, toAsm, toCHeader, toCsv, toPicture } from '@/lib/level/export';
 import { newGameFiles } from '@/lib/level/newgame';
@@ -88,7 +88,7 @@ export function TilesPanel({ edit, refresh }: PanelProps) {
   }
   async function addArt(a: Art) {
     const now = sheetNow(l); if (!now || now.missing) { toast('Choose a tile set that has its picture first.', 'bad'); return; }
-    const p = spriteToPixels(a), r = appendTiles(spriteOf(now.canvas), l.sheet, l.tileSize, fromBytes(p.w, p.h, p.data)), image = l.sheet.builtin || !/-tiles\.png$/.test(l.sheet.image) ? 'levels/' + fileBase(l) + '-tiles.png' : l.sheet.image;
+    const p = spriteToPixels(a), r = appendTiles(spriteOf(now.canvas), l.sheet, l.tileSize, fromBytes(p.w, p.h, p.data)), image = tilesPath(l.sheet, fileBase(l), (f) => !!get().project?.files[f]);
     if (r.spec.count > 4096) { toast('This tile set is full.', 'bad'); return; }
     const spec = { ...r.spec, image }, first = l.sheet.count + 1; S.sheets.set(image + '#' + spec.count, { canvas: pictureOf(r.sheet), missing: false });
     edit(() => { l.sheet = spec; }); S.brush = first; refresh();

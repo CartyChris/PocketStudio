@@ -15,20 +15,25 @@ export function pfStandins(cfg: any, w: any, post: (msg: any) => void): Record<s
   function define(o: any, name: string, desc: any) { desc.configurable = true; try { Object.defineProperty(o, name, desc); return true; } catch (e) { return false; } }
   function fail(name: string, text: string) { return w.DOMException ? new w.DOMException(text, name) : Object.assign(new Error(text), { name: name }); }
 
+  /* The studio keeps 8 MB for localStorage and IndexedDB together, and refuses what goes over. A database is written in pieces, and one
+     refused piece would ruin what was saved before, so both count here first. */
+  var room = { local: 0, idb: 0 }; define(w, '__pfRoom', { value: room });
+
   /* ----- localStorage (kept with the project) and sessionStorage (this run only) ----- */
   function storage(first: Record<string, string>, tell: ((msg: any) => void) | null) {
     var data: Record<string, string> = Object.create(null), size = 0;
-    Object.keys(first).forEach(function (k) { data[k] = first[k]; size += k.length + first[k].length; });
+    function count(n: number) { size = n; if (tell) room.local = n; }
+    Object.keys(first).forEach(function (k) { data[k] = first[k]; count(size + k.length + first[k].length); });
     var api: any = {
       getItem: function (k: any) { k = String(k); return own.call(data, k) ? data[k] : null; },
       setItem: function (k: any, v: any) {
         k = String(k); v = String(v);
         var next = size - (own.call(data, k) ? k.length + data[k].length : 0) + k.length + v.length;
-        if (next > 8 * 1024 * 1024) throw fail('QuotaExceededError', 'The preview can store about 8 MB, and this write would go over it.');
-        size = next; define(data, k, { value: v, enumerable: true, writable: true }); if (tell) tell({ type: 'kv', op: 'set', key: k, value: v });
+        if (next + (tell ? room.idb : 0) > 8 * 1024 * 1024) throw fail('QuotaExceededError', 'The preview can store about 8 MB, and this write would go over it.');
+        count(next); define(data, k, { value: v, enumerable: true, writable: true }); if (tell) tell({ type: 'kv', op: 'set', key: k, value: v });
       },
-      removeItem: function (k: any) { k = String(k); if (!own.call(data, k)) return; size -= k.length + data[k].length; delete data[k]; if (tell) tell({ type: 'kv', op: 'remove', key: k }); },
-      clear: function () { data = Object.create(null); size = 0; if (tell) tell({ type: 'kv', op: 'clear' }); },
+      removeItem: function (k: any) { k = String(k); if (!own.call(data, k)) return; count(size - k.length - data[k].length); delete data[k]; if (tell) tell({ type: 'kv', op: 'remove', key: k }); },
+      clear: function () { data = Object.create(null); count(0); if (tell) tell({ type: 'kv', op: 'clear' }); },
       key: function (i: any) { var ks = Object.keys(data); i = Number(i) || 0; return i >= 0 && i < ks.length ? ks[i] : null; }
     };
     define(api, 'length', { get: function () { return Object.keys(data).length; } });
@@ -162,7 +167,7 @@ export function pfStandins(cfg: any, w: any, post: (msg: any) => void): Record<s
 /** IndexedDB in memory, written back to the project (through the same storage channel) shortly after a transaction completes. */
 export function pfIdb(w: any, saved: Record<string, string>, post: (msg: any) => void) {
   'use strict';
-  var PRE = '@idb/', CHUNK = 900000, CAP = 4 * 1024 * 1024, dbs: any = Object.create(null), sizes: any = Object.create(null), dirty: any = Object.create(null), flushT: any = 0, warned: any = {};
+  var PRE = '@idb/', CHUNK = 900000, CAP = 4 * 1024 * 1024, dbs: any = Object.create(null), sizes: any = Object.create(null), bytes: any = Object.create(null), room = w.__pfRoom || { local: 0, idb: 0 }, dirty: any = Object.create(null), flushT: any = 0, warned: any = {};
   var isArr = Array.isArray;
   function fail(name: string, text: string) { return w.DOMException ? new w.DOMException(text, name) : Object.assign(new Error(text), { name: name }); }
   function warn(k: string, text: string) { if (!warned[k]) { warned[k] = true; post({ type: 'warn', text: text }); } }
@@ -242,10 +247,13 @@ export function pfIdb(w: any, saved: Record<string, string>, post: (msg: any) =>
       try {
         var d = JSON.parse(parts[k].join('')), db: any = { name: d.name, version: d.version, stores: Object.create(null), open: [], queue: [] };
         d.stores.forEach(function (s: any) { db.stores[s.name] = { name: s.name, keyPath: s.keyPath, auto: s.auto, next: s.next, indexes: s.indexes, recs: s.recs.map(function (r: any) { return { k: unpack(r[0]), v: unpack(r[1]) }; }) }; });
-        dbs[d.name] = db; sizes[d.name] = parts[k].length;
+        dbs[d.name] = db; sizes[d.name] = parts[k].length; bytes[d.name] = parts[k].join('').length + 2000;
       } catch (e) { warn('load', 'A saved IndexedDB database could not be read and starts empty.'); }
     });
+    room.idb = total();
   })();
+  /** What all databases take up, or would when `name` takes `n`. */
+  function total(name?: string, n?: number) { return Object.keys(bytes).reduce(function (sum, k) { return sum + (k === name ? 0 : bytes[k]); }, n || 0); }
   function idOf(name: string) { return encodeURIComponent(name).slice(0, 150); }
   function write(name: string) {
     var db = dbs[name], text = '', n = 0, i;
@@ -254,11 +262,12 @@ export function pfIdb(w: any, saved: Record<string, string>, post: (msg: any) =>
         text = JSON.stringify({ name: name, version: db.version, stores: Object.keys(db.stores).map(function (k) { var s = db.stores[k], total = 0;
           return { name: k, keyPath: s.keyPath, auto: s.auto, next: s.next, indexes: s.indexes, recs: s.recs.map(function (r: any) { var x = [pack(r.k, []), pack(r.v, [])]; total += JSON.stringify(x).length; if (total > CAP) throw new Error('big'); return x; }) }; }) });
         if (text.length > CAP) throw new Error('big');
-      } catch (e: any) { warn('keep' + name, 'The IndexedDB database "' + name + '" ' + (e.message === 'big' ? 'is larger than 4 MB' : 'holds files or linked objects') + ', so it lasts only until the next run in the preview. A published copy keeps it.'); return; }
+        if (total(name, text.length + 2000) + room.local > 8 * 1024 * 1024) throw new Error('full');
+      } catch (e: any) { warn('keep' + name, 'The IndexedDB database "' + name + '" ' + (e.message === 'big' ? 'is larger than 4 MB' : e.message === 'full' ? 'does not fit in the 8 MB the preview can store' : 'holds files or linked objects') + ', so it lasts only until the next run in the preview. A published copy keeps it.'); return; }
       for (i = 0; i < text.length; i += CHUNK) post({ type: 'kv', op: 'set', key: PRE + idOf(name) + '/' + n++, value: text.slice(i, i + CHUNK) });
     }
     for (i = n; i < (sizes[name] || 0); i++) post({ type: 'kv', op: 'remove', key: PRE + idOf(name) + '/' + i });
-    sizes[name] = n;
+    sizes[name] = n; if (db) bytes[name] = text.length + 2000; else delete bytes[name]; room.idb = total();
   }
   function flush() { flushT = 0; var d = dirty; dirty = Object.create(null); Object.keys(d).forEach(write); }
   function touch(name: string) { dirty[name] = true; if (!flushT) flushT = w.setTimeout(flush, 250); }
