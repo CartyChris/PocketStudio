@@ -95,3 +95,13 @@ test("Claude's own API: paste a key, the newest Sonnet of the live list is used,
   assert.equal(body.model, 'claude-sonnet-9'); assert.equal(body.messages.at(-1).role, 'user'); assert.ok(body.system[0].cache_control); assert.ok(body.max_tokens > 1000);
   assert.match(await page.locator('.msg.assistant .ai-usage').last().innerText(), /1k tokens in \(900 from cache\), 12 out/); assert.deepEqual([...new Set(calls)], ['api.anthropic.com']); assert.deepEqual(errors, []); await ctx.close();
 });
+
+test('an error can be tried again, a message edited and sent again, and code copied', { timeout: 60000 }, async () => {
+  let n = 0; const { ctx, page, errors, send } = await open(PHONE, { agent: false, groq: () => (++n === 1 ? { status: 401, json: { error: { message: 'bad key' } } } : sse(n === 2 ? 'Use this:\n```js\nlet a = 1;\n```' : 'Second answer.')) });
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: URL0 });
+  await send('First question'); await page.click('.note.bad button:has-text("Try again")'); await page.waitForSelector('.rt-code:has-text("let a = 1;")'); assert.equal(await page.locator('.msg.user').count(), 1);
+  await page.click('.rt-copy'); await page.waitForSelector('.rt-copy:has-text("Copied")'); assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'let a = 1;');
+  await page.click('.msg.user .ai-edit'); assert.equal(await page.inputValue('.composer textarea'), 'First question'); assert.equal(await page.locator('.msg').count(), 0);
+  await page.click('.toast button:has-text("Undo")'); await page.waitForSelector('.rt-code'); await page.click('.msg.user .ai-edit');
+  await send('Second question'); await page.waitForSelector('.msg.assistant:has-text("Second answer.")'); assert.deepEqual(await page.locator('.msg.user .rich').allInnerTexts(), ['Second question']); assert.equal(n, 3); assert.deepEqual(errors, []); await ctx.close();
+});

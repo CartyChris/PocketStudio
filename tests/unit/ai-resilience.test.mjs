@@ -126,6 +126,14 @@ test('a silent connection is dropped after the timeout, Stop is not a stall, lim
   await assert.rejects(C.chat('gemini', 'm', user('x'), { onText() {} }, signal()), (e) => e.code === 'quota');
 });
 
+test('limits told in words: a minute limit is waited out, a day limit and missing credit are not', async () => {
+  const fail = async (status, body) => { globalThis.fetch = async () => Response.json(body, { status }); return C.chat('gemini', 'm', user('x'), { onText() {} }, signal()).then(() => null, (e) => e); };
+  const minute = await fail(429, [{ error: { message: 'You exceeded your current quota, please check your plan. Please retry in 23.4s.' } }]); assert.equal(minute.code, undefined); assert.equal(minute.retryAfter, 23400); assert.match(minute.message, /Rate limited by Google Gemini/);
+  const day = await fail(429, { error: { message: 'You exceeded your current quota, please check your plan.' } }); assert.equal(day.code, 'quota'); assert.match(day.message, /ran out/);
+  const long = await fail(429, { error: { message: 'Rate limit reached on tokens per day (TPD). Please try again in 2h3m7.5s.' } }); assert.equal(long.code, 'quota');
+  assert.equal((await fail(429, { error: { message: 'no', code: 'insufficient_quota' } })).code, 'quota');
+});
+
 test('Claude: request format, caching marks, pictures, and no empty or doubled turns', () => {
   const b = A.claudeBody('claude-x', [{ role: 'system', content: 'rules' }, { role: 'user', content: 'a' }, { role: 'user', content: 'b', cache: true }, { role: 'assistant', content: ' ' }, { role: 'assistant', content: 'c' }, { role: 'user', content: [{ type: 'text', text: 'look' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }] }], { info: { maxOut: 8000, thinks: true } });
   assert.deepEqual(b.system, [{ type: 'text', text: 'rules', cache_control: { type: 'ephemeral' } }]); assert.equal(b.max_tokens, 8000); assert.equal(b.stream, true); assert.deepEqual(b.thinking, { type: 'adaptive', display: 'summarized' });

@@ -4,7 +4,7 @@
    site's relay (/api/ai/chat), which forwards it to the provider's fixed URL. */
 import { chatRequest, pickOpenAI, providerById, slimGeneric, type ModelInfo, type ProviderId } from './providers';
 import { claudeBody, claudeReader, pickClaude, type Piece } from './anthropic';
-import { LONGEST_WAIT, retryAfterOf, type Trouble } from './retry';
+import { LONGEST_WAIT, retryAfterOf, waitOf, type Trouble } from './retry';
 import { sseLines, thinkSplitter } from './stream';
 import { priced, readUsage, type Usage } from './usage';
 import { getBase, getKey } from './keys';
@@ -44,9 +44,10 @@ export function friendly(id: ProviderId, status: number, msg: string): string {
 
 /** What is behind an error answer: run out (no point in waiting) or a limit that passes. */
 function failure(id: ProviderId, status: number, msg: string, h?: Headers): AIError {
-  const retryAfter = h ? retryAfterOf(h) : undefined;
-  const out = status === 402 || /credit balance is too low|insufficient_quota|exceeded your current quota|per[- ]day|daily limit/i.test(msg) || (id === 'house' && status === 429) || (retryAfter ?? 0) > LONGEST_WAIT;
-  return new AIError(friendly(id, status, msg), status, { retryAfter, ...(out && status !== 401 ? { code: 'quota' as const } : {}) });
+  // Gemini and Groq say it in words: "Please retry in 23.4s". Gemini names every limit a "quota", also the one per minute.
+  const said = /(?:try again|retry) in ((?:\d+(?:\.\d+)?(?:ms|[dhms]))+)/i.exec(msg), retryAfter = (h && retryAfterOf(h)) ?? waitOf(said?.[1] || null, 0), soon = retryAfter !== undefined && retryAfter <= LONGEST_WAIT;
+  const out = status === 402 || /credit balance is too low|insufficient_quota/i.test(msg) || (!soon && /exceeded your current quota|per[- ]day|daily limit/i.test(msg)) || (id === 'house' && status === 429) || (retryAfter ?? 0) > LONGEST_WAIT;
+  return new AIError(friendly(id, status, soon && status === 429 ? '' : msg), status, { retryAfter, ...(out && status !== 401 ? { code: 'quota' as const } : {}) });
 }
 
 /** OpenAI-style chunks. Some providers send thinking as its own field, Mistral as typed parts of the content. */
@@ -98,19 +99,21 @@ function unreachable(id: ProviderId, base: string): string {
 
 /** Longest silence before the first sign of life and between two of them, in ms. Keep-alive lines count as life. */
 export const PATIENCE = { first: 75000, next: 45000 };
+/** OpenAI sends nothing at all while a model thinks, and a model on one's own computer may first have to load. */
+const SLOW = { first: 300000, next: 120000 };
 export interface ChatOptions { maxTokens?: number; /** This answer goes on inside a file block. */ inFile?: boolean; patience?: { first: number; next: number } }
 
 /** Streams one chat completion from a provider. */
 export async function chat(id: ProviderId, model: string, messages: Msg[], h: StreamHandlers, signal: AbortSignal, opts: ChatOptions = {}): Promise<string> {
   if (id === 'claude') return claudeChat(model, messages, h, signal);
   // A connection that went silent is dropped, so the caller can try again.
-  const quiet = new AbortController(), wait = opts.patience || PATIENCE, off = () => quiet.abort();
+  const quiet = new AbortController(), wait = opts.patience || (id === 'openai' || id === 'local' || id === 'custom' ? SLOW : PATIENCE), off = () => quiet.abort();
   let timer = setTimeout(off, wait.first), silent = true;
-  const alive = () => { clearTimeout(timer); timer = setTimeout(off, wait.next); };
+  const alive = (ms = wait.next) => { clearTimeout(timer); timer = setTimeout(off, ms); };
   const stop = () => { silent = false; quiet.abort(); };
   if (signal.aborted) stop(); else signal.addEventListener('abort', stop, { once: true });
   try {
-    const text = await request(id, model, messages, h, quiet.signal, opts, alive);
+    const text = await request(id, model, messages, h, quiet.signal, opts, alive, wait.first);
     if (quiet.signal.aborted) throw new DOMException('Stopped', 'AbortError');
     return text;
   } catch (e) {
@@ -120,7 +123,7 @@ export async function chat(id: ProviderId, model: string, messages: Msg[], h: St
   } finally { clearTimeout(timer); signal.removeEventListener('abort', stop); }
 }
 
-async function request(id: ProviderId, model: string, messages: Msg[], h: StreamHandlers, signal: AbortSignal, opts: ChatOptions, alive: () => void): Promise<string> {
+async function request(id: ProviderId, model: string, messages: Msg[], h: StreamHandlers, signal: AbortSignal, opts: ChatOptions, alive: (ms?: number) => void, first: number): Promise<string> {
   const p = providerById(id);
   if (!p) throw new AIError('Unknown AI provider.', -1);
   const key = getKey(id);
@@ -130,7 +133,7 @@ async function request(id: ProviderId, model: string, messages: Msg[], h: Stream
   const body = JSON.stringify(p.wire === 'anthropic' ? claudeBody(model, messages, { maxTokens: opts.maxTokens, info: cache.get(id)?.find((m) => m.id === model) })
     : { model, messages: messages.map(({ role, content }) => ({ role, content })), stream: true, ...(p.counts ? { stream_options: { include_usage: true } } : {}), ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}) });
   const relay = () => fetch('/api/ai/chat', { method: 'POST', body, signal, headers: { 'content-type': 'application/json', 'x-pf-provider': id, ...(key ? { 'x-pf-key': key } : {}) } });
-  const why = async (r: Response) => { try { const j = await r.json(); return String(j.error?.message || (typeof j.error === 'string' ? j.error : '') || j.message || '') + (j.error?.code === 'insufficient_quota' ? ' (insufficient_quota)' : ''); } catch { return ''; /* not JSON */ } };
+  const why = async (r: Response) => { try { const raw = await r.json(), j = Array.isArray(raw) ? raw[0] : raw; return String(j.error?.message || (typeof j.error === 'string' ? j.error : '') || j.message || '') + (j.error?.code === 'insufficient_quota' ? ' (insufficient_quota)' : ''); } catch { return ''; /* not JSON */ } };
   let res: Response, msg: string | null = null;
   if (p.direct && base && !noDirect(id)) {
     const { url, headers } = chatRequest(p, base, key, origin());
@@ -145,7 +148,7 @@ async function request(id: ProviderId, model: string, messages: Msg[], h: Stream
     if (p.wire === 'anthropic' && (res.status === 401 || res.status === 403) && /cors|browser/i.test(msg = await why(res))) { markNoDirect(id); msg = null; res = await relay(); }
   } else if (p.relay) res = await relay();
   else throw new AIError('Set the address for ' + p.name + ' first (AI → Providers).', -1);
-  alive();
+  alive(first);                                                                // headers are no answer yet
   if (!res.ok) throw failure(id, res.status, msg ?? await why(res), res.headers);
   return readSse(res, id, h, signal, { inFile: opts.inFile, alive });
 }
