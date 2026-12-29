@@ -11,6 +11,7 @@ import { THEMES } from '@/lib/core/themes';
 import { TEMPLATES } from '@/lib/templates/bundle.generated';
 import { isBin } from '@/lib/core/paths';
 import { systemForPath } from '@/lib/emu/systems';
+import { isTune, openTune } from '@/lib/tune/studio';
 
 interface Cmd { id: string; group: string; label: string; keywords?: string; hint?: string; icon: string; run(): void }
 const RECENT = 'pf.palette.recent';
@@ -47,6 +48,7 @@ function commands(query: string): Cmd[] {
   out.push({ id: 'console-game', group: 'Create', label: 'New console game', keywords: 'snes genesis nes gba playstation n64 game boy rom homebrew example starter', icon: 'rom', run: () => set({ sheet: 'starters' }) });
   out.push({ id: 'port-html', group: 'Create', label: 'Game to HTML file', keywords: 'port rom export single file emulator offline convert', icon: 'download', run: () => set({ sheet: 'port' }) });
   out.push({ id: 'soundlab', group: 'Create', label: 'Sound Lab', keywords: 'sound effects sfx audio wav retro chiptune coin laser jump', icon: 'music', run: () => set({ sheet: 'soundlab' }) });
+  out.push({ id: 'tune', group: 'Create', label: 'Tune Lab', keywords: 'music song chiptune tracker piano roll melody midi compose', icon: 'music', run: () => set({ sheet: 'tune' }) });
   out.push({ id: 'pixel', group: 'Create', label: 'Pixel Studio', keywords: 'sprite pixel art draw paint animation png image', icon: 'grid', run: () => set({ sheet: 'pixel' }) });
   out.push({ id: 'engines', group: 'Create', label: 'Game engines: Unity, Godot, WebAssembly', keywords: 'unity godot bevy macroquad wasm wasi pck data pack game build web export swift react native', icon: 'rom', run: () => set({ sheet: 'engine' }) });
   out.push({ id: 'ai-model', group: 'AI', label: 'Choose AI model', keywords: 'llm provider switch', icon: 'spark', run: () => { setView('ai'); set({ sheet: 'models' }); } });
@@ -57,7 +59,7 @@ function commands(query: string): Cmd[] {
   }
   if (p) for (const f of Object.keys(p.files).sort()) {
     if (/(^|\/)pf-emu\//.test(f)) continue;
-    out.push({ id: 'file:' + f, group: 'Files', label: f, keywords: '', hint: f === s.file ? 'open' : isBin(p.files[f]) ? 'binary' : '', icon: isBin(p.files[f]) ? (systemForPath(f) ? 'rom' : 'image') : 'code', run: () => openFile(f, 'code') });
+    out.push({ id: 'file:' + f, group: 'Files', label: f, keywords: '', hint: f === s.file ? 'open' : isBin(p.files[f]) ? 'binary' : '', icon: isBin(p.files[f]) ? (systemForPath(f) ? 'rom' : 'image') : 'code', run: () => (isTune(f) ? openTune(f) : openFile(f, 'code')) });
   }
   for (const m of s.projects.slice(0, 30)) if (m.id !== p?.id) out.push({ id: 'project:' + m.id, group: 'Projects', label: m.name, keywords: 'open switch project', icon: 'projects', run: () => { openProject(m.id, 'code'); } });
   for (const t of TEMPLATES) out.push({ id: 'tpl:' + t.id, group: 'New from template', label: t.name, keywords: (t.tags || []).join(' ') + ' new create template', icon: 'plus', run: () => { createFromTemplate(t.id); } });

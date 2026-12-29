@@ -121,6 +121,10 @@ export function ProjectsPane() {
               <span className="make-ico make-sound" aria-hidden="true"><Icon name="music" size={22} /></span>
               <span className="make-text"><span className="make-name">Sound Lab</span><span className="make-blurb">Retro sound effects as .wav: coins, lasers, jumps</span></span>
             </button>
+            <button type="button" className="make-card" onClick={() => set({ sheet: 'tune' })}>
+              <span className="make-ico make-sound" aria-hidden="true"><Icon name="music" size={22} /></span>
+              <span className="make-text"><span className="make-name">Tune Lab</span><span className="make-blurb">Chiptune music for web and console games</span></span>
+            </button>
             <button type="button" className="make-card" onClick={() => set({ sheet: 'engine' })}>
               <span className="make-ico make-engine" aria-hidden="true"><Icon name="rom" size={22} /></span>
               <span className="make-text"><span className="make-name">Game engines</span><span className="make-blurb">Play Unity and Godot builds, edit data packs, run .wasm</span></span>

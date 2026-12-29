@@ -84,11 +84,11 @@ export function put(notes: Note[], add: Note[], len: number, ch: number): Note[]
 export const remove = (notes: Note[], starts: number[]): Note[] => notes.filter((x) => !starts.includes(x.s));
 /** Clears steps a to b (b not included): notes starting there go, a note running into it is cut. */
 export const eraseRange = (notes: Note[], a: number, b: number): Note[] => notes.filter((x) => x.s < a || x.s >= b).map((x) => (x.s < a && x.s + x.l > a ? { ...x, l: a - x.s } : x));
-/** Moves notes in time and pitch. They stop at the edges together, so the shape is kept. */
-export function move(notes: Note[], starts: number[], ds: number, dn: number, len: number, ch: number): Note[] {
+/** Moves notes in time and pitch (by semitones, or by a rule). They stop at the edges together, so the shape is kept. */
+export function move(notes: Note[], starts: number[], ds: number, dn: number | ((n: number) => number), len: number, ch: number): Note[] {
   const sel = notes.filter((x) => starts.includes(x.s)); if (!sel.length) return notes;
   const s = Math.max(-Math.min(...sel.map((x) => x.s)), Math.min(len - 1 - Math.max(...sel.map((x) => x.s)), ds));
-  return put(remove(notes, starts), sel.map((x) => ({ ...x, s: x.s + s, n: fit(x.n + dn, ch) })), len, ch);
+  return put(remove(notes, starts), sel.map((x) => ({ ...x, s: x.s + s, n: fit(typeof dn === 'number' ? x.n + dn : dn(x.n), ch) })), len, ch);
 }
 export interface Clip { len: number; ch: number; notes: Note[] }
 export const copyRange = (notes: Note[], a: number, b: number, ch: number): Clip => ({ len: b - a, ch, notes: notes.filter((x) => x.s >= a && x.s < b).map((x) => ({ ...x, s: x.s - a, l: Math.min(x.l, b - x.s) })) });
