@@ -5,7 +5,9 @@ import { factsText, romCandidates, romFacts } from '../emu/analyze';
 import { applyMod, parseMod } from '../emu/mods';
 import { identify, type SysId } from '../wasm/romlab';
 import { isBin, baseName } from '../core/paths';
-import { chat, contextFor, AIError, type Msg, type Part } from '../ai/client';
+import { contextFor, type Msg, type Part } from '../ai/client';
+import { answer, countUsage } from './answer';
+import type { Usage } from '../ai/usage';
 import { providerById } from '../ai/providers';
 import { NEW_APP_HINT, SYSTEM_PROMPT, applyChanges, budgetFor, buildContext, checkpointLabel, parseReply, plan, type Change } from '../ai/protocol';
 import { AI_IDLE, bus, get, set, setAI } from './state';
@@ -60,28 +62,23 @@ export async function send(prompt: string, opts: SendOpts = {}): Promise<void> {
   markDirty();
   ctrl = new AbortController();
   setAI({ ...AI_IDLE, busy: true });
-  let full = '', finish = '', usedModel = model;
-  const label = (m: string) => (provider === 'openrouter' ? m : (providerById(provider)?.name || provider) + ' · ' + m);
-  let last = 0;
+  const seat = { provider, model }, pid = project.id, label = (m: string) => (seat.provider === 'openrouter' ? m : (providerById(seat.provider)?.name || seat.provider) + ' · ' + m);
+  let last = 0, thought = '';
   try {
-    full = await chat(provider, model, messages, {
-      onText: (t) => {
-        full += t;
-        const now = performance.now();
-        if (now - last > 60) { last = now; setAI({ stream: full }); }
-      },
-      onReasoning: (t) => setAI({ reasoning: (get().ai.reasoning + t).slice(-600) }),
-      onMeta: (m) => { if (m.finish) finish = m.finish; if (m.model) usedModel = m.model; }
-    }, ctrl.signal);
-  } catch (e) {
-    const aborted = ctrl.signal.aborted;
-    setAI({ busy: false, stream: full, error: aborted ? null : (e as AIError).message || String(e) });
-    if (aborted && full) finishReply(full, text, label(usedModel), 'stopped');
+    const r = await answer(seat, messages, ctrl.signal, {
+      onText: (full) => { const now = performance.now(); if (now - last > 60) { last = now; setAI({ stream: full }); } },
+      onReasoning: (t) => { thought = (thought + t).slice(-8000); setAI({ reasoning: thought }); }
+    });
     ctrl = null;
-    return;
+    if (!r.text.trim()) { setAI({ busy: false, stream: '', error: 'The AI sent no answer' + (thought ? ', only its thinking' : '') + '. Send your message again, or pick another model.' }); countUsage(r.usage, pid); return; }
+    countUsage(r.usage, pid);
+    finishReply(r.text, text, label(r.usedModel), r.finish, { thought, usage: r.usage });
+  } catch (e) {
+    const aborted = ctrl?.signal.aborted, err = e as Error & { partial?: string; usage?: Usage; code?: string }, part = err.code === 'refused' ? '' : err.partial || '';
+    ctrl = null; countUsage(err.usage, pid);
+    setAI({ busy: false, stream: '', error: aborted ? null : err.message || String(e) });
+    if (part) finishReply(part, text, label(seat.model), 'stopped', { thought });       // what arrived is kept, marked as cut off
   }
-  ctrl = null;
-  finishReply(full, text, label(usedModel), finish);
 }
 
 /** Mod files proposed by the AI are tried against their ROM before you apply them. */
@@ -105,13 +102,13 @@ async function dryRunMods(changes: Change[]): Promise<void> {
   }
 }
 
-async function finishReply(full: string, prompt: string, model: string, finish: string): Promise<void> {
+async function finishReply(full: string, prompt: string, model: string, finish: string, more: { thought?: string; usage?: Usage } = {}): Promise<void> {
   const p = get().project; if (!p) return;
   const { ops } = parseReply(full);
   const changes = plan(p.files, ops);
   await dryRunMods(changes).catch(() => {});
-  const cut = finish === 'length' || finish === 'stopped' || ops.some((o) => !o.done);
-  p.chat = [...(p.chat || []), { role: 'assistant', content: full, at: Date.now(), model }];
+  const cut = finish === 'length' || finish === 'context' || finish === 'stopped' || ops.some((o) => !o.done);
+  p.chat = [...(p.chat || []), { role: 'assistant', content: full, at: Date.now(), model, ...(more.thought ? { thought: more.thought.slice(-4000) } : {}), ...(more.usage ? { usage: more.usage } : {}), ...(cut ? { cut } : {}) }];
   markDirty();
   set((s) => ({ picked: null, ai: { ...s.ai, busy: false, stream: '', reasoning: '', images: [], proposal: changes.length ? changes : null, proposalPrompt: prompt, cut } }));
   if (changes.length && get().prefs.aiAutoApply && !cut && changes.every((c) => !c.problems.length)) apply(changes.map((c) => c.path));

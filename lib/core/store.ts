@@ -3,6 +3,7 @@
    (version history used by AI edits and "Save version"). */
 import type { FileMap } from './paths';
 import { isBin, LIMITS } from './paths';
+import type { Usage } from '../ai/usage';
 
 export interface Project {
   id: string; name: string; template: string | null;
@@ -10,9 +11,10 @@ export interface Project {
   files: FileMap; kv: Record<string, string>;
   lastFile?: string;
   chat?: ChatMessage[];              // AI conversation for this project
+  usage?: Usage;                     // tokens this project's AI work has used
   emu?: Record<string, { system?: string; core?: string; resume?: boolean; mods?: boolean }>;   // per-game emulator choices
 }
-export interface ChatMessage { role: 'user' | 'assistant' | 'system'; content: string; at: number; model?: string; applied?: string; /** Last screenshot of an agent run. */ shot?: string; }
+export interface ChatMessage { role: 'user' | 'assistant' | 'system'; content: string; at: number; model?: string; applied?: string; /** Last screenshot of an agent run. */ shot?: string; /** What the model thought, shortened. */ thought?: string; usage?: Usage; /** Cut off before the end. */ cut?: boolean }
 export interface Snapshot { id: string; projectId: string; at: number; label: string; files: FileMap; }
 
 export type StoreMode = 'checking' | 'idb' | 'memory';

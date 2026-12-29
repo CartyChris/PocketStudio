@@ -193,6 +193,13 @@ export function slimGeneric(provider: ProviderId, data: unknown): ModelInfo[] {
   return out.sort((a, b) => b.created - a.created || a.id.localeCompare(b.id));
 }
 
+/** Providers that could take over, the ones that take most text first. */
+export function takeOver(ready: ProviderId[], from: ProviderId, spent: Set<ProviderId>): ProviderId[] {
+  const size = (id: ProviderId) => (id === 'local' ? 1 : providerById(id)?.maxInput || 0);
+  return ready.filter((id) => id !== from && !spent.has(id)).sort((a, b) => size(b) - size(a));
+}
+export const isPaid = (id: ProviderId): boolean => providerById(id)?.group === 'paid-key' || id === 'custom';
+
 /** The newest plain GPT of a live list ("gpt-5.2", not its mini, dated or chat variants). */
 export function pickOpenAI(list: ModelInfo[]): string {
   return list.filter((m) => m.created && /^gpt-\d+(\.\d+)?$/.test(m.id)).sort((a, b) => b.created - a.created)[0]?.id || '';

@@ -3,7 +3,9 @@
 import { Store, uid, type ChatMessage } from '../core/store';
 import { vendorBase } from '../core/env';
 import { cleanPath, isBin, type FileMap } from '../core/paths';
-import { AIError, chat, type Msg, type Part } from '../ai/client';
+import { AIError, modelsFor, type Msg, type Part } from '../ai/client';
+import { addUsage, type Usage } from '../ai/usage';
+import { answer, countUsage } from './answer';
 import { providerById } from '../ai/providers';
 import { detectTarget } from '../preview/runtimes';
 import { isGameFile } from '../emu/systems';
@@ -99,7 +101,8 @@ export async function runTask(prompt: string, opts: { images?: string[]; errors?
   if (!p) { p = await createProject(prompt.replace(/^(please\s+)?(make|build|create|write|port)\s+(me\s+)?(an?\s+|the\s+)?/i, '').replace(/[.!?].*$/s, '').trim().slice(0, 40) || 'New project', {}, 'AI', 'ai'); if (!p) return; }
   await flushSave();
   const { aiProvider: provider, aiModel: model } = get().prefs, picked = get().picked, images = opts.images || [], had = Object.keys(p.files).length > 0;
-  const label = provider === 'openrouter' ? model : (providerById(provider)?.name || provider) + ' · ' + model;
+  const seat = { provider, model }, pid = p.id;
+  void modelsFor(provider).catch(() => []);                                    // prices and limits of the model, for the token count
   if (had) await checkpoint('Before: ' + prompt.slice(0, 60));
   const history: Msg[] = (p.chat || []).slice(-6).map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content.replace(/<pf-(file|edit)[\s\S]*?<\/pf-\1>/g, '(file)').slice(0, 1500) }));
   p.chat = [...(p.chat || []), { role: 'user', content: prompt + (picked ? '\n[selected element: ' + picked.selector + ']' : ''), at: Date.now() }]; markDirty();
@@ -121,8 +124,17 @@ export async function runTask(prompt: string, opts: { images?: string[]; errors?
   // Some models refuse pictures: the first refusal turns them off for the rest of the run instead of ending it.
   let sees = true, last = 0;
   const plain = (m: Msg[]): Msg[] => m.map((x) => (typeof x.content === 'string' ? x : { ...x, content: x.content.filter((c) => c.type === 'text').map((c) => (c as { text: string }).text).join('\n') + '\n(There were pictures here, but this model cannot see them. Use the measurements, or "letters": true in game.play.)' }));
+  const spend = (u?: Usage) => { if (u) { countUsage(u, pid); show({ usage: addUsage(v.usage, u) }); } };
   const ask = async (messages: Msg[], signal: AbortSignal): Promise<string> => {
-    const go = (m: Msg[]) => { let full = ''; return chat(provider, model, m, { onText: (t) => { full += t; const now = performance.now(); if (now - last > 90) { last = now; setAI({ stream: full }); } }, onReasoning: (t) => setAI({ reasoning: (get().ai.reasoning + t).slice(-400) }) }, signal); };
+    let thought = '';
+    const go = async (m: Msg[]) => {
+      try {
+        const r = await answer(seat, m, signal, { onText: (full) => { const now = performance.now(); if (now - last > 90) { last = now; setAI({ stream: full }); } }, onReasoning: (t) => { thought = (thought + t).slice(-8000); setAI({ reasoning: thought }); }, note: (text) => { sees = true; add({ kind: 'wait', text }); } });
+        spend(r.usage); if (r.parts > 1) add({ kind: 'wait', text: 'A long reply arrived in ' + r.parts + ' parts.' });
+        if (thought.trim()) add({ kind: 'thought', text: thought.trim().slice(-4000) });
+        return r.text;
+      } catch (e) { spend((e as { usage?: Usage }).usage); throw e; }
+    };
     const pictures = messages.some((m) => Array.isArray(m.content) && m.content.some((c) => c.type === 'image_url'));
     try { return await go(pictures && !sees ? plain(messages) : messages); }
     catch (e) {
@@ -143,7 +155,7 @@ export async function runTask(prompt: string, opts: { images?: string[]; errors?
   const cur = get().project;
   if (cur && cur.id === p.id) {
     const shots = v.items.flatMap((i) => (i.kind === 'call' ? i.images : [])).slice(-1);
-    const msg: ChatMessage = { role: 'assistant', content: text, at: Date.now(), model: label, ...(report?.changed.length ? { applied: report.changed.map((c) => c.path).join(', ') } : {}), ...(shots.length ? { shot: shots[0] } : {}) };
+    const msg: ChatMessage = { role: 'assistant', content: text, at: Date.now(), model: seat.provider === 'openrouter' ? seat.model : (providerById(seat.provider)?.name || seat.provider) + ' · ' + seat.model, ...(v.usage ? { usage: v.usage } : {}), ...(report?.changed.length ? { applied: report.changed.map((c) => c.path).join(', ') } : {}), ...(shots.length ? { shot: shots[0] } : {}) };
     cur.chat = [...(cur.chat || []), msg]; markDirty(); await flushSave();
   }
   set((st) => ({ picked: null, ai: { ...st.ai, busy: false, stream: '', reasoning: '', images: [], agent: v.items.length ? v : null } }));

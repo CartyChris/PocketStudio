@@ -16,8 +16,6 @@ export interface CompleteOptions extends Seat {
   /** The whole visible answer so far. */
   onText?(full: string): void; onReasoning?(t: string): void;
   notice?(n: Notice | null): void;
-  /** Called once per event worth keeping in the transcript. */
-  note?(text: string): void;
   /** Asked when a provider has run out: another one to go on with, or null to give up. */
   another?(e: Error, from: Seat): Promise<Seat | null>;
   nap?(ms: number, signal: AbortSignal): Promise<void>; now?(): number;

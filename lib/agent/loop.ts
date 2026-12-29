@@ -3,6 +3,7 @@
 import type { Msg, Part } from '../ai/client';
 import { plan as planChanges, type Op } from '../ai/protocol';
 import type { FileMap } from '../core/paths';
+import { nextWait, noTries, type Trouble } from '../ai/retry';
 import { coreSystem, coreSystemForFile } from '../pocketcore/systems';
 import { fitArgs } from './args';
 import { agentPrompt, type ProjectKind } from './prompt';
@@ -127,17 +128,15 @@ export async function runAgent(o: AgentOptions): Promise<AgentReport> {
   /** One model answer, waiting out rate limits and retrying short network trouble. */
   const think = async (): Promise<string> => {
     let keep = 2;
-    for (let limited = 0, broken = 0; ;) {
+    for (const tries = noTries(); ;) {
       try { return await guard(o.ask(compose(keep), stopper.signal)); }
       catch (e) {
         if (stopper.signal.aborted) throw e;
         const code = (e as { status?: number }).status ?? (e instanceof TypeError ? 0 : -1), message = (e as Error).message || String(e);
-        let ms = 0, reason = '';
-        if (code === 429 && limited < 6) { ms = Math.min(60000, 4000 * 2 ** limited++); reason = 'The AI provider asked us to slow down.'; }
-        else if ((code === 413 || /too large|context length|too much context/i.test(message)) && keep > 1) { keep = 1; continue; }
-        else if ((code === 0 || code >= 500) && broken < 2) { ms = 2000 * 2 ** broken++; reason = 'The AI provider had a problem: ' + short(message, 120); }
-        else throw e;
-        if (now() + ms >= deadline) throw e;
+        if ((code === 413 || /too large|context length|too much context/i.test(message)) && keep > 1) { keep = 1; continue; }
+        const { tried, retryAfter, code: kind } = e as { tried?: boolean; retryAfter?: number; code?: Trouble };
+        const ms = tried ? null : nextWait({ status: code, code: kind, retryAfter }, tries), reason = code === 429 ? 'The AI provider asked us to slow down.' : 'The AI provider had a problem: ' + short(message, 120);
+        if (ms === null || now() + ms >= deadline) throw e;
         emit({ type: 'wait', ms, reason }); await guard(sleep(ms));
       }
     }

@@ -83,6 +83,7 @@ export function SettingsPane() {
         <Switch checked={p.autoRun} onChange={(v) => setPrefs({ autoRun: v })} label="Run on every edit" />
         <Switch checked={p.aiAgent} onChange={(v) => setPrefs({ aiAgent: v })} label="AI agent" hint="Works in steps: builds, plays and looks at the result before it says it is done" />
         <Switch checked={p.aiAutoApply} onChange={(v) => setPrefs({ aiAutoApply: v })} label="Apply AI changes without review" hint="A checkpoint is still saved first" />
+        <Switch checked={p.aiAutoSwitch} onChange={(v) => setPrefs({ aiAutoSwitch: v })} label="Change AI provider when one runs out" hint="Goes on by itself with another connected provider that has a free tier, never with a paid one" />
         <Switch checked={p.aiAutoRun} onChange={(v) => setPrefs({ aiAutoRun: v })} label="Run the preview after AI changes" />
         <Switch checked={p.warnLeave} onChange={(v) => setPrefs({ warnLeave: v })} label="Warn before leaving with unsaved work" />
         <div className="field">

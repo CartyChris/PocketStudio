@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Icon } from './icons';
 import { RichText } from './RichText';
+import { Thought, UsageLine } from './AIStatus';
 import { get, set, useS, type AgentItem } from '@/lib/studio/state';
 import { openFile, toast } from '@/lib/studio/actions';
 import { download } from '@/lib/import/archive';
@@ -51,10 +52,12 @@ export function AgentPanel() {
       {open ? <ul className="ag-items">
         {items.map((i, k) => i.kind === 'call' ? <Call key={'c' + i.id} item={i} />
           : i.kind === 'text' ? <li key={k} className="ag-text"><RichText text={i.text} /></li>
+          : i.kind === 'thought' ? <li key={k} className="ag-text"><Thought text={i.text} /></li>
           : i.kind === 'wait' ? <li key={k} className="ag-wait"><Icon name="history" size={14} />{i.text}</li>
           : <li key={k} className="ag-change"><button type="button" className="ag-row" onClick={() => openFile(i.path, 'code')} disabled={i.status === 'delete' || !get().project?.files[i.path]}><Icon name={i.status === 'delete' ? 'trash' : 'pencil'} size={16} /><span className="ag-label">{i.path}</span><span className="stat"><span className="add">+{i.add}</span> <span className="del">−{i.del}</span></span></button>{i.problems.length ? <p className="ag-problem">{i.problems[0]}</p> : null}</li>)}
       </ul> : null}
       {a.running ? <p className="ag-now muted">{writing ? 'Writing ' + writing[2] + '…' : talk ? talk.slice(-220) : reasoning ? 'Thinking… ' + reasoning.slice(-140) : 'Thinking…'}</p> : null}
+      {a.running ? <UsageLine usage={a.usage} /> : null}
       {!a.running && a.files?.length ? <div className="ag-files">{a.files.map((f) => <button key={f} type="button" className="btn small accent" onClick={() => void saveFile(f)}><Icon name="download" size={16} />Save {f.split('/').pop()}</button>)}</div> : null}
       {!a.running && a.checkpoint && a.items.some((i) => i.kind === 'change' || (i.kind === 'call' && i.tool === 'examples.use')) ? <p className="ag-undo"><button type="button" className="btn small" onClick={() => set({ sheet: 'history' })}><Icon name="undo" size={16} />Undo from History</button></p> : null}
     </section>

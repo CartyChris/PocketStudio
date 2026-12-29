@@ -9,6 +9,8 @@ import { setPrefs, toast } from '@/lib/studio/actions';
 import { apply, clearChat, reject, stop } from '@/lib/studio/ai';
 import { askAI, stopAgent } from '@/lib/studio/agent';
 import { AgentPanel } from './AgentPanel';
+import { Delay, Offer, Thought, UsageLine } from './AIStatus';
+import { usageText, type Usage } from '@/lib/ai/usage';
 import { ModelSheet, ProviderList, ProvidersSheet } from './AIProviders';
 import { providerById } from '@/lib/ai/providers';
 import { parseReply, type Change } from '@/lib/ai/protocol';
@@ -50,6 +52,7 @@ function Chat() {
   const provider = useS((s) => s.prefs.aiProvider);
   const autoApply = useS((s) => s.prefs.aiAutoApply);
   const agentOn = useS((s) => s.prefs.aiAgent);
+  const prefsSwitch = useS((s) => s.prefs.aiAutoSwitch);
   const picked = useS((s) => s.picked);
   const errors = useS((s) => s.errorsSinceRun);
   const [text, setText] = useState('');
@@ -61,7 +64,7 @@ function Chat() {
   }, []);
   const box = useRef<HTMLDivElement>(null);
   const imgIn = useRef<HTMLInputElement>(null);
-  const chat = project?.chat || [];
+  const chat = project?.chat || [], total = usageText(project?.usage);
   useEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; }, [chat.length, ai.stream.length > 0, ai.proposal]);
   useEffect(() => { const el = box.current; if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) el.scrollTop = el.scrollHeight; }, [ai.stream]);
 
@@ -85,8 +88,10 @@ function Chat() {
         <IconBtn icon="history" label="History" onClick={() => set({ sheet: 'history' })} disabled={!project} />
         <Menu label="AI options" items={[
           { label: autoApply ? 'Review changes before applying' : 'Apply changes automatically', icon: 'check', run: () => setPrefs({ aiAutoApply: !autoApply }) },
+          { label: prefsSwitch ? 'Ask before changing provider' : 'Change provider by itself when one runs out', icon: 'spark', run: () => setPrefs({ aiAutoSwitch: !prefsSwitch }) },
           { label: 'Clear this conversation', icon: 'trash', run: clearChat, disabled: !chat.length },
-          { label: 'AI providers and keys', icon: 'key', run: () => set({ sheet: 'providers' }) }
+          { label: 'AI providers and keys', icon: 'key', run: () => set({ sheet: 'providers' }) },
+          total ? { label: 'This project: ' + total, run: () => {}, disabled: true } : null
         ]} />
       </div>
       <div className="scroll chat" ref={box}>
@@ -97,14 +102,16 @@ function Chat() {
             <div className="chips">{(project && project.files['rom.json'] !== undefined ? IDEAS_CONSOLE : project && Object.keys(project.files).some((f) => isGameFile(f, Object.keys(project.files))) ? IDEAS_ROM : project && Object.keys(project.files).length ? IDEAS_EDIT : IDEAS_NEW).map((i) => <button key={i} type="button" className="chip" onClick={() => go(i)}>{i}</button>)}</div>
           </div>
         ) : null}
-        {chat.map((m, i) => <Bubble key={i} role={m.role} content={m.content} applied={m.applied} model={m.model} shot={m.shot} />)}
+        {chat.map((m, i) => <Bubble key={i} role={m.role} content={m.content} applied={m.applied} model={m.model} shot={m.shot} thought={m.thought} usage={m.usage} />)}
         <AgentPanel />
         {ai.busy && !ai.agent ? (
           <div className="msg assistant live">
-            {live?.prose ? <RichText text={live.prose} /> : <p className="muted thinking">{ai.reasoning ? 'Thinking… ' + ai.reasoning.slice(-120) : 'Thinking…'}</p>}
+            {ai.reasoning ? <Thought text={ai.reasoning} live={!ai.stream} /> : null}
+            {live?.prose ? <RichText text={live.prose} /> : ai.reasoning || ai.notice || ai.offer ? null : <p className="muted thinking">Thinking…</p>}
             {live?.ops.length ? <div className="ops">{live.ops.map((o, k) => <span key={k} className={'op ' + (o.done ? 'done' : 'writing')}><Icon name={o.done ? 'check' : 'pencil'} size={14} />{o.path}{o.kind === 'file' && !o.done ? ' · ' + o.content.split('\n').length + ' lines' : ''}</span>)}</div> : null}
           </div>
         ) : null}
+        <Delay /><Offer />
         {ai.error ? <div className="note bad" role="alert">{ai.error}<button type="button" className="link" onClick={() => setAI({ error: null })}>Dismiss</button></div> : null}
         {ai.proposal ? <Review changes={ai.proposal} cut={ai.cut} /> : null}
       </div>
@@ -139,15 +146,17 @@ async function shrink(f: File): Promise<string> {
   return c.toDataURL('image/jpeg', 0.85);
 }
 
-function Bubble({ role, content, applied, model, shot }: { role: string; content: string; applied?: string; model?: string; shot?: string }) {
+function Bubble({ role, content, applied, model, shot, thought, usage }: { role: string; content: string; applied?: string; model?: string; shot?: string; thought?: string; usage?: Usage }) {
   const parsed = useMemo(() => (role === 'assistant' ? parseReply(content) : null), [role, content]);
   if (role === 'user') return <div className="msg user"><RichText text={content} /></div>;
   return (
     <div className="msg assistant">
+      {thought ? <Thought text={thought} /> : null}
       {parsed!.prose ? <RichText text={parsed!.prose} /> : null}
       {shot ? <img className="msg-shot" src={shot} alt="Last thing the AI saw" /> : null}
       {parsed!.ops.length ? <div className="ops">{parsed!.ops.map((o, k) => <span key={k} className="op done"><Icon name={o.kind === 'delete' ? 'trash' : o.kind === 'edit' ? 'pencil' : 'files'} size={14} />{o.path}</span>)}</div> : null}
       <div className="msg-meta">{applied ? <span className="ok">Applied</span> : parsed!.ops.length ? <span>Not applied</span> : null}{model ? <span>{model}</span> : null}</div>
+      <UsageLine usage={usage} />
     </div>
   );
 }
