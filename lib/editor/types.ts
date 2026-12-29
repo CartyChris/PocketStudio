@@ -6,6 +6,8 @@ export interface EditorEvents {
   onChange(path: string, text: string): void;
   onStats(s: Stats): void;
   onRun(): void; onSave(): void; onFiles(): void;
+  /** A small picture of the image that `ref`, written in `path`, points at, as a data address. */
+  image?(path: string, ref: string): Promise<string | null>;
 }
 /** What the studio needs from an editor; implemented by CodeMirror (touch) and Monaco (desktop). */
 export interface EditorHost {

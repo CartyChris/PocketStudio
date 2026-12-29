@@ -56,6 +56,10 @@ test('go to line: numbers people type', () => {
   assert.deepEqual(O.parseLine('12', 100), [12, 1]); assert.deepEqual(O.parseLine(' 12:7 ', 100), [12, 7]); assert.deepEqual(O.parseLine('500', 100), [100, 1]); assert.deepEqual(O.parseLine('-1', 100), [100, 1], 'from the end'); assert.equal(O.parseLine('x', 100), null); assert.deepEqual(O.parseLine('0', 9), [1, 1]);
 });
 
+test('the picture a line points at', () => {
+  const l = `<img src="art/a b.png"> url(x.webp) 'no.txt'`; assert.deepEqual(O.refAt(l, 12), { ref: 'art/a b.png', from: 11, to: 22 }); assert.equal(O.refAt(l, 30).ref, 'x.webp'); assert.equal(O.refAt(l, 3), null); assert.equal(O.refAt(l, 40), null);
+});
+
 test('colours: found with their place, turned into picker values and back in the same form', () => {
   const f = (t) => O.findColors(t).map((c) => t.slice(c.from, c.to) + '=' + c.hex);
   assert.deepEqual(f('a{color:#fff;b:#12abEF;c:#11223344;d:rgb(255, 0,10);e:rgba(1,2,3,.5);f:hsl(120 100% 50%)}'), ['#fff=#ffffff', '#12abEF=#12abef', '#11223344=#112233', 'rgb(255, 0,10)=#ff000a', 'rgba(1,2,3,.5)=#010203', 'hsl(120 100% 50%)=#00ff00']);

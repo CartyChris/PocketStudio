@@ -143,3 +143,7 @@ html[data-drag] iframe { pointer-events: none; }
 .sym-kind { flex: none; color: var(--muted); font-size: .78rem; }
 .syms li.on :is(.sym-kind, .find-no) { color: var(--text); }
 @media (pointer: coarse) { .keys-link { display: none; } }
+/* A long menu scrolls inside a low window instead of ending below it. */
+.code-main > .bar .menu { max-height: calc(100dvh - 130px); overflow-y: auto; }
+@media (max-width: 999.98px) { .code-main > .bar .menu { max-height: calc(100dvh - 200px); } }
+@media (pointer: coarse) { :is(.finder, .tree-picked) .btn.small { min-height: 40px; } }

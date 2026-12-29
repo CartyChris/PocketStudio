@@ -96,3 +96,12 @@ export function parseLine(s: string, lines_: number): [number, number] | null {
   const n = Number(m[1]), at = n < 0 ? lines_ + 1 + n : n;
   return [Math.max(1, Math.min(lines_, at)), Math.max(1, Number(m[2] || 1))];
 }
+
+/** The file name in quotes or url() around a column of a line; columns count from 1. */
+export function refAt(line: string, col: number): { ref: string; from: number; to: number } | null {
+  for (const m of line.slice(0, 5000).matchAll(/["'`(]([^"'`()]{1,240}\.(?:png|jpe?g|gif|webp|avif|bmp|ico))(?=["'`)?#])/gi)) {
+    const from = m.index! + 2, to = from + m[1].length;
+    if (col >= from && col <= to) return { ref: m[1], from, to };
+  }
+  return null;
+}

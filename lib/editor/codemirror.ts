@@ -192,13 +192,13 @@ export class CodeMirrorHost implements EditorHost {
     this.view.focus();
   }
   place(): Place | null {
-    if (!this.path) return null;
+    if (!this.path || !this.view.scrollDOM.clientHeight) return null;                      // hidden: it has no scroll place now
     const st = this.view.state, head = st.selection.main.head, l = st.doc.lineAt(head);
     return [l.number, head - l.from + 1, Math.round(this.view.scrollDOM.scrollTop)];
   }
   goTo([line, col, top]: Place) {
-    const v = this.view, l = v.state.doc.line(Math.max(1, Math.min(v.state.doc.lines, line)));
-    v.dispatch({ selection: { anchor: Math.min(l.to, l.from + col - 1) } });
+    const v = this.view, l = v.state.doc.line(Math.max(1, Math.min(v.state.doc.lines, line))), pos = Math.min(l.to, l.from + col - 1);
+    if (v.state.selection.main.head !== pos) v.dispatch({ selection: { anchor: pos } });      // a selection that ends there stays
     requestAnimationFrame(() => { v.scrollDOM.scrollTop = top; });
   }
   setError(err: { line: number; message: string } | null) { this.view.dispatch({ effects: setErr.of(err) }); }

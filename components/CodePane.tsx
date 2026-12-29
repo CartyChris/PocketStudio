@@ -5,7 +5,7 @@ import { IconBtn, Menu, Sheet, Empty } from './ui';
 import { bus, get, set, useS } from '@/lib/studio/state';
 import { deleteFile, flushSave, importInto, newFile, openFile, renameFile, run, setFileText, setView, toast, replaceFiles } from '@/lib/studio/actions';
 import { useMonaco as prefersMonaco, type Prefs } from '@/lib/core/prefs';
-import { baseName, dirOf, extOf, fmtBytes, isBin, mimeOf, sortPaths, type BinRef } from '@/lib/core/paths';
+import { baseName, dirOf, extOf, fmtBytes, isBin, mimeOf, resolveRef, sortPaths, type BinRef } from '@/lib/core/paths';
 import { Store, uid } from '@/lib/core/store';
 import { fromFileList } from '@/lib/import/archive';
 import { createPatch, applyPatch, engine as patchEngine, engineName, type PatchFormat } from '@/lib/wasm/patch';
@@ -62,7 +62,7 @@ export function CodePane() {
     ed.current?.dispose(); ed.current = null; inView.current = null; if (host.current) host.current.innerHTML = '';
     const events = {
       onChange: (p: string, t: string) => setFileText(p, t),
-      onStats: (s: Stats) => { setStats(s); notePlace(); }, onRun: () => run(), onSave: () => { flushSave(); }, onFiles: () => set({ sheet: 'files' })
+      onStats: (s: Stats) => { setStats(s); notePlace(); }, onRun: () => run(), onSave: () => { flushSave(); }, onFiles: () => set({ sheet: 'files' }), image: pictureOf
     };
     (async () => {
       try {
@@ -210,6 +210,16 @@ function FilesSheet() {
       <FileTree find={q} download={downloadEntry} />
     </Sheet>
   );
+}
+
+/** A project picture, at most 200 px, for the editor to show. Paths in scripts count from the page. */
+async function pictureOf(path: string, ref: string): Promise<string | null> {
+  const files = get().project?.files || {}, e = [resolveRef(path, ref), resolveRef('', ref)].map((p) => (p ? files[p] : undefined)).find((x) => isBin(x) && x.mime.startsWith('image/'));
+  const blob = isBin(e) && e.size < 20e6 ? await Store.getBlob(e.id) : null; if (!blob) return null;
+  const bmp = await createImageBitmap(blob), k = Math.min(1, 200 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+  c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height); bmp.close();
+  const url = c.toDataURL('image/png'); return url.length < 90000 ? url : c.toDataURL('image/jpeg', 0.7);      // the editor cuts longer texts off
 }
 
 async function downloadEntry(p: string) {

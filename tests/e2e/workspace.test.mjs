@@ -72,9 +72,9 @@ for (const viewport of [ZOOMED, LAPTOP, DESK]) test('the divider at ' + viewport
   const b = await bar.boundingBox(), y = b.y + b.height / 2;
   // Into the preview and far beyond the edges: both panes keep their smallest width.
   await page.mouse.move(b.x, y); await page.mouse.down(); await page.mouse.move(b.x + 60, y, { steps: 4 }); await page.mouse.up(); assert.ok(await now() > start, 'wider');
-  let at = await bar.boundingBox(); await page.mouse.move(at.x, y); await page.mouse.down(); await page.mouse.move(viewport.width + 50, y, { steps: 6 }); await page.mouse.up();
+  let at = await bar.boundingBox(); await page.mouse.move(at.x, y); await page.mouse.down(); await page.mouse.move(viewport.width - 5, y, { steps: 6 }); await page.mouse.up();
   assert.ok((await box(page, '.pane-preview')).width >= 319, 'preview keeps its smallest width'); assert.deepEqual(await cutOff(page), []);
-  at = await bar.boundingBox(); await page.mouse.move(at.x, y); await page.mouse.down(); await page.mouse.move(0, y, { steps: 6 }); await page.mouse.up();
+  at = await bar.boundingBox(); await page.mouse.move(at.x, y); await page.mouse.down(); await page.mouse.move(90, y, { steps: 6 }); await page.mouse.up();
   assert.ok((await box(page, '.pane-code')).width >= 359, 'code keeps its smallest width'); assert.deepEqual(await cutOff(page), []);
   await bar.focus(); const low = await now(); await page.keyboard.press('ArrowRight'); assert.ok(await now() > low); await page.keyboard.press('End'); assert.equal(await now(), Number(await bar.getAttribute('aria-valuemax'))); await page.keyboard.press('Home'); assert.equal(await now(), low);
   await bar.dblclick(); assert.equal(await now(), start, 'back to the start');

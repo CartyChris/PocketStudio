@@ -6,6 +6,7 @@ import { langOf } from '../core/paths';
 import type { Place } from '../core/workspace';
 import type { Prefs } from '../core/prefs';
 import { monacoTheme, themeById } from '../core/themes';
+import { refAt } from './outline';
 import { formatCode, minimalChange } from './format';
 import type { EditorEvents, EditorHost } from './types';
 
@@ -46,6 +47,7 @@ export class MonacoHost implements EditorHost {
   private views = new Map<string, any>();
   private path = '';
   private deco: any = null;
+  private hover: any = null;
   private quiet = false;
 
   static async create(parent: HTMLElement, prefs: Prefs, ev: EditorEvents): Promise<MonacoHost> {
@@ -67,6 +69,12 @@ export class MonacoHost implements EditorHost {
     this.ed.onDidChangeModelContent(() => { if (!this.quiet && this.path) ev.onChange(this.path, this.ed.getModel().getValue()); this.stats(); });
     this.ed.onDidChangeCursorSelection(() => this.stats());
     m.editor.onDidChangeMarkers(() => this.stats());
+    // Pointing at the name of a picture of the project shows it.
+    this.hover = m.languages.registerHoverProvider(['html', 'css', 'scss', 'less', 'javascript', 'typescript', 'markdown'], { provideHover: async (model: any, pos: any) => {
+      if (model !== this.ed.getModel()) return null;
+      const r = refAt(model.getLineContent(pos.lineNumber), pos.column), url = r && await ev.image?.(this.path, r.ref).catch(() => null);
+      return url ? { range: new m.Range(pos.lineNumber, r.from, pos.lineNumber, r.to), contents: [{ value: '![' + r.ref.replace(/[^\w ./-]/g, '') + '](' + url + ')' }] } : null;
+    } });
   }
   private opts(p: Prefs) {
     return { fontSize: p.edSize, wordWrap: p.edWrap ? 'on' : 'off', lineNumbers: p.edLines ? 'on' : 'off', minimap: { enabled: p.edMinimap }, tabSize: p.edTab,
@@ -115,7 +123,7 @@ export class MonacoHost implements EditorHost {
     this.ed.focus();
   }
   place(): Place | null { const p = this.path && this.ed.getPosition(); return p ? [p.lineNumber, p.column, Math.round(this.ed.getScrollTop())] : null; }
-  goTo([line, col, top]: Place) { this.ed.setPosition({ lineNumber: line, column: col }); this.ed.setScrollTop(top); }
+  goTo([line, col, top]: Place) { const p = this.ed.getPosition(); if (p?.lineNumber !== line || p?.column !== col) this.ed.setPosition({ lineNumber: line, column: col }); this.ed.setScrollTop(top); }
   setError(err: { line: number; message: string } | null) {
     this.deco?.clear();
     if (!err) return;
@@ -161,5 +169,5 @@ export class MonacoHost implements EditorHost {
     this.m.editor.setTheme('pf');
   }
   focus() { this.ed.focus(); }
-  dispose() { this.ed.dispose(); for (const md of this.models.values()) md.dispose(); this.models.clear(); }
+  dispose() { this.hover?.dispose(); this.ed.dispose(); for (const md of this.models.values()) md.dispose(); this.models.clear(); }
 }
