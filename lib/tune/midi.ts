@@ -64,7 +64,7 @@ function read(b: Uint8Array): Song {
         if (type === 3 && !title && next <= b.length) title = new TextDecoder().decode(b.subarray(p, p + Math.min(len, 60)));
         p = next; status = 0;
         if (type === 0x2f) break;
-      } else if (status === 0xf0 || status === 0xf7) { p += vlq(); status = 0; }
+      } else if (status === 0xf0 || status === 0xf7) { const len = vlq(); p += len; status = 0; }
       else if (kind === 9 || kind === 8) {
         const n = u(1) & 127, v = u(1) & 127, id = ch * 128 + n;
         close(id, at);
