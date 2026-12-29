@@ -1,5 +1,5 @@
 /* Decides which project files leave the device for a link or for GitHub, and says why the others stay. */
-import { cleanPath, fmtBytes, isBin, type FileMap } from '../core/paths';
+import { LIMITS, cleanPath, entrySize, fmtBytes, isBin, type FileMap } from '../core/paths';
 import { findSecrets, secretName } from './secrets';
 
 export interface Item { path: string; bytes: Uint8Array; text?: string }
@@ -18,6 +18,12 @@ export async function pickFiles(files: FileMap, read: (id: string) => Promise<Ui
     const e = files[path], name = secretName(path);
     if (cleanPath(path) !== path) { stay(path, 'has a name that cannot be shared'); continue; }
     if (name) { stay(path, name); continue; }
+    // unpackLink refuses the whole link for these, so they stay here.
+    if (where === 'link') {
+      if (/(^|\/)(__proto__|constructor|prototype)(\/|$)/.test(path)) { stay(path, 'has a name that cannot be shared'); continue; }
+      if (typeof files[path] === 'string' && entrySize(files[path]) > LIMITS.textBytes) { stay(path, 'is over ' + fmtBytes(LIMITS.textBytes)); continue; }
+      if (take.some((t) => t.path.toLowerCase() === path.toLowerCase())) { stay(path, 'has the same name as another file, apart from capital letters'); continue; }
+    }
     if (/^saves\//.test(path)) { stay(path, 'is your saved game'); continue; }
     if (/(^|\/)bios\//.test(path)) { stay(path, 'is a console system file'); continue; }
     if (/(^|\/)pf-emu\//.test(path)) { stay(path, 'is made again when the project runs'); continue; }
