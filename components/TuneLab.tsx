@@ -220,7 +220,7 @@ function Lab() {
   async function addPlayer() { const n = await importInto([{ path: file + '.js', bytes: text(toPlayerJs(t)) }], '', 'Tune Lab'); if (n) setWeb(file + '.js'); }
   async function addConsole() {
     const p = get().project; if (!p || !system) return;
-    try { const o = consoleSource(t, system, Object.keys(p.files).some((f) => /\.c$/i.test(f)) && system !== 'gba'), n = await importInto([{ path: o.path, bytes: text(o.text) }], '', 'Tune Lab'); if (n) setMade(o); }
+    try { const o = consoleSource(t, system, Object.keys(p.files).some((f) => /\.c$/i.test(f))), n = await importInto([{ path: o.path, bytes: text(o.text) }], '', 'Tune Lab'); if (n) setMade(o); }
     catch (e) { toast((e as Error).message, 'bad'); }
   }
   async function importMidi(f: File) {
@@ -376,7 +376,7 @@ function Lab() {
               </div>
               {web ? <div className="tl-how"><p>Added {web}. Load it, then call it from a tap or key press:</p><pre>{'<script src="' + web + '"></script>\n' + jsName(t) + '.start();   // .stop(), .volume(0.5), .fade(2)'}</pre></div> : null}
               <h3 className="h3">For a console game</h3>
-              {system ? <button type="button" className="btn" disabled={isEmpty(t)} onClick={() => { void addConsole(); }}><Icon name="rom" size={18} />Add to this {CONSOLE_NAME[system] || system} game</button> : <p className="tl-hint muted">Open a console game project and its music player can be added here. It works for Game Boy Advance, and for NES, Game Boy and Master System games written in assembly.</p>}
+              {system ? <button type="button" className="btn" disabled={isEmpty(t)} onClick={() => { void addConsole(); }}><Icon name="rom" size={18} />Add to this {CONSOLE_NAME[system] || system} game</button> : <p className="tl-hint muted">Open a console game project and its music player can be added here. It works for Game Boy, Game Boy Advance, NES, Master System and Game Gear.</p>}
               {made ? <div className="tl-how"><p>Added {made.path}.</p><ol>{made.how.map((x) => <li key={x}>{x}</li>)}</ol><p>What the console changes:</p><ul>{made.lost.map((x) => <li key={x}>{x}</li>)}</ul></div> : null}
               <h3 className="h3">MIDI</h3>
               <div className="tl-row">

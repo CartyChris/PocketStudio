@@ -269,3 +269,53 @@ song_drum:                  ; noise pitch, loudness: kick, snare, hat
     .byte $E6,1,$E5,3,$E4,8
 ${table('pitch', freq)}${rows(s)}`;
 }
+
+/** The same three players as a C header, for the console compilers (cc65 and SDCC): song_start() once, song_update() once
+    per frame, song_stop() to end. C89, bytes only, no function gets an argument: these machines are small. */
+export function toConsoleC(s: Song, sys: 'nes' | 'gb' | 'sms'): string {
+  const arr = (n: string, a: number[], type = 'char') => `static const unsigned ${type} song_${n}[${a.length}] = {\n  ${wrap(a, 20).join(',\n  ')} };\n`;
+  const all = Array.from({ length: NOTES }, (_, i) => hz(i + 2)), len = s.pulse1.length;
+  const play = (row: string, off: string, on: string) => `  song_v = song_${row}[song_pos];\n  if (song_v == 0) { ${off} } else if (song_v != 1) { song_v -= 2; ${on} }\n`;
+  const chip = {
+    nes: () => { const p = all.map((f) => Math.round(1789773 / (16 * f) - 1)), t = all.map((f) => Math.round(1789773 / (32 * f) - 1)); return {
+      top: '#define SONG_REG(a) (*(volatile unsigned char *)(a))\n' + arr('lo', p.map((x) => x & 255)) + arr('hi', p.map((x) => (x >> 8) | 8)) + arr('tlo', t.map((x) => x & 255)) + arr('thi', t.map((x) => (x >> 8) | 8)),
+      start: 'SONG_REG(0x4015) = 0x0F; SONG_REG(0x4001) = 8; SONG_REG(0x4005) = 8;', stop: 'SONG_REG(0x4015) = 0;', each: '',
+      step: play('p1', 'SONG_REG(0x4000) = 0x30;', 'SONG_REG(0x4000) = 0x86; SONG_REG(0x4002) = song_lo[song_v]; SONG_REG(0x4003) = song_hi[song_v];') + play('p2', 'SONG_REG(0x4004) = 0x30;', 'SONG_REG(0x4004) = 0x44; SONG_REG(0x4006) = song_lo[song_v]; SONG_REG(0x4007) = song_hi[song_v];')
+        + play('wave', 'SONG_REG(0x4008) = 0x80; SONG_REG(0x400B) = 0x80;', 'SONG_REG(0x4008) = 0xFF; SONG_REG(0x400A) = song_tlo[song_v]; SONG_REG(0x400B) = song_thi[song_v];')
+        + play('noise', '', 'SONG_REG(0x400C) = song_env[song_v]; SONG_REG(0x400E) = song_per[song_v]; SONG_REG(0x400F) = 8;'), drums: arr('env', [2, 1, 0]) + arr('per', [13, 7, 2]) }; },
+    gb: () => { const f = (top: number) => all.map((x) => Math.round(2048 - top / x) | 0x8000); return {
+      top: '#define SONG_REG(a) (*(volatile unsigned char *)(a))\n' + arr('sq', f(131072), 'short') + arr('wv', f(65536), 'short') + arr('tri', [0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10]),
+      start: 'SONG_REG(0xFF26) = 0x80; SONG_REG(0xFF24) = 0x77; SONG_REG(0xFF25) = 0xFF; SONG_REG(0xFF10) = 0; SONG_REG(0xFF1A) = 0;\n  for (song_v = 0; song_v < 16; song_v++) (&SONG_REG(0xFF30))[song_v] = song_tri[song_v];', stop: 'SONG_REG(0xFF12) = 0; SONG_REG(0xFF17) = 0; SONG_REG(0xFF1A) = 0; SONG_REG(0xFF21) = 0;', each: '',
+      step: play('p1', 'SONG_REG(0xFF12) = 0; SONG_REG(0xFF14) = 0x80;', 'SONG_REG(0xFF11) = 0x80; SONG_REG(0xFF12) = 0xC4; SONG_REG(0xFF13) = (unsigned char)song_sq[song_v]; SONG_REG(0xFF14) = (unsigned char)(song_sq[song_v] >> 8);')
+        + play('p2', 'SONG_REG(0xFF17) = 0; SONG_REG(0xFF19) = 0x80;', 'SONG_REG(0xFF16) = 0x40; SONG_REG(0xFF17) = 0x83; SONG_REG(0xFF18) = (unsigned char)song_sq[song_v]; SONG_REG(0xFF19) = (unsigned char)(song_sq[song_v] >> 8);')
+        + play('wave', 'SONG_REG(0xFF1A) = 0;', 'SONG_REG(0xFF1A) = 0; SONG_REG(0xFF1A) = 0x80; SONG_REG(0xFF1C) = 0x20; SONG_REG(0xFF1D) = (unsigned char)song_wv[song_v]; SONG_REG(0xFF1E) = (unsigned char)(song_wv[song_v] >> 8);')
+        + play('noise', '', 'SONG_REG(0xFF21) = song_env[song_v]; SONG_REG(0xFF22) = song_per[song_v]; SONG_REG(0xFF23) = 0x80;'), drums: arr('env', [0xa1, 0x81, 0x41]) + arr('per', [0x65, 0x33, 0x01]) }; },
+    sms: () => { const n = all.map((f) => { while (f < 109.5) f *= 2; return Math.round(3579545 / (32 * f)); }), tone = (row: string, ch: number, vol: number) => play(row, `song_vol[${ch}] = 15;`, `SONG_OUT(${0x80 + ch * 32} | song_lo[song_v]); SONG_OUT(song_hi[song_v]); song_vol[${ch}] = ${vol};`); return {
+      top: '__sfr __at (0x7F) SONG_PSG;\n#define SONG_OUT(v) SONG_PSG = (v)\n' + arr('lo', n.map((x) => x & 15)) + arr('hi', n.map((x) => x >> 4)) + 'static unsigned char song_vol[4];\nstatic void song_out(void) { SONG_OUT(0x90 | song_vol[0]); SONG_OUT(0xB0 | song_vol[1]); SONG_OUT(0xD0 | song_vol[2]); SONG_OUT(0xF0 | song_vol[3]); }\n',
+      start: 'song_vol[0] = 15; song_vol[1] = 15; song_vol[2] = 15; song_vol[3] = 15; song_out();', stop: 'song_vol[0] = 15; song_vol[1] = 15; song_vol[2] = 15; song_vol[3] = 15; song_out();',
+      each: '    song_vol[3] = song_vol[3] > 12 ? 15 : song_vol[3] + 2;\n    if (!(song_count & 3)) for (song_v = 0; song_v < 3; song_v++) if (song_vol[song_v] < 9) song_vol[song_v]++;\n    song_out();\n',
+      step: tone('p1', 0, 2) + tone('p2', 1, 6) + tone('wave', 2, 3) + play('noise', '', 'SONG_OUT(song_per[song_v]); song_vol[3] = song_env[song_v];') + '  song_out();\n', drums: arr('env', [1, 3, 8]) + arr('per', [0xe6, 0xe5, 0xe4]) }; }
+  }[sys]();
+  return `/* "${s.title}" - ${by(s)}. song_start() once, song_update() once per frame, song_stop() to end.
+   It drives the sound chip directly: do not run other music at the same time. Include it in one .c file only. */
+#ifndef SONG_H
+#define SONG_H
+${chip.top}${chip.drums}${arr('p1', s.pulse1)}${arr('p2', s.pulse2)}${arr('wave', s.wave)}${arr('noise', s.noise)}static unsigned char song_pos, song_count, song_v;
+static void song_stop(void) { song_count = 0; ${chip.stop} }
+static void song_start(void) {
+  ${chip.start}
+  song_pos = 0; song_count = 1;
+}
+static void song_update(void) {
+  if (song_count == 0) return;
+  song_count--;
+  if (song_count != 0) {
+${chip.each}    return;
+  }
+  song_count = ${s.speed};
+${chip.step}  song_pos++;
+  if (song_pos == ${len & 255}) { ${s.loop < 0 ? 'song_stop();' : `song_pos = ${s.loop};`} }
+}
+#endif
+`;
+}

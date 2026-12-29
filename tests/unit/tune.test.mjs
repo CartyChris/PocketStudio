@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import vm from 'node:vm';
 import { load, root } from '../rom/harness.mjs';
 const Mu = await load('lib/assets/music'), T = await load('lib/tune/theory'), M = await load('lib/tune/model'), G = await load('lib/tune/gen'), R = await load('lib/tune/render'), X = await load('lib/tune/export'), Mi = await load('lib/tune/midi'), L = await load('lib/tune/live');
@@ -174,7 +175,6 @@ test('console songs: what is lost is said, long tunes are squeezed or cut on a p
   const cut = X.toSong(M.setTrack(t, 0, 0, [n(1, 60, 1)]), 256); assert.equal(cut.song.pulse1.length, 256); assert.ok(cut.lost.some((x) => /first 80% fits/.test(x)));
   assert.match(X.consoleSource({ ...G.makeTune('menu', 2), swing: 0.3, bpm: 100.5 }, 'nes', false).lost.join(' '), /Swing.*instruments/);
   for (const s of ['snes', 'genesis', 'ps1', 'n64', 'nds', 'a26', 'pce', 'lynx', 'a7800']) assert.throws(() => X.consoleSource(t, s, true), /no music player/);
-  assert.throws(() => X.consoleSource(t, 'nes', true), /written in C/);
   const evil = X.consoleSource({ ...t, title: '*/ system("x"); /*\n.byte 1 `${1}`' }, 'gba', true); assert.equal(evil.text.split('*/')[0].includes('\n.byte'), false); assert.ok(!evil.path.includes('..') && /^music\/[\w-]+\.h$/.test(evil.path));
 });
 
@@ -254,4 +254,20 @@ test('live playback: loops, follows edits, mutes, does not burst after sleep, st
 test('played-in notes land on the nearest step, across the end of the pattern too', () => {
   const marks = Array.from({ length: 16 }, (_, i) => ({ at: 0, step: i, t: i * 0.1 })), q = (t) => L.quantise(marks, t, 0.1, () => 16)?.step;
   assert.equal(q(0.34), 3); assert.equal(q(0.36), 4); assert.equal(q(1.56), 0); assert.equal(q(-1), undefined);
+});
+
+test('the C players for NES, Game Boy and Master System: strict C89, right pitches at the right frames, silence at the end', { skip: spawnSync('cc', ['--version']).status !== 0 && 'no C compiler here' }, () => {
+  mkdirSync(root + '/tests/.out', { recursive: true });
+  for (const system of ['nes', 'gb', 'gbc', 'sms', 'gg']) {
+    const t = one(0, n(0, 69, 4)); t.patterns[0].tracks = [[n(0, 69, 4), n(8, 76, 4)], [n(4, 64, 2)], [n(0, 57, 16)], [n(4, 1)]]; t.loop = -1;
+    const o = X.consoleSource(t, system, true), src = root + '/tests/.out/song-' + system + '.c', bin = src.replace('.c', '.bin');
+    // The chip becomes an array (or a log of what goes to the sound port); everything else is the file as exported.
+    const h = o.text.replace(/\(\*\(volatile unsigned char \*\)\(a\)\)/, '(regs[a])').replace(/__sfr[^\n]*\n#define[^\n]*\n/, 'static void SONG_OUT(unsigned char v) { port(v); }\n');
+    writeFileSync(src, `#include <stdio.h>\nstatic volatile unsigned char regs[65536];\nstatic int latch, tone[4], vol[4];\nstatic void port(unsigned char v) { if (v & 128) { latch = v; if (v & 16) vol[(v >> 5) & 3] = v & 15; else tone[(v >> 5) & 3] = v & 15; } else tone[(latch >> 5) & 3] |= v << 4; }\n${h}\nint main(void) { int f; song_start(); (void)port; for (f = 0; f < 110; f++) { song_update(); printf("${system === 'nes' ? '%d %d %d %d\\n", regs[0x4002] | (regs[0x4003] & 7) << 8, regs[0x400A] | (regs[0x400B] & 7) << 8, regs[0x4000], regs[0x4015]' : system.startsWith('g') && system !== 'gg' ? '%d %d %d %d\\n", regs[0xFF13] | (regs[0xFF14] & 7) << 8, regs[0xFF1D] | (regs[0xFF1E] & 7) << 8, regs[0xFF12], regs[0xFF1A]' : '%d %d %d %d\\n", tone[0], tone[2], vol[0], vol[2]'}); } return 0; }\n`);
+    const cc = spawnSync('cc', ['-std=c89', '-pedantic', '-Wall', '-Wextra', '-Werror', '-Wno-type-limits', src, '-o', bin], { encoding: 'utf8' }); assert.equal(cc.status, 0, system + ' ' + cc.stderr);
+    const rows = spawnSync(bin, { encoding: 'utf8' }).stdout.trim().split('\n').map((l) => l.split(' ').map(Number)), nes = system === 'nes', gb = system === 'gb' || system === 'gbc';
+    const f0 = (v) => (nes ? 1789773 / (16 * (v + 1)) : gb ? 131072 / (2048 - v) : 3579545 / (32 * v)), f2 = (v) => (nes ? 1789773 / (32 * (v + 1)) : gb ? 65536 / (2048 - v) : 3579545 / (32 * v)), near = (a, b, m) => assert.ok(Math.abs(1200 * Math.log2(a / b)) < 12, `${system} ${m}: ${a} for ${b}`);
+    near(f0(rows[2][0]), 440, 'lead'); near(f2(rows[2][1]), 220, 'bass'); near(f0(rows[50][0]), T.hz(76), 'second note');             // six frames a step
+    const silent = nes ? 0x30 : gb ? 0 : 15; assert.notEqual(rows[2][2], silent); assert.equal(rows[26][2], silent, system + ' rest'); assert.equal(rows[109][3], gb || nes ? 0 : 15, system + ' silent after the end');
+  }
 });

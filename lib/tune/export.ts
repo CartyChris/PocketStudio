@@ -1,7 +1,7 @@
 /* Tunes out of (and into) other forms: the console song format, the source for the open project's console, a small
    JavaScript player, WAV. */
 import { SONGS, toNesAsm, toPocketC, type Song } from '../assets/music';
-import { toGbAsm, toSmsAsm } from '../assets/music-8bit';
+import { toConsoleC, toGbAsm, toSmsAsm } from '../assets/music-8bit';
 import { safeName } from '../audio/sfx';
 import { DRUM_CH, newTune, prune, tidy, type Note, type Pattern, type Tracks, type Tune } from './model';
 import { DRUM, LEVEL, RELEASE } from './voice';
@@ -69,12 +69,13 @@ export function consoleSource(t: Tune, system: string, c: boolean): ConsoleOut {
     const { song, lost } = toSong(t);
     return { path: 'music/' + name + '.h', text: toPocketC(song), how: ['Add #include "music/' + name + '.h" to main.c and call song_start() once after pk_init().', 'Call song_update() once per frame. Do not use pk_beep() while it plays: both use the same sound channels.'], lost };
   }
-  if (!['nes', 'gb', 'gbc', 'sms', 'gg'].includes(system)) throw new Error('There is no music player for ' + label + ' yet. Save a WAV instead, or use the tune in a web, NES, Game Boy, Game Boy Advance or Master System game.');
-  if (c) throw new Error('The ' + label + ' music player is written in assembly, and this project is written in C. It works in assembly projects.');
-  const { song, lost } = toSong(t, 256), inc = '.include "music/' + name + '.asm"', path = 'music/' + name + '.asm';
+  if (!['nes', 'gb', 'gbc', 'sms', 'gg'].includes(system)) throw new Error('There is no music player for ' + label + ' yet. Save a WAV instead, or use the tune in a web, NES, Game Boy, Game Boy Advance, Master System or Game Gear game.');
+  const { song, lost } = toSong(t, 256), inc = '.include "music/' + name + '.asm"', path = 'music/' + name + '.asm', chip = system === 'nes' ? 'nes' : system === 'sms' || system === 'gg' ? 'sms' : 'gb';
+  if (chip === 'sms') lost.push('This console has no triangle channel, so the bass is a square wave, and notes below A2 play an octave higher.');
+  if (c) return { path: 'music/' + name + '.h', text: toConsoleC(song, chip), how: ['Add #include "music/' + name + '.h" to main.c and call song_start() once, after the screen is set up.', 'Call song_update() once per frame. If the game already plays music, take its music calls out first: both use the same sound channels.'], lost };
   if (system === 'nes') return { path, text: toNesAsm(song), how: ['Add ' + inc + ' after your code (before the vectors) and jsr song_init once the screen is on.', 'In the NMI, save A, X and Y, then jsr song_update. It uses zero page $F0 and $F1.'], lost };
   if (system === 'gb' || system === 'gbc') return { path, text: toGbAsm(song), how: ['Add ' + inc + ' after your code and call song_init once.', 'Call song_update once per frame, after vblank. It changes every register and uses $CFF0 and $CFF1.'], lost };
-  return { path, text: toSmsAsm(song), how: ['Add ' + inc + ' after your code and call song_init once.', 'Call song_update once per frame, after vblank. It changes AF, BC, DE and HL and uses $CFF0 to $CFF5.'], lost: [...lost, 'This console has no triangle channel, so the bass is a square wave, and notes below A2 play an octave higher.'] };
+  return { path, text: toSmsAsm(song), how: ['Add ' + inc + ' after your code and call song_init once.', 'Call song_update once per frame, after vblank. It changes AF, BC, DE and HL and uses $CFF0 to $CFF5.'], lost };
 }
 
 /* ----- JavaScript ----- */

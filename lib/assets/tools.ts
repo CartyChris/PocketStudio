@@ -88,7 +88,7 @@ export const assetTools: Tool[] = [
   },
   {
     name: 'assets.music', summary: `Lists original looping songs and the tunes made in Tune Lab (music/*.tune.json), or returns one for HTML games (js), the GBA (gba), NES (nes), Game Boy (gb) or Master System (sms). ${SONGS.length} songs, CC0.`, writes: true,
-    args: { name: 'string? — song name, or the path of a .tune.json file; leave it out for the list', format: 'string? — js, gba or nes; tunes also gb, gbc, sms and gg', path: 'string? — project file to write, e.g. song.js, song.h or song.asm' },
+    args: { name: 'string? — song name, or the path of a .tune.json file; leave it out for the list', format: 'string? — js, gba or nes; tunes also gb, gbc, sms and gg', path: 'string? — project file to write, e.g. song.js, song.h or song.asm', lang: 'string? — for tunes: c or asm; normally clear from path or the project' },
     async run(args, ctx) {
       const own = ctx.list().filter((p) => TUNE_FILE.test(p)), want = String(args.name || ''), f = String(args.format || 'js').toLowerCase();
       const file = own.find((p) => p === want) || (want && !findSong(want) ? own.find((p) => p.split('/').pop()!.replace(TUNE_FILE, '') === want.replace(TUNE_FILE, '')) : undefined);
@@ -96,7 +96,7 @@ export const assetTools: Tool[] = [
         try {
           const t = parseTune(ctx.readText(file) || '');
           if (f === 'js' || f === 'html') return await deliver(ctx, args.path, toPlayerJs(t), `Call ${jsName(t)}.start() from a tap or key press, .stop(), .volume(0 to 1) or .fade(seconds).`);
-          const out = consoleSource(t, f === 'pocket' ? 'gba' : f, false);
+          const out = consoleSource(t, f === 'pocket' ? 'gba' : f, wantsC(args, ctx));
           return await deliver(ctx, args.path, out.text, out.how.join(' ').replaceAll(out.path, typeof args.path === 'string' && args.path ? args.path : out.path) + ' ' + out.lost.join(' '));
         } catch (e) { return no(file + ': ' + (e as Error).message); }
       }
