@@ -1,0 +1,64 @@
+# The browser suites on GitHub: end-to-end flows, emulators, console compilers, Safari's engine, the artifact build,
+# and a picture of every screen at phone, laptop and desktop size (artifact "tour").
+name: browser
+on:
+  pull_request:
+  push: { branches: ['upgrade/**'] }
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: 'browser-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+        env: { PF_INSTALL_RUST: '0' }
+      - run: tar czf /tmp/built.tgz --exclude=.next/cache .next public/vendor public/pfterm.py lib/templates server/pfterm-source.generated.ts
+      - uses: actions/upload-artifact@v4
+        with: { name: built, path: /tmp/built.tgz, retention-days: 1, compression-level: 0 }
+  suite:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: app, browsers: chromium, run: 'node --test --test-concurrency=1 tests/e2e/app.test.mjs tests/e2e/palette.test.mjs' }
+          - { name: ai, browsers: chromium, run: 'node --test --test-concurrency=1 tests/e2e/providers.test.mjs tests/e2e/agent.test.mjs' }
+          - { name: making, browsers: chromium, run: 'node --test --test-concurrency=1 tests/e2e/templates.test.mjs tests/e2e/engines.test.mjs tests/e2e/forge.test.mjs' }
+          - { name: emulator, browsers: chromium, run: 'node --test tests/e2e/emulator.test.mjs' }
+          - { name: consoles, browsers: chromium, run: 'npm run test:rom' }
+          - { name: preview, browsers: chromium, run: 'npm run test:prepare && npm test && npm run test:browser' }
+          - { name: artifact, browsers: chromium, setup: 'pip install --user py7zr', run: 'npm run test:artifact' }
+          - { name: safari-engine, setup: 'sudo apt-get update -q && sudo apt-get install -yq webkit2gtk-driver xvfb', run: 'npm run test:webkit' }
+          - { name: tour, browsers: chromium, run: 'node tests/tour/tour.mjs' }
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with: { name: built, path: /tmp }
+      - run: tar xzf /tmp/built.tgz
+      - if: matrix.browsers
+        run: npx playwright install --with-deps ${{ matrix.browsers }}
+      - if: matrix.setup
+        run: ${{ matrix.setup }}
+      - run: ${{ matrix.run }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            tests/.out/**/*.png
+            tests/.out/**/*.webp
+            tests/.out/**/*.json
+          if-no-files-found: ignore
+          retention-days: 7

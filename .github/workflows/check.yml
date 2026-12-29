@@ -1,7 +1,7 @@
 # Type check, unit tests and a full production build on every push, the same build Vercel runs.
 name: check
 on:
-  push: { branches: [main] }
+  push: { branches: [main, 'upgrade/**'] }
   pull_request:
 permissions: { contents: read }
 jobs:
