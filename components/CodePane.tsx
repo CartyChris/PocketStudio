@@ -11,7 +11,12 @@ import { fromFileList } from '@/lib/import/archive';
 import { createPatch, applyPatch, engine as patchEngine, engineName, type PatchFormat } from '@/lib/wasm/patch';
 import { PATCH_EXT, byId, systemForPath } from '@/lib/emu/systems';
 import type { EditorHost, Stats } from '@/lib/editor/types';
-import { isTune, openTune } from '@/lib/tune/studio';
+import { EditorTabs, shutOthers, shutTab } from './EditorTabs';
+import { FileTree, FilesColumn, MoveSheet, RefsSheet } from './FileTree';
+import { useThree } from './PaneToggles';
+import { FILES_FROM } from '@/lib/core/workspace';
+import { treeRows } from '@/lib/core/filetree';
+import { setPlace, setSpace, spaceOf, useSpace, useWide } from '@/lib/studio/workspace';
 
 const KEYS: [string, string, string?][] = [
   ['Tab', 'tab', 'Indent'], ['⇤', 'dedent', 'Outdent'], ['←', 'left', 'Cursor left'], ['↑', 'up', 'Cursor up'], ['↓', 'down', 'Cursor down'], ['→', 'right', 'Cursor right'],
@@ -33,15 +38,18 @@ export function CodePane() {
   const prefs = useS((s) => s.prefs);
   const save = useS((s) => s.save);
   const rtErr = useS((s) => s.rtErr);
-  const visible = useS((s) => s.view === 'code');
+  const view = useS((s) => s.view);
   const host = useRef<HTMLDivElement>(null);
   const ed = useRef<EditorHost | null>(null);
+  const early = useRef<{ path: string; line: number; col: number; len?: number } | null>(null);      // where to go once the editor is there
   const [kind, setKind] = useState<'monaco' | 'codemirror' | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [loadErr, setLoadErr] = useState('');
   const [sel, setSel] = useState(false);
-  const [recent, setRecent] = useState<string[]>([]);
+  const three = useThree(), columnFits = useWide(FILES_FROM), column = useSpace((w) => w.files) && columnFits;
+  const inView = useRef<{ key: string; host: EditorHost } | null>(null);
   const wantMonaco = useMemo(() => (typeof window === 'undefined' ? false : prefersMonaco(prefs)), [prefs.editor]);
+  const visible = view === 'code' || (three && view === 'ai');
   const entry = project && file ? project.files[file] : undefined;
   const isText = typeof entry === 'string';
 
@@ -51,10 +59,10 @@ export function CodePane() {
     const want = wantMonaco ? 'monaco' : 'codemirror';
     if (ed.current && ed.current.kind === want) return;
     let dead = false;
-    ed.current?.dispose(); ed.current = null; if (host.current) host.current.innerHTML = '';
+    ed.current?.dispose(); ed.current = null; inView.current = null; if (host.current) host.current.innerHTML = '';
     const events = {
       onChange: (p: string, t: string) => setFileText(p, t),
-      onStats: setStats, onRun: () => run(), onSave: () => { flushSave(); }, onFiles: () => set({ sheet: 'files' })
+      onStats: (s: Stats) => { setStats(s); notePlace(); }, onRun: () => run(), onSave: () => { flushSave(); }, onFiles: () => set({ sheet: 'files' })
     };
     (async () => {
       try {
@@ -63,7 +71,8 @@ export function CodePane() {
           : new (await import('@/lib/editor/codemirror')).CodeMirrorHost(host.current!, get().prefs, events);
         if (dead) { h.dispose(); return; }
         ed.current = h; setKind(want); setLoadErr('');
-        const s = get(); if (s.file && typeof s.project?.files[s.file] === 'string') h.open(s.file, s.project!.files[s.file] as string);
+        const s = get(); if (s.file && typeof s.project?.files[s.file] === 'string') present(s.file, s.project!.files[s.file] as string);
+        const to = early.current; early.current = null; if (to && to.path === s.file) setTimeout(() => ed.current?.reveal(to.line, to.col, to.len), 60);
       } catch (e) {
         if (want === 'monaco') { setLoadErr('Monaco could not load (' + ((e as Error).message || e) + '). Using the touch editor.'); setKind(null); const p: Prefs = { ...get().prefs, editor: 'codemirror' }; set({ prefs: p }); }
         else setLoadErr('The editor failed to load: ' + ((e as Error).message || e));
@@ -72,13 +81,30 @@ export function CodePane() {
     return () => { dead = true; };
   }, [visible, wantMonaco]);
 
-  useEffect(() => { if (ed.current && file && isText) ed.current.open(file, project!.files[file] as string); }, [file, project?.id, kind, isText]);
-  useEffect(() => { if (file) setRecent((r) => [file, ...r.filter((x) => x !== file && project?.files[x] !== undefined)].slice(0, 8)); }, [file, project?.id]);
+  /** Shows a file; the first time, or in a new editor, the cursor goes back to where it was. */
+  const present = (path: string, text: string) => {
+    const h = ed.current; if (!h) return;
+    const id = get().project?.id || '', key = id + '/' + path, was = inView.current, fresh = was?.key !== key || was.host !== h;
+    if (fresh && was?.host === h && was.key.startsWith(id + '/')) keepPlace();
+    inView.current = null;                                      // what the editor reports while it changes files is not a new place
+    h.open(path, text);
+    if (fresh) { const at = spaceOf(id).pos[path]; if (at) h.goTo(at); }
+    inView.current = { key, host: h };
+  };
+  const placeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  function keepPlace() {
+    clearTimeout(placeTimer.current); placeTimer.current = undefined;
+    const v = inView.current; if (!v) return;
+    const cut = v.key.indexOf('/'), at = v.host.place(); if (at) setPlace(v.key.slice(0, cut), v.key.slice(cut + 1), at);
+  }
+  function notePlace() { placeTimer.current ??= setTimeout(keepPlace, 700); }
+  useEffect(() => { addEventListener('pagehide', keepPlace, true); return () => { removeEventListener('pagehide', keepPlace, true); clearTimeout(placeTimer.current); }; }, []);
+  useEffect(() => { if (ed.current && file && isText) present(file, project!.files[file] as string); }, [file, project?.id, kind, isText]);
   useEffect(() => { ed.current?.setPrefs(prefs); }, [prefs]);
   useEffect(() => { ed.current?.setError(rtErr && rtErr.path === file ? { line: rtErr.line, message: rtErr.message } : null); }, [rtErr, file, kind]);
   useEffect(() => {
-    const a = bus.on('files', () => { const tf = textFiles(); ed.current?.sync(tf); const f = get().file; if (ed.current && f && tf[f] !== undefined) ed.current.open(f, tf[f]); });
-    const b = bus.on('reveal', (e) => { setTimeout(() => { const tf = textFiles(); if (ed.current && tf[e.path] !== undefined) { ed.current.open(e.path, tf[e.path]); ed.current.reveal(e.line, e.col); } }, 30); });
+    const a = bus.on('files', () => { const tf = textFiles(); ed.current?.sync(tf); const f = get().file; if (ed.current && f && tf[f] !== undefined) present(f, tf[f]); });
+    const b = bus.on('reveal', (e) => { if (!ed.current) { early.current = e; return; } setTimeout(() => { const tf = textFiles(); if (ed.current && tf[e.path] !== undefined) { present(e.path, tf[e.path]); ed.current.reveal(e.line, e.col, e.len); } }, 30); });
     const c = bus.on('editorCmd', (e) => { Promise.resolve(ed.current?.cmd(e.cmd as never)).catch((x: Error) => toast(x.message)); });
     return () => { a(); b(); c(); };
   }, []);
@@ -92,19 +118,14 @@ export function CodePane() {
       </section>
     );
   }
-  const tabs = recent.filter((r) => project.files[r] !== undefined);
   const touch = kind === 'codemirror';
   return (
     <section className="pane pane-code" aria-label="Code">
+      {column ? <FilesColumn download={downloadEntry} /> : null}
+      <div className="code-main">
       <div className="bar">
         <IconBtn icon="files" label="Files (Ctrl+P)" onClick={() => set({ sheet: 'files' })} />
-        <div className="tabs" role="tablist" aria-label="Open files">
-          {tabs.map((t) => (
-            <button key={t} type="button" role="tab" aria-selected={t === file} className={'ftab' + (t === file ? ' on' : '')} title={t} onClick={() => openFile(t)}>
-              {baseName(t)}{t === file && save === 'pending' ? <span className="dot" aria-label="unsaved" /> : null}
-            </button>
-          ))}
-        </div>
+        <EditorTabs />
         <IconBtn icon="undo" label="Undo" onClick={() => cmd('undo')} disabled={!isText} />
         <IconBtn icon="redo" label="Redo" onClick={() => cmd('redo')} disabled={!isText} className="hide-xs" />
         <IconBtn icon="search" label="Find and replace" onClick={() => cmd('find')} disabled={!isText} />
@@ -113,6 +134,12 @@ export function CodePane() {
           { label: 'Upload files here', icon: 'upload', run: () => set({ sheet: 'upload' }) },
           isText ? { label: 'Format document', icon: 'wand', run: () => cmd('format') } : null,
           isText ? { label: 'Toggle comment', icon: 'code', run: () => cmd('comment') } : null,
+          isText ? { label: 'Go to line', icon: 'code', run: () => set({ sheet: 'goto' }) } : null,
+          isText ? { label: 'Go to symbol', icon: 'search', run: () => set({ sheet: 'symbols' }) } : null,
+          { label: 'Search in all files', icon: 'search', run: () => set({ sheet: 'search' }) },
+          columnFits ? { label: column ? 'Hide the files column' : 'Show the files column', icon: 'sidebar', run: () => setSpace({ files: !column }) } : null,
+          file ? { label: 'Close this tab', icon: 'x', run: () => shutTab(file) } : null,
+          file ? { label: 'Close other tabs', icon: 'x', run: shutOthers } : null,
           file ? { label: 'Rename or move', icon: 'pencil', run: () => renameFile(file) } : null,
           { label: 'Make ROM patch', icon: 'rom', run: () => set({ sheet: 'patch' }) },
           { label: 'History', icon: 'history', run: () => set({ sheet: 'history' }) },
@@ -138,7 +165,10 @@ export function CodePane() {
         <span className="muted hide-xs">{kind === 'monaco' ? 'Monaco' : 'CodeMirror'}</span>
       </div>
       {touch && isText ? <KeyBar onKey={(a) => { if (a === 'sel') setSel((x) => !x); ed.current?.key(a); }} sel={sel} /> : null}
+      </div>
       <FilesSheet />
+      <MoveSheet />
+      <RefsSheet />
       <UploadSheet />
       <PatchSheet />
     </section>
@@ -166,55 +196,20 @@ function KeyBar({ onKey, sel }: { onKey(a: string): void; sel: boolean }) {
 
 function FilesSheet() {
   const project = useS((s) => s.project);
-  const file = useS((s) => s.file);
-  useS((s) => s.rev);
   const [q, setQ] = useState('');
   if (!project) return null;
-  const paths = treeOrder(Object.keys(project.files)).filter((p) => !q || p.toLowerCase().includes(q.toLowerCase()));
-  let lastDir = '';
+  const first = () => treeRows(Object.keys(project.files).filter((p) => p.toLowerCase().includes(q.toLowerCase())), []).find((r) => !r.dir)?.path;
   return (
     <Sheet id="files" title={'Files in ' + project.name}>
       <div className="row">
         <input className="search grow" type="search" placeholder="Find a file" aria-label="Find a file" value={q} onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && paths[0]) openFile(paths[0], 'code'); }} />
+          onKeyDown={(e) => { if (e.key === 'Enter') { const p = first(); if (p) openFile(p, 'code'); } }} />
+        <IconBtn icon="search" label="Search in all files" onClick={() => set({ sheet: 'search' })} />
         <button type="button" className="btn" onClick={() => newFile()}><Icon name="plus" size={18} />New</button>
       </div>
-      <ul className="tree">
-        {paths.map((p) => {
-          const d = dirOf(p), head = d !== lastDir && d ? d : null; lastDir = d;
-          const e = project.files[p];
-          return (
-            <li key={p}>
-              {head ? <div className="tree-dir">{head}</div> : null}
-              <div className={'tree-row' + (p === file ? ' on' : '')} style={{ paddingLeft: 10 + (d ? 14 : 0) }}>
-                <button type="button" className="tree-name" onClick={() => (isTune(p) ? openTune(p) : openFile(p, 'code'))}>
-                  <span className={'ext ext-' + extOf(p)}>{extOf(p).slice(0, 4) || '·'}</span>{baseName(p)}
-                  <span className="muted small">{isBin(e) ? fmtBytes(e.size) : ''}</span>
-                </button>
-                <Menu label={'Actions for ' + p} items={[
-                  { label: 'Rename or move', icon: 'pencil', run: () => renameFile(p) },
-                  { label: 'Download', icon: 'download', run: () => downloadEntry(p) },
-                  { label: 'Delete', icon: 'trash', danger: true, run: () => deleteFile(p) }
-                ]} />
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      {!paths.length ? <p className="muted">No files match.</p> : null}
+      <FileTree find={q} download={downloadEntry} />
     </Sheet>
   );
-}
-
-/** Folders in path order, each folder's files before its subfolders; index.html first at the root. */
-export function treeOrder(paths: string[]): string[] {
-  const rootRank = new Map(sortPaths(paths.filter((p) => !p.includes('/'))).map((p, i) => [p, i]));
-  return paths.slice().sort((a, b) => {
-    const da = dirOf(a), db = dirOf(b);
-    if (da !== db) return da.localeCompare(db);
-    if (!da) return rootRank.get(a)! - rootRank.get(b)!;
-    return a.localeCompare(b);
-  });
 }
 
 async function downloadEntry(p: string) {

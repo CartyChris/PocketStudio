@@ -44,7 +44,7 @@ const cutOff = (page) => page.evaluate(() => {
   if (document.documentElement.scrollWidth > innerWidth) bad.push('page scrolls sideways: ' + document.documentElement.scrollWidth);
   for (const el of document.querySelectorAll('.app button, .app input, .app select, .app textarea, .app a[href], .app h2, .app .pane, .app .bar')) {
     const r = el.getBoundingClientRect(); if (!r.width || !r.height || el.closest('.sr-only, .monaco-editor, .cm-editor') || getComputedStyle(el).opacity === '0') continue;
-    let scrolls = false; for (let p = el.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowX) && p.scrollWidth > p.clientWidth + 1 && getComputedStyle(p).flexDirection !== 'column') { scrolls = true; break; }
+    let scrolls = false; for (let p = el.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowX) && p.scrollWidth > p.clientWidth + 1 && !p.classList.contains('scroll')) { scrolls = true; break; }
     if (scrolls) continue;
     if (r.left < -1 || r.right > innerWidth + 1) bad.push((el.getAttribute('aria-label') || el.className || el.tagName) + ' ' + Math.round(r.left) + '..' + Math.round(r.right));
     const pane = el.closest('.pane')?.getBoundingClientRect(); if (pane && (r.right > pane.right + 1 || r.left < pane.left - 1)) bad.push('outside its pane: ' + (el.getAttribute('aria-label') || el.className));

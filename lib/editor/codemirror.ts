@@ -15,6 +15,7 @@ import { markdown } from '@codemirror/lang-markdown';
 import { python } from '@codemirror/lang-python';
 import { tags as t } from '@lezer/highlight';
 import { extOf } from '../core/paths';
+import type { Place } from '../core/workspace';
 import type { Prefs } from '../core/prefs';
 import { diagnosticsFor } from './lint';
 import { formatCode, minimalChange } from './format';
@@ -179,11 +180,21 @@ export class CodeMirrorHost implements EditorHost {
       if (ch) this.view.dispatch({ changes: ch, userEvent: 'external' });
     }
   }
-  reveal(line: number, col: number) {
+  reveal(line: number, col: number, len = 0) {
     const doc = this.view.state.doc, ln = doc.line(Math.max(1, Math.min(doc.lines, line || 1)));
     const pos = Math.min(ln.to, ln.from + Math.max(0, (col || 1) - 1));
-    this.view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
+    this.view.dispatch({ selection: { anchor: pos, head: Math.min(ln.to, pos + len) }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
     this.view.focus();
+  }
+  place(): Place | null {
+    if (!this.path) return null;
+    const st = this.view.state, head = st.selection.main.head, l = st.doc.lineAt(head);
+    return [l.number, head - l.from + 1, Math.round(this.view.scrollDOM.scrollTop)];
+  }
+  goTo([line, col, top]: Place) {
+    const v = this.view, l = v.state.doc.line(Math.max(1, Math.min(v.state.doc.lines, line)));
+    v.dispatch({ selection: { anchor: Math.min(l.to, l.from + col - 1) } });
+    requestAnimationFrame(() => { v.scrollDOM.scrollTop = top; });
   }
   setError(err: { line: number; message: string } | null) { this.view.dispatch({ effects: setErr.of(err) }); }
   async cmd(name: 'undo' | 'redo' | 'find' | 'format' | 'comment' | 'problems') {

@@ -12,6 +12,7 @@ import { AIPane } from './AIPane';
 import { TerminalPane } from './TerminalPane';
 import { SettingsPane } from './SettingsPane';
 import { HistorySheet } from './HistorySheet';
+import { SearchSheet } from './SearchSheet';
 import { RomLab } from './RomLab';
 import SoundLab from './SoundLab';
 import TuneLab from './TuneLab';
@@ -129,6 +130,7 @@ export default function Studio() {
         <SettingsPane />
       </main>
       <HistorySheet />
+      <SearchSheet />
       <RomLab />
       <SoundLab />
       <TuneLab />

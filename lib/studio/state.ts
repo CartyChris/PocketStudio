@@ -95,7 +95,7 @@ export function useS<T>(sel: (s: State) => T): T {
 type Events = {
   files: { paths?: string[] };                 // files changed outside the editor
   run: { reason?: string };
-  reveal: { path: string; line: number; col: number };
+  reveal: { path: string; line: number; col: number; /** Characters to select. */ len?: number };
   pick: { on: boolean };
   eval: { code: string };
   editorCmd: { cmd: string; arg?: string };

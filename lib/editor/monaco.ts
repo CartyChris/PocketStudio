@@ -3,6 +3,7 @@
    real HTML/CSS/JSON/TypeScript IntelliSense. */
 import { vendorBase } from '../core/env';
 import { langOf } from '../core/paths';
+import type { Place } from '../core/workspace';
 import type { Prefs } from '../core/prefs';
 import { monacoTheme, themeById } from '../core/themes';
 import { formatCode, minimalChange } from './format';
@@ -107,11 +108,14 @@ export class MonacoHost implements EditorHost {
       }
     }
   }
-  reveal(line: number, col: number) {
-    this.ed.setPosition({ lineNumber: Math.max(1, line), column: Math.max(1, col) });
+  reveal(line: number, col: number, len = 0) {
+    const l = Math.max(1, line), c = Math.max(1, col);
+    this.ed.setSelection(new this.m.Range(l, c, l, c + len));
     this.ed.revealLineInCenter(Math.max(1, line));
     this.ed.focus();
   }
+  place(): Place | null { const p = this.path && this.ed.getPosition(); return p ? [p.lineNumber, p.column, Math.round(this.ed.getScrollTop())] : null; }
+  goTo([line, col, top]: Place) { this.ed.setPosition({ lineNumber: line, column: col }); this.ed.setScrollTop(top); }
   setError(err: { line: number; message: string } | null) {
     this.deco?.clear();
     if (!err) return;

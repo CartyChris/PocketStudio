@@ -265,7 +265,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 /* ----- code ----- */
 .tabs { display: flex; gap: 2px; overflow-x: auto; flex: 1; min-width: 0; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
-.ftab { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: var(--muted); font-family: var(--mono); font-size: .82rem; white-space: nowrap; }
+.ftab { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: var(--muted); font-family: var(--mono); font-size: .82rem; white-space: nowrap; }
 .ftab.on { background: var(--panel-3); color: var(--text); }
 .ftab .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
 .editor-host { flex: 1 1 auto; min-height: 0; position: relative; overflow: hidden; background: var(--panel); }
@@ -280,7 +280,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .key[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); }
 @media (pointer: fine) and (min-width: 1000px) { .pane-code .keybar { display: none; } }
 .tree { list-style: none; margin: 10px 0 0; padding: 0; }
-.tree-dir { font-family: var(--mono); font-size: .78rem; color: var(--muted); padding: 10px 10px 4px; }
+.tree-dir { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 4px; border: 0; background: none; text-align: left; font-family: var(--mono); font-size: .82rem; color: var(--muted); overflow-wrap: anywhere; }
 .tree-row { display: flex; align-items: center; border-radius: 10px; }
 .tree-row.on { background: var(--accent-soft); }
 .tree-name { flex: 1; display: flex; align-items: center; gap: 10px; min-height: 42px; border: 0; background: none; text-align: left; font-family: var(--mono); font-size: .88rem; min-width: 0; }
