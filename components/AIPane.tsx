@@ -6,9 +6,11 @@ import { IconBtn, Menu } from './ui';
 import { RichText } from './RichText';
 import { get, set, setAI, useS } from '@/lib/studio/state';
 import { setPrefs, toast } from '@/lib/studio/actions';
-import { apply, clearChat, reject, stop } from '@/lib/studio/ai';
-import { askAI, stopAgent } from '@/lib/studio/agent';
+import { apply, canRetry, clearChat, reject, repair, retry, rewind, stop } from '@/lib/studio/ai';
+import { askAI, resend, say, stopAgent } from '@/lib/studio/agent';
 import { AgentPanel } from './AgentPanel';
+import { Delay, Offer, Queue, ResumeCard, Thought, UsageLine } from './AIStatus';
+import { usageText, type Usage } from '@/lib/ai/usage';
 import { ModelSheet, ProviderList, ProvidersSheet } from './AIProviders';
 import { providerById } from '@/lib/ai/providers';
 import { parseReply, type Change } from '@/lib/ai/protocol';
@@ -50,6 +52,7 @@ function Chat() {
   const provider = useS((s) => s.prefs.aiProvider);
   const autoApply = useS((s) => s.prefs.aiAutoApply);
   const agentOn = useS((s) => s.prefs.aiAgent);
+  const prefsSwitch = useS((s) => s.prefs.aiAutoSwitch);
   const picked = useS((s) => s.picked);
   const errors = useS((s) => s.errorsSinceRun);
   const [text, setText] = useState('');
@@ -61,11 +64,19 @@ function Chat() {
   }, []);
   const box = useRef<HTMLDivElement>(null);
   const imgIn = useRef<HTMLInputElement>(null);
-  const chat = project?.chat || [];
-  useEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; }, [chat.length, ai.stream.length > 0, ai.proposal]);
-  useEffect(() => { const el = box.current; if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) el.scrollTop = el.scrollHeight; }, [ai.stream]);
+  // The message box grows with its text through CSS (field-sizing). Firefox and older Safari do not know that yet and would show one line of a long message.
+  const msgBox = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { const e = msgBox.current; if (!e || CSS.supports('field-sizing', 'content')) return; e.style.height = 'auto'; e.style.height = e.scrollHeight ? e.scrollHeight + 'px' : ''; }, [text]);
+  const chat = project?.chat || [], total = usageText(project?.usage);
+  useEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; }, [chat.length, ai.stream.length > 0, ai.proposal, ai.offer]);
+  useEffect(() => { const el = box.current; if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) el.scrollTop = el.scrollHeight; }, [ai.stream, ai.notice, ai.queue, ai.agent]);
 
-  const go = (t = text) => { if (!t.trim() && !ai.images.length) return; const q = t || 'Use the attached image.'; void askAI(q); setText(''); };
+  const go = (t = text) => {
+    if (!t.trim() && !ai.images.length) return;
+    if (ai.busy) { if (steer && t.trim()) { say(t); setText(''); } return; }   // the agent reads it at its next step; a chat answer has to finish first
+    void askAI(t || 'Use the attached image.'); setText('');
+  };
+  const steer = ai.busy && !!ai.agent?.running;
   const fix = () => void askAI('', { fix: true });
   async function addImages(fl: FileList | null) {
     if (!fl) return;
@@ -85,8 +96,10 @@ function Chat() {
         <IconBtn icon="history" label="History" onClick={() => set({ sheet: 'history' })} disabled={!project} />
         <Menu label="AI options" items={[
           { label: autoApply ? 'Review changes before applying' : 'Apply changes automatically', icon: 'check', run: () => setPrefs({ aiAutoApply: !autoApply }) },
-          { label: 'Clear this conversation', icon: 'trash', run: clearChat, disabled: !chat.length },
-          { label: 'AI providers and keys', icon: 'key', run: () => set({ sheet: 'providers' }) }
+          { label: prefsSwitch ? 'Ask before changing provider' : 'Change provider by itself when one runs out', icon: 'spark', run: () => setPrefs({ aiAutoSwitch: !prefsSwitch }) },
+          { label: 'Clear this conversation', icon: 'trash', run: clearChat, disabled: !chat.length || ai.busy },
+          { label: 'AI providers and keys', icon: 'key', run: () => set({ sheet: 'providers' }) },
+          total ? { label: 'This project: ' + total, run: () => {}, disabled: true } : null
         ]} />
       </div>
       <div className="scroll chat" ref={box}>
@@ -97,15 +110,20 @@ function Chat() {
             <div className="chips">{(project && project.files['rom.json'] !== undefined ? IDEAS_CONSOLE : project && Object.keys(project.files).some((f) => isGameFile(f, Object.keys(project.files))) ? IDEAS_ROM : project && Object.keys(project.files).length ? IDEAS_EDIT : IDEAS_NEW).map((i) => <button key={i} type="button" className="chip" onClick={() => go(i)}>{i}</button>)}</div>
           </div>
         ) : null}
-        {chat.map((m, i) => <Bubble key={i} role={m.role} content={m.content} applied={m.applied} model={m.model} shot={m.shot} />)}
+        {chat.map((m, i) => <Bubble key={i} role={m.role} content={m.content} applied={m.applied} model={m.model} shot={m.shot} thought={m.thought} usage={m.usage} edit={ai.busy ? undefined : () => rewind(i)} />)}
         <AgentPanel />
         {ai.busy && !ai.agent ? (
           <div className="msg assistant live">
-            {live?.prose ? <RichText text={live.prose} /> : <p className="muted thinking">{ai.reasoning ? 'Thinking… ' + ai.reasoning.slice(-120) : 'Thinking…'}</p>}
+            {ai.reasoning ? <Thought text={ai.reasoning} live={!ai.stream} /> : null}
+            {live?.prose ? <RichText text={live.prose} /> : ai.reasoning || ai.notice || ai.offer ? null : <p className="muted thinking">Thinking…</p>}
             {live?.ops.length ? <div className="ops">{live.ops.map((o, k) => <span key={k} className={'op ' + (o.done ? 'done' : 'writing')}><Icon name={o.done ? 'check' : 'pencil'} size={14} />{o.path}{o.kind === 'file' && !o.done ? ' · ' + o.content.split('\n').length + ' lines' : ''}</span>)}</div> : null}
           </div>
         ) : null}
-        {ai.error ? <div className="note bad" role="alert">{ai.error}<button type="button" className="link" onClick={() => setAI({ error: null })}>Dismiss</button></div> : null}
+        <Delay /><Offer />
+        <Queue send={(t) => void askAI(t)} />
+        <ResumeCard />
+        {ai.error ? <div className="note bad" role="alert">{ai.error}{canRetry() ? <button type="button" className="link" onClick={() => void retry()}>Try again</button> : null}<button type="button" className="link" onClick={() => setAI({ error: null })}>Dismiss</button></div> : null}
+        {!ai.busy && !ai.error && !project?.agentRun && chat[chat.length - 1]?.role === 'user' ? <div className="note">This message got no answer.<button type="button" className="link" onClick={() => void resend()}>Send it again</button></div> : null}
         {ai.proposal ? <Review changes={ai.proposal} cut={ai.cut} /> : null}
       </div>
       <form className="composer" onSubmit={(e) => { e.preventDefault(); go(); }}>
@@ -118,12 +136,13 @@ function Chat() {
         ) : null}
         <div className={'composer-box' + (ai.busy ? ' busy' : '')}>
           <button type="button" className={'agent-toggle' + (agentOn ? ' on' : '')} aria-pressed={agentOn} disabled={ai.busy} title={agentOn ? 'Agent: works in steps, builds, plays and checks' : 'Chat: answers once, you review the changes'} onClick={() => setPrefs({ aiAgent: !agentOn })}>{agentOn ? 'Agent' : 'Chat'}</button>
-          <IconBtn icon="image" label="Attach a screenshot or sketch" onClick={() => imgIn.current?.click()} />
+          {steer ? null : <IconBtn icon="image" label="Attach a screenshot or sketch" onClick={() => imgIn.current?.click()} />}
           <input ref={imgIn} type="file" accept="image/*" multiple hidden onChange={(e) => { addImages(e.target.files); e.target.value = ''; }} />
-          <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder={picked ? 'What should change about this element?' : project ? 'Ask for a change…' : 'Describe an app…'} aria-label="Message the AI"
+          <textarea ref={msgBox} rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder={steer ? 'Tell the AI something…' : picked ? 'What should change about this element?' : project ? 'Ask for a change…' : 'Describe an app…'} aria-label="Message the AI"
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); go(); } }}
             onPaste={(e) => { const f = Array.from(e.clipboardData.files).filter((x) => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); const dt = new DataTransfer(); f.forEach((x) => dt.items.add(x)); addImages(dt.files); } }} />
-          {ai.busy ? <IconBtn icon="stop" label="Stop" onClick={() => { stop(); stopAgent(); }} tone="danger" /> : <button type="submit" className="send" aria-label="Send" disabled={!text.trim() && !ai.images.length}><Icon name="send" size={18} /></button>}
+          {ai.busy ? <IconBtn icon="stop" label="Stop" onClick={() => { stop(); stopAgent(); }} tone="danger" /> : null}
+          {!ai.busy || (steer && text.trim()) ? <button type="submit" className="send" aria-label={steer ? 'Send to the working AI' : 'Send'} disabled={!text.trim() && !ai.images.length}><Icon name="send" size={18} /></button> : null}
         </div>
       </form>
     </>
@@ -139,15 +158,17 @@ async function shrink(f: File): Promise<string> {
   return c.toDataURL('image/jpeg', 0.85);
 }
 
-function Bubble({ role, content, applied, model, shot }: { role: string; content: string; applied?: string; model?: string; shot?: string }) {
+function Bubble({ role, content, applied, model, shot, thought, usage, edit }: { role: string; content: string; applied?: string; model?: string; shot?: string; thought?: string; usage?: Usage; edit?: () => void }) {
   const parsed = useMemo(() => (role === 'assistant' ? parseReply(content) : null), [role, content]);
-  if (role === 'user') return <div className="msg user"><RichText text={content} /></div>;
+  if (role === 'user') return <div className="msg user"><RichText text={content} />{edit ? <button type="button" className="ai-edit" aria-label={'Edit and send again: ' + content.slice(0, 60)} onClick={edit}><Icon name="pencil" size={14} />Edit</button> : null}</div>;
   return (
     <div className="msg assistant">
+      {thought ? <Thought text={thought} /> : null}
       {parsed!.prose ? <RichText text={parsed!.prose} /> : null}
       {shot ? <img className="msg-shot" src={shot} alt="Last thing the AI saw" /> : null}
       {parsed!.ops.length ? <div className="ops">{parsed!.ops.map((o, k) => <span key={k} className="op done"><Icon name={o.kind === 'delete' ? 'trash' : o.kind === 'edit' ? 'pencil' : 'files'} size={14} />{o.path}</span>)}</div> : null}
       <div className="msg-meta">{applied ? <span className="ok">Applied</span> : parsed!.ops.length ? <span>Not applied</span> : null}{model ? <span>{model}</span> : null}</div>
+      <UsageLine usage={usage} />
     </div>
   );
 }
@@ -180,6 +201,7 @@ function Review({ changes, cut }: { changes: Change[]; cut: boolean }) {
       </ul>
       <div className="row end">
         <button type="button" className="btn ghost" onClick={reject}>Discard</button>
+        {changes.some((c) => c.problems.some((p) => /did not match/.test(p))) ? <button type="button" className="btn" onClick={() => void repair([...on])}><Icon name="wand" size={18} />{n ? 'Apply, then fix the rest' : 'Ask again for these edits'}</button> : null}
         <button type="button" className="btn primary" disabled={!n} onClick={() => apply([...on])}><Icon name="check" size={18} />Apply {n} change{n === 1 ? '' : 's'}</button>
       </div>
     </div>

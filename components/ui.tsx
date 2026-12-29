@@ -45,7 +45,7 @@ export function DialogHost() {
   useEffect(() => {
     if (!d) return;
     setVal(d.input?.value ?? '');
-    setTimeout(() => { const el = input.current; if (el) { el.focus(); el.select?.(); } else document.querySelector<HTMLButtonElement>('.dialog .primary, .dialog .danger')?.focus(); }, 20);
+    setTimeout(() => { const el = input.current; if (el) { el.focus(); el.select?.(); } else document.querySelector<HTMLButtonElement>(d.careful ? '.dialog .ghost' : '.dialog .primary, .dialog .danger')?.focus(); }, 20);
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') get().dialog?.resolve(null); };
     addEventListener('keydown', k);
     return () => removeEventListener('keydown', k);
@@ -118,7 +118,7 @@ export function Menu({ icon = 'more', label, items, align = 'right' }: { icon?: 
     const off = (e: Event) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
     document.addEventListener('pointerdown', off); addEventListener('keydown', k);
-    setTimeout(() => ref.current?.querySelector<HTMLButtonElement>('.menu button')?.focus(), 10);
+    setTimeout(() => { ref.current?.querySelector('.menu')?.scrollIntoView({ block: 'nearest' }); ref.current?.querySelector<HTMLButtonElement>('.menu button')?.focus(); }, 10);
     return () => { document.removeEventListener('pointerdown', off); removeEventListener('keydown', k); };
   }, [open]);
   return (

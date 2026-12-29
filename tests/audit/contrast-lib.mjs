@@ -108,7 +108,7 @@ export async function auditTheme(browser, base, themeId, opts = {}) {
   const run = async (where) => { await page.waitForTimeout(150); const r = await page.evaluate(walker); out.push({ where, ...r }); };
   await run('projects');
   // open the creative sheets from the home screen, then close them
-  for (const [name, label] of [['Sound Lab', 'Sound Lab'], ['Pixel Studio', 'Pixel Studio']]) {
+  for (const [name, label] of [['Sound Lab', 'Sound Lab'], ['Tune Lab', 'Tune Lab'], ['Pixel Studio', 'Pixel Studio'], ['Level Studio', 'Level Studio']]) {
     const card = page.locator('.make-card', { hasText: name }).first();
     if (await card.count()) { await card.click(); await page.waitForTimeout(250); await run('sheet ' + label); await page.keyboard.press('Escape'); await page.waitForTimeout(150); }
   }
@@ -142,7 +142,7 @@ export async function auditTheme(browser, base, themeId, opts = {}) {
     await page.locator('.nav-btn', { hasText: 'Projects' }).first().click(); await page.waitForTimeout(300);
   }
   // make a project so Code / Preview / AI have content
-  await page.locator('.tpl').first().click();
+  await page.locator('.tpl', { hasText: 'Blank page' }).first().click();
   await page.waitForTimeout(600);
   for (const [label, id] of VIEWS) {
     await page.locator('.nav-btn', { hasText: label }).first().click();

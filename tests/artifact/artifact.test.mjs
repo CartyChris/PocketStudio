@@ -68,7 +68,7 @@ test('boots under the artifact rules, fills the screen, self-check passes, termi
   // The viewer does not open an artifact's own files in a tab: licence texts are shown in the page.
   await page.click('.pane-settings a:text-is("mgba")'); assert.match(await page.locator('.licence pre').innerText(), /Mozilla Public License/); await page.click('.licence button'); assert.equal(await page.locator('.licence').count(), 0);
   assert.equal(await page.locator('.forge-mic').count(), 0, 'no microphone button where the microphone is never allowed');
-  await page.click('.nav-btn:has-text("Terminal")');
+  await page.click('.nav-btn:has-text("Terminal")'); await page.waitForSelector('.pane-terminal h2');
   assert.match(await page.locator('.pane-terminal').innerText(), /not part of the Claude artifact version/);
   assert.deepEqual(errors, []);
   await page.context().close();
@@ -94,7 +94,7 @@ test('games: NES and GBA start in PocketCore, a mod is applied, and EmulatorJS s
 test('Python runs in the preview with Pyodide handed over as project files', { skip, timeout: 120000 }, async () => {
   const { page, errors } = await open();
   await page.click('.tpl:has-text("Python")');
-  await page.waitForFunction(() => /Shortest path/.test(document.querySelector('.pane-preview iframe.frame')?.contentDocument?.body?.innerText || ''), null, { timeout: 90000 }).catch(() => {});
+  await page.frameLocator('.pane-preview iframe.frame').locator('#out', { hasText: 'Shortest path' }).waitFor({ timeout: 90000 }).catch(() => {});
   const out = await page.frameLocator('.pane-preview iframe.frame').locator('#out').innerText();
   assert.match(out, /Shortest path: \d+ cells/);
   assert.deepEqual(errors, []);
@@ -205,7 +205,7 @@ test('AI test sees a web page under the artifact rules', { skip, timeout: 90000 
   await page.locator('.pt-report, .pt-error').first().waitFor({ timeout: 60000 });
   assert.equal(await page.locator('.pt-error').count(), 0, (await page.locator('.pt-error').allInnerTexts()).join());
   const { shot, prompt } = await page.evaluate(() => ({ shot: window.__shot, prompt: window.__prompt }));
-  const { writeFileSync } = await import('node:fs');
+  const { writeFileSync, mkdirSync } = await import('node:fs'); mkdirSync(join(root, 'tests', '.out'), { recursive: true });
   writeFileSync(join(root, 'tests', '.out', 'artifact-seen-web.png'), Buffer.from(shot.split(',')[1], 'base64'));
   assert.doesNotMatch(prompt, /only approximate/);
   assert.match(prompt, /Tap me/);
@@ -275,7 +275,8 @@ test('what the viewer refuses has a stand-in: alert, downloads, data: addresses,
 
 test('a package that cannot be downloaded is named in the error', { skip, timeout: 60000 }, async () => {
   const { page, errors } = await open(); await page.route('**/cdn.jsdelivr.net/**', (r) => r.abort());
-  await page.click('.tpl:has-text("React + TypeScript")'); await waitLog(page, /src\/main\.tsx did not start, because a package could not be downloaded: .*react-dom\/client/, 30000);
+  await page.click('.tpl:has-text("React + TypeScript")'); await page.frameLocator('.pane-preview iframe.frame').locator('#root .list li').first().waitFor({ timeout: 30000 });   // React itself is part of the studio
+  await page.click('.nav-btn:has-text("Projects")'); await page.click('.tpl:has-text("3D scene")'); await waitLog(page, /did not start, because a package could not be downloaded: .*three/, 30000);
   assert.deepEqual(errors, []); await page.context().close();
 });
 

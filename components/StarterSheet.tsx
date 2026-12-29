@@ -5,10 +5,10 @@ import { Sheet } from './ui';
 import { Icon } from './icons';
 import { createFromStarter, createFromTemplate, toast } from '@/lib/studio/actions';
 import { set, useS } from '@/lib/studio/state';
+import { SYSTEMS } from '@/lib/core/home';
 import { compilerMB, starterIndex, systemName, type StarterSystem } from '@/lib/studio/starters';
 
 const ORDER = ['snes', 'genesis', 'nes', 'gbc', 'ps1', 'n64', 'gb', 'sms', 'gg', 'pce', 'lynx', 'a7800'];
-const SHORT: Record<string, string> = { snes: 'SNES', genesis: 'Genesis', nes: 'NES', gbc: 'Game Boy Color', ps1: 'PlayStation', n64: 'N64', gb: 'Game Boy', sms: 'Master System', gg: 'Game Gear', pce: 'PC Engine', lynx: 'Lynx', a7800: 'Atari 7800' };
 const KIND: Record<string, string> = { platformer: 'Platformer', puzzle: 'Puzzle', racing: 'Racing', shmup: 'Shooter', sports: 'Sports' };
 
 export function StarterSheet() {
@@ -24,7 +24,7 @@ export function StarterSheet() {
         <div className="st-tabs" role="group" aria-label="Console">
           <button type="button" className="chip" onClick={() => { set({ sheet: null }); void createFromTemplate('make-gba'); }}>Game Boy Advance</button>
           <button type="button" className="chip" onClick={() => { set({ sheet: null }); void createFromTemplate('make-nds'); }}>Nintendo DS</button>
-          {(list || []).map((s) => <button key={s.system} type="button" className={'chip' + (s.system === sys ? ' on' : '')} aria-pressed={s.system === sys} onClick={() => setSys(s.system)}>{SHORT[s.system] || s.system}</button>)}
+          {(list || []).map((s) => <button key={s.system} type="button" className={'chip' + (s.system === sys ? ' on' : '')} aria-pressed={s.system === sys} onClick={() => setSys(s.system)}>{SYSTEMS[s.system] || s.system}</button>)}
         </div>
         {error ? <p className="note bad" role="alert">{error}</p> : null}
         {!list && !error ? <p className="muted">Loading games…</p> : null}

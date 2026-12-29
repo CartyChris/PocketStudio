@@ -2,7 +2,7 @@
    targets, generates the host page. Each runtime is a small pluggable node:
    detect -> page. HTML pages go through the assembler unchanged. */
 import { ARTIFACT } from '../core/env';
-import { ENTRY, extOf, isBin, type FileMap } from '../core/paths';
+import { ENTRY, extOf, fileMark, isBin, type FileMap } from '../core/paths';
 import { byId, isGameFile, systemForPath } from '../emu/systems';
 import { wasmPage } from '../engines/wasi';
 import { detectEngine } from '../engines/detect';
@@ -177,7 +177,7 @@ export function markdownPage(bodyHtml: string): string {
 
 
 export function mediaPage(path: string): string {
-  const e = extOf(path), u = '__PFURL__(' + path + ')', name = esc(path);
+  const e = extOf(path), u = fileMark(path), name = esc(path);
   let el = '';
   if (/^(png|jpe?g|gif|webp|avif|bmp|ico|svg)$/.test(e)) el = '<img src="' + u + '" alt="' + name + '" style="max-width:100%;image-rendering:auto">';
   else if (/^(mp3|wav|ogg|oga|m4a|flac)$/.test(e)) el = '<audio controls autoplay src="' + u + '" style="width:min(520px,100%)"></audio>';

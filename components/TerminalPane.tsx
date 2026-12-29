@@ -7,9 +7,10 @@ import '@xterm/xterm/css/xterm.css';
 import { Icon } from './icons';
 import { IconBtn, Menu } from './ui';
 import { get, set, useS } from '@/lib/studio/state';
-import { checkpoint, flushSave, replaceFiles, toast } from '@/lib/studio/actions';
+import { secure, flushSave, replaceFiles, toast } from '@/lib/studio/actions';
 import { connectAny, FileBridge, type AnyEndpoint, type Connection } from '@/lib/terminal/client';
 import { addFiles } from '@/lib/import/archive';
+import { onto } from '@/lib/core/filetree';
 import { isBin } from '@/lib/core/paths';
 import { Store } from '@/lib/core/store';
 import { readPackageJson } from '@/lib/preview/runtimes';
@@ -204,9 +205,10 @@ function Term({ box, onEnd }: { box: Box; onEnd(): void }) {
       // Only changed or new files are taken; files deleted in the sandbox stay in the project.
       const enc = new TextEncoder(), changed = got.filter((f) => { const e = p.files[f.path]; if (e === undefined) return true; if (isBin(e)) return e.size !== f.bytes.length; const t = enc.encode(e); return t.length !== f.bytes.length || t.some((x, k) => x !== f.bytes[k]); });
       if (!changed.length) { toast('Already up to date.'); setSyncing(''); return; }
-      await checkpoint('Before pulling from the terminal');
-      const r = await addFiles(p.files, changed);
-      replaceFiles(r.files);
+      if (!(await secure('Before pulling from the terminal'))) { setSyncing(''); return; }
+      const now = () => { const x = get().project; if (x?.id !== p.id) throw new Error('another project was opened.'); return x.files; };
+      const before = { ...now() }, r = await addFiles(before, changed);
+      replaceFiles(onto(now(), before, r.files));
       toast('Pulled ' + changed.length + ' changed file' + (changed.length > 1 ? 's' : '') + (truncated ? ' (list truncated)' : '') + '.', 'ok');
     } catch (e) { toast('Download failed: ' + (e as Error).message, 'bad'); }
     setSyncing('');

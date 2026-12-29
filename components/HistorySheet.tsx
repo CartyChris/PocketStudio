@@ -42,7 +42,7 @@ export function HistorySheet() {
     <Sheet id="history" title="History" wide>
       <div className="row">
         <p className="muted small grow">Checkpoints are saved before every AI change, restore, import and delete (last 30 kept).</p>
-        <button type="button" className="btn small" onClick={async () => { await checkpoint('Saved by hand'); load(); toast('Checkpoint saved.', 'ok'); }}><Icon name="plus" size={16} />Save now</button>
+        <button type="button" className="btn small" onClick={async () => { if (await checkpoint('Saved by hand')) toast('Checkpoint saved.', 'ok'); load(); }}><Icon name="plus" size={16} />Save now</button>
       </div>
       {!snaps ? <p className="muted">Loading…</p> : !snaps.length ? <p className="muted">No checkpoints yet.</p> : (
         <ol className="timeline">

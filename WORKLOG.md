@@ -153,3 +153,41 @@ Not verified: real Unity and Godot exports were not available, real iPhone, the 
 - The live test found what mocks could not: every EmulatorJS game stopped in browsers without MediaRecorder; its touch buttons stay hidden when maxTouchPoints is 0; the offline cache missed whatever loaded before the service worker took over, and could pair a new deployment with old vendor files (now one cache per deployment). Also: a zero-core bug in scripts/build-assets.mjs, and a closing emulator's error landing in the next game's log.
 - From here the Vercel connection cannot see the project, so environment variables (PF_ACCESS_CODE, PF_FREE_AI_KEY) are set by hand in Vercel.
 - Still not verified: a live model driving the agent, a real iPhone, the cloud terminal on Vercel (needs PF_ACCESS_CODE), sound by ear, Firefox.
+
+## 2026-12-29 overnight upgrade
+Branch upgrade/overnight-dec29, built in parts by several workers and merged. Nothing was installed on the build machine: unit tests ran on plain Node there, everything else on GitHub.
+
+Built:
+- Safekeeping: Recently deleted (30 days), a revision check in the same IndexedDB transaction as each save, tabs that tell each other, destructive steps that stop when their checkpoint cannot be saved, one-file backup and restore.
+- AI: Claude (native Messages API) and OpenAI with the visitor's own key; cut-off replies continued in up to four parts; one retry policy with countdowns and stall limits (75 s for the first token, 45 s between); going on with another provider; token counts; agent runs that survive a closed page; messages to the agent while it works.
+- Preview: stand-ins for sessionStorage, cookies, history and IndexedDB; endless-loop guard; structured console, network list, live CSS, performance strip, pictures, clips, screen sizes.
+- Player: remapping, turbo, two players, touch layout, six slots, typed cheats, picture shapes, eight palettes, clips, a menu for keyboard and screen reader.
+- New tools: Level Studio (with the template Level pack platformer) and Tune Lab. Six more templates: Deep Below, Night Circuit, Hold the Hill, Pocket Synth, Where It Goes, Slides from text. React without the internet.
+- Sharing: link, own QR encoder, files, save to GitHub.
+- First screen and workspace: projects first with pictures, grouped templates, a welcome; dividers, three columns, search in all files, tabs, shortcuts.
+- Faster start: the labs, sheets, AI, Terminal and Settings, the templates' files, the page builder with its parser, and the ZIP and Markdown libraries are fetched when first needed, and one by one in quiet moments after the start. By a count of the imports the first screen's own source went from about 1.6 MB plus 480 KB of template files to about 540 KB (source text with styles, before minifying). The real download, measured on GitHub at commit 7a3db2e: 252.9 kB of JavaScript, gzipped, in 13 files (the whole studio: 1,365 kB). The version before was not measured.
+
+Decisions:
+- The preview sandbox stays closed. Missing browser features get stand-ins, never allow-same-origin.
+- A shared link asks first and never runs by itself, also with run on edit on. The GitHub token stays in the browser and goes to api.github.com only; branches are never forced.
+- A backup names every field it writes, so keys cannot come along. A restore never replaces a project.
+- When a provider runs out, changing by itself is off by default and never picks a paid provider.
+- Later parts do not use React.lazy: it keeps a failed download for good and shows its placeholder for a moment even when the part is already there. components/later.tsx does the same job with "Try again"; after a second failure it offers to reload, because some browsers remember a failed file.
+- No fetching ahead with data saving on or on a slow connection. Only Chromium tells, so Safari and Firefox always fetch ahead.
+- The size check fails above 273 kB: the first measured size plus 8%. The repository variable PF_FIRST_KB replaces that.
+
+Faults found by tests:
+- The first message to the AI in a new project stayed out of the chat. Reloading while the AI worked was recorded as a problem. Closing the page within a moment of a step lost the run.
+- Deleting the open project and opening another left the code view blank until a reload.
+- A shell's exit code was sometimes reported as 0. Errors of the loop guard and logged errors showed no file of the person's own.
+- Player: Shift+Tab got stuck in the menu, and without a graphics chip the game crawled. Level Studio, Sound Lab, Pixel Studio and the bars ran off the side at some widths.
+- IndexedDB connections that Safari drops were not opened again.
+- Going to another view while a template was on its way was undone when the project opened (since the faster start). tests/artifact failed on it in one of two runs.
+- A reload within seconds of the last edits could still lose them all: the browser can call off a closing page's writes to IndexedDB. The unsaved version now also goes to localStorage, which takes it in at once (up to 2 MB of text).
+- Two runs close together could leave the first page in the preview and say after 8 seconds that the frame did not start: a page being written ends the loading of the next one. Loads are numbered now, and one that was ended is done again. The AI test said "Found problems" and "No problems seen" at once when there were only console errors; it lists them now.
+
+State of the tests on GitHub at commit 7a3db2e: every job passes. Unit 472, and three more since (9 skipped in `check` for want of the Rust fixtures, none in `preview`), Firefox 26 of 26, WebKit 26 of 26, and the faster start's two browser tests. The React Native web test skips itself there, because react-native-web is not installed.
+
+Not verified:
+- The faster start in Firefox and Safari with a failed download or without a connection: tests/e2e/faststart.test.mjs runs in Chromium only.
+- A live key of any provider, saving to the real GitHub from the share sheet, a real phone, a real MIDI keyboard or gamepad, real consoles, sound by ear.

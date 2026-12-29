@@ -11,15 +11,15 @@
    These functions are serialised with Function.prototype.toString, so they
    must be self-contained: no imports, no closures over module scope. */
 
-export const BRIDGE_MARK = 'pf-bridge-v3';
-export const LOADER_MARK = 'pf-loader-v3';
+export { BRIDGE_MARK, LOADER_MARK } from './marks';
 
 /** The loader document assigned to iframe.srcdoc. */
-export function loaderHtml(): string {
-  return '<!doctype html><html><head><meta charset="utf-8"><script>(' + pfLoader.toString() + ')();<\/script></head><body></body></html>';
+/** @param id says which load this is, so its answer is not mistaken for another's */
+export function loaderHtml(id = 0): string {
+  return '<!doctype html><html><head><meta charset="utf-8"><script>(' + pfLoader.toString() + ')(' + id + ');<\/script></head><body></body></html>';
 }
 
-function pfLoader() {
+function pfLoader(id: number) {
   'use strict';
   var MARK = 'pf-loader-v3';
   var parentWin = window.parent;
@@ -31,7 +31,7 @@ function pfLoader() {
     var files = d.files || {}, urls: Record<string, string> = Object.create(null), pending: string[] = [];
     var PH = /__PFURL__\(([^)]*)\)/g;
     function sub(text: string) {
-      return text.replace(PH, function (_m: string, p: string) { return urls[p] || ('https://pocketforge.invalid/missing/' + encodeURIComponent(p)); });
+      return text.replace(PH, function (_m: string, p: string) { p = p.replace(/%29/g, ')'); return urls[p] || ('https://pocketforge.invalid/missing/' + encodeURIComponent(p)); });
     }
     // Pass 1: files with no placeholders. Pass 2+: files that reference others.
     Object.keys(files).forEach(function (p) {
@@ -43,7 +43,7 @@ function pfLoader() {
       var next: string[] = [];
       pending.forEach(function (p) {
         var f = files[p], ok = true;
-        f.text.replace(PH, function (m: string, q: string) { if (!urls[q] && files[q] && pending.indexOf(q) >= 0) ok = false; return m; });
+        f.text.replace(PH, function (m: string, q: string) { q = q.replace(/%29/g, ')'); if (!urls[q] && files[q] && pending.indexOf(q) >= 0) ok = false; return m; });
         if (ok || pass === 5) urls[p] = URL.createObjectURL(new Blob([sub(f.text)], { type: f.type }));
         else next.push(p);
       });
@@ -54,7 +54,7 @@ function pfLoader() {
     document.write(sub(String(d.html || '')));
     document.close();
   });
-  parentWin.postMessage({ __pf: MARK, type: 'loader-ready' }, '*');
+  parentWin.postMessage({ __pf: MARK, type: 'loader-ready', id: id }, '*');
 }
 
 /* Resolves project paths at runtime: fetch(), XMLHttpRequest, Image / Audio /
@@ -98,7 +98,7 @@ export function pfAssets(cfg: any, urls: Record<string, string>) {
       return URL.createObjectURL(new Blob([bytes], { type: head.split(';')[0] }));
     } catch (e) { return null; }
   }
-  (window as any).__pfUrlFor = urlFor;
+  (window as any).__pfUrlFor = urlFor; (window as any).__pfPath = toPath;
   var nativeFetch = window.fetch;
   if (nativeFetch) {
     window.fetch = function (this: any, input: any, init?: any) {
@@ -149,10 +149,11 @@ export function pfAssets(cfg: any, urls: Record<string, string>) {
   }
   if (W.Worker) {
     var NativeWorker = W.Worker;
-    var Wk: any = function Worker(src: any, opts?: any) { return new NativeWorker(urlFor(src) || src, opts); };
+    var Wk: any = function Worker(src: any, opts?: any) { var u = urlFor(src), k = u && urls['@w/' + reverse[u]]; var made = new NativeWorker(k || u || src, opts); if (W.__pfWorkerError) made.addEventListener('error', W.__pfWorkerError); return made; };
     Wk.prototype = NativeWorker.prototype;
     W.Worker = Wk;
   }
+  if (W.Worklet) { var addModule = W.Worklet.prototype.addModule; W.Worklet.prototype.addModule = function (src: any, opts: any) { return addModule.call(this, urlFor(src) || src, opts); }; }
   // Nor may a Claude artifact load a stylesheet from a blob: address. One added by a script is read and put in the page as <style> instead.
   if (cfg.hosted) ['appendChild', 'insertBefore'].forEach(function (k) {
     var add = (Node.prototype as any)[k];
@@ -168,91 +169,58 @@ export function pfAssets(cfg: any, urls: Record<string, string>) {
   // srcset and CSS set from scripts are the documented gaps.
 }
 
-/* Preview-only: console + error capture with file:line, localStorage shim,
-   IndexedDB fallback notice, link navigation between pages, screenshot. */
-export function pfBridge(cfg: any) {
+/** Chrome names a script by its sourceURL ("pf:js/app.js") in errors and stacks; Safari, and Firefox in error events, by its
+    blob: address. This gives such text the names, so one way of reading them works everywhere. Our own runtime keeps its address. */
+export function pfNames(): (text: any) => string {
+  var reverse: Record<string, string> = (window as any).__pfReverse || {};
+  return function (text: any) { return String(text || '').replace(/blob:[^\s()]+?(?=:\d+:\d|$)/g, function (u: string) { var p = reverse[u]; return p && p.indexOf('@rt/') !== 0 ? 'pf:' + p.replace(/^@[cmw]\//, '') : u; }); };
+}
+
+/* Preview-only: error capture with file:line, link navigation between pages,
+   element picker. Storage and history: shims.ts. Console: devtools.ts. */
+export function pfBridge(cfg: any, con: any, tools: any, names: (text: any) => string) {
   'use strict';
   var MARK = 'pf-bridge-v3';
   var parentWin = window.parent, page = cfg.page || 'index.html';
   var reverse: Record<string, string> = (window as any).__pfReverse || {};
-  var kv: Record<string, string> = Object.create(null);
-  function setKv(k: string, v: string) { Object.defineProperty(kv, k, { value: v, enumerable: true, writable: true, configurable: true }); }
-  var init = cfg.kv || {};
-  Object.keys(init).forEach(function (k) { if (typeof init[k] === 'string') setKv(k, init[k]); });
   function post(msg: any) { try { msg.__pf = MARK; parentWin.postMessage(msg, '*'); } catch (e) { /* closed */ } }
-  function fmt(a: any): string {
-    try {
-      if (typeof a === 'string') return a;
-      if (a instanceof Error) return a.stack || (a.name + ': ' + a.message);
-      if (a && typeof a === 'object') { var s = JSON.stringify(a, null, 0); return s && s.length > 2000 ? s.slice(0, 2000) + '…' : s; }
-      return String(a);
-    } catch (e) { return '[unprintable value]'; }
-  }
   function fileOf(filename: string): string | null {
-    if (!filename) return null;
+    filename = names(filename); if (!filename) return null;
     if (filename.indexOf('pf:') === 0) return filename.slice(3);
     if (reverse[filename]) return reverse[filename];
     if (/^about:srcdoc/.test(filename)) return page;
     return null;
   }
   function locOf(filename: string, line: number, col: number, stack?: string) {
-    var f = fileOf(filename), m;
-    if (f && line > 0) return { file: f, line: line | 0, col: col | 0 };
-    if (stack && (m = /pf:([^\s:()]+):(\d+):(\d+)/.exec(String(stack)))) return { file: m[1], line: +m[2], col: +m[3] };
+    stack = names(stack); var f = fileOf(filename), m, re = /pf:([^\s:()]+):(\d+):(\d+)/g;
+    if (f && f.indexOf('@rt/') !== 0 && line > 0) return { file: f, line: line | 0, col: col | 0 };
+    // Thrown by our own runtime (the endless-loop guard): the first place in the user's code is further down the stack.
+    while (stack && (m = re.exec(stack))) if (m[1].indexOf('@rt/') !== 0) return { file: m[1], line: +m[2], col: +m[3] };
     return null;
   }
-  function emit(level: string, args: ArrayLike<any>) {
-    var parts: string[] = [], loc: any = null;
-    for (var i = 0; i < args.length; i++) {
-      parts.push(fmt(args[i]));
-      if (!loc && args[i] instanceof Error) loc = locOf('', 0, 0, args[i].stack);
-    }
-    var text = parts.join(' ');
-    if (text.length > 8000) text = text.slice(0, 8000) + ' …';
-    var msg: any = { type: 'console', level: level, text: text };
-    if (loc) { msg.file = loc.file; msg.line = loc.line; msg.col = loc.col; }
-    post(msg);
-  }
-  ['log', 'info', 'warn', 'error', 'debug'].forEach(function (lv) {
-    var orig = (console as any)[lv];
-    (console as any)[lv] = function () {
-      try { emit(lv === 'debug' || lv === 'info' ? 'log' : lv, arguments); } catch (e) { /* ignore */ }
-      try { if (orig) orig.apply(console, arguments); } catch (e) { /* ignore */ }
-    };
-  });
   window.addEventListener('error', function (ev: any) {
     if (ev.target && ev.target !== window && ev.target.tagName) {
       var t = ev.target, ref = t.getAttribute('src') || t.getAttribute('href') || '';
       var rp = reverse[ref] || (ref.indexOf('blob:') === 0 ? '(project file)' : ref);
       var own = /^@[a-z]+\//.test(rp) ? rp.replace(/^@[a-z]+\//, '') : '', packages: string[] = cfg.packages || [];
-      if (own && t.tagName === 'SCRIPT' && t.type === 'module' && packages.length) post({ type: 'error', text: own + ' did not start, because a package could not be downloaded: ' + packages.slice(0, 6).join(', ') + '. Check the connection, and that the package name and version exist.' });
-      else post({ type: 'error', text: 'Could not load <' + t.tagName.toLowerCase() + '> ' + (own || rp) });
+      if (own && t.tagName === 'SCRIPT' && t.type === 'module' && packages.length) con.error(own + ' did not start, because a package could not be downloaded: ' + packages.slice(0, 6).join(', ') + '. Check the connection, and that the package name and version exist.', null);
+      else con.error('Could not load <' + t.tagName.toLowerCase() + '> ' + (own || rp), null);
       return;
     }
     if (/^ResizeObserver loop/.test(String(ev.message))) return;  // a scheduling notice from the browser, not a fault in the app
     var loc = locOf(ev.filename, ev.lineno, ev.colno, ev.error && ev.error.stack);
-    var msg: any = { type: 'error', text: String(ev.message || 'Error').replace(/^Uncaught /, '') };
-    if (loc) { msg.file = loc.file; msg.line = loc.line; msg.col = loc.col; }
-    post(msg);
+    con.error(String(ev.message || 'Error').replace(/^Uncaught /, ''), loc);
   }, true);
+  (window as any).__pfWorkerError = function (ev: any) {
+    con.error(String(ev.message || 'A worker could not start').replace(/^Uncaught /, '') + ' (in a worker)', locOf(ev.filename, ev.lineno, ev.colno));
+  };
   window.addEventListener('unhandledrejection', function (ev: any) {
     var r = ev.reason, loc = r && r.stack ? locOf('', 0, 0, r.stack) : null;
-    var msg: any = { type: 'error', text: 'Unhandled promise rejection: ' + fmt(r && r.message ? (r.name || 'Error') + ': ' + r.message : r) };
-    if (loc) { msg.file = loc.file; msg.line = loc.line; msg.col = loc.col; }
-    post(msg);
+    var what = ''; try { what = r && r.message ? (r.name || 'Error') + ': ' + r.message : r && typeof r === 'object' ? JSON.stringify(r).slice(0, 2000) : String(r); } catch (e) { what = 'a value that cannot be shown'; }
+    con.error('Unhandled promise rejection: ' + what, loc);
   });
   // Safari throws when a framed page asks for game controllers without permission, which stops a game loop that polls them. No controllers is the honest answer.
   try { if (navigator.getGamepads) navigator.getGamepads(); } catch (e) { try { Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: function () { return []; } }); } catch (x) { /* locked */ } }
-  var shim: any = {
-    getItem: function (k: any) { k = String(k); return Object.prototype.hasOwnProperty.call(kv, k) ? kv[k] : null; },
-    setItem: function (k: any, v: any) { k = String(k); v = String(v); setKv(k, v); post({ type: 'kv', op: 'set', key: k, value: v }); },
-    removeItem: function (k: any) { k = String(k); delete kv[k]; post({ type: 'kv', op: 'remove', key: k }); },
-    clear: function () { Object.keys(kv).forEach(function (k) { delete kv[k]; }); post({ type: 'kv', op: 'clear' }); },
-    key: function (i: number) { var ks = Object.keys(kv); return (i >= 0 && i < ks.length) ? ks[i] : null; }
-  };
-  Object.defineProperty(shim, 'length', { get: function () { return Object.keys(kv).length; } });
-  try { Object.defineProperty(window, 'localStorage', { configurable: true, get: function () { return shim; } }); }
-  catch (e) { post({ type: 'warn', text: 'Preview storage shim unavailable.' }); }
   // Inside a Claude artifact the browser refuses dialogs and downloads for the whole page. Dialogs get a stand-in that says so;
   // files a page wants to save go to the studio, which asks Claude to save them.
   if (cfg.hosted) {
@@ -288,10 +256,11 @@ export function pfBridge(cfg: any) {
     if (!a) return;
     var href = a.getAttribute('href') || '';
     if (/^javascript:/i.test(href)) return;
-    if (reverse[href]) return;                                   // blob link (downloads)
+    if (reverse[href] || a.hasAttribute('download') && /^(blob|data):/i.test(href)) return;   // a file of the project, or one the page made: saved, not opened
     e.preventDefault();
     if (href.charAt(0) === '#') {
       var id = decodeURIComponent(href.slice(1)), el = id ? (document.getElementById(id) || document.getElementsByName(id)[0]) : null;
+      if ((window as any).__pfHash) (window as any).__pfHash(href);   // hash routers listen for hashchange
       if (el && el.scrollIntoView) el.scrollIntoView(); else if (!id) window.scrollTo(0, 0);
       return;
     }
@@ -362,14 +331,39 @@ export function pfBridge(cfg: any) {
     document.addEventListener('pointermove', pick.move, true); document.addEventListener('click', pick.click, true);
     document.addEventListener('keydown', pick.key, true);
   }
+  // An edited stylesheet takes the place of the old one; the page keeps running. The old one stays until the new one is ready.
+  function swapCss(sheets: Record<string, string>) {
+    var urls = ((window as any).__pf || {}).urls || {};
+    Object.keys(sheets).forEach(function (path) {
+      var text = String(sheets[path]).replace(/__PFURL__\(([^)]*)\)/g, function (_m: string, p: string) { return urls[p.replace(/%29/g, ')')] || ''; });
+      Array.prototype.forEach.call(document.querySelectorAll('style[data-pf-file]'), function (s: any) { if (s.getAttribute('data-pf-file') === path) s.textContent = text; });
+      Array.prototype.forEach.call(document.querySelectorAll('link'), function (old: any) {
+        if (old.__pfOld || reverse[old.href] !== '@css/' + path) return;
+        var url = URL.createObjectURL(new Blob([text], { type: 'text/css' })), fresh = old.cloneNode(false), end = function () { if (old.parentNode) old.parentNode.removeChild(old); };
+        reverse[url] = '@css/' + path; old.__pfOld = true; fresh.href = url; fresh.onload = fresh.onerror = end; old.parentNode.insertBefore(fresh, old.nextSibling);
+      });
+    });
+  }
+  // The place in a long page survives a restart, unless the person has moved on already.
+  var goal = cfg.scroll, told = 0;
+  function there() { return !goal || Math.abs(window.scrollY - goal[1]) < 2; }
+  function restore() { if (goal && !there()) window.scrollTo({ left: goal[0], top: goal[1], behavior: 'instant' as ScrollBehavior }); if (there()) goal = null; }
+  if (goal) {
+    ['wheel', 'touchstart', 'keydown', 'pointerdown'].forEach(function (t) { window.addEventListener(t, function () { goal = null; }, { passive: true, capture: true }); });
+    document.addEventListener('DOMContentLoaded', restore); window.addEventListener('load', restore);
+    [60, 200, 500, 1200, 2500].forEach(function (ms) { setTimeout(function () { restore(); if (ms === 2500) goal = null; }, ms); });
+  }
+  window.addEventListener('scroll', function () { if (goal || told) return; told = window.setTimeout(function () { told = 0; post({ type: 'scroll', x: window.scrollX, y: window.scrollY }); }, 200); }, { passive: true });
   window.addEventListener('message', function (ev: any) {
     if (ev.source !== parentWin || !ev.data || ev.data.__pf !== MARK) return;
+    if (ev.data.type === 'css') { swapCss(ev.data.sheets || {}); return; }
     if (ev.data.type === 'pick') { if (ev.data.on) startPick(); else stopPick(); return; }
     if (ev.data.type === 'eval') {
       // Console input typed by the user in the studio. It runs here, in the sandbox.
-      try { var r = (0, eval)(String(ev.data.code)); emit('result', [r]); }
-      catch (err) { emit('error', [err]); }
+      var show = function (v: any) { con.emit('result', [v]); }, bad = function (x: any) { con.emit('error', [x]); };
+      try { var r = (0, eval)(String(ev.data.code)); if (r && typeof r.then === 'function') r.then(show, bad); else show(r); }
+      catch (err) { bad(err); }
     }
   });
-  post({ type: 'ready', sab: typeof SharedArrayBuffer !== 'undefined', idb: (function () { try { return !!indexedDB.open('pf-probe'); } catch (e) { return false; } })() });
+  post({ type: 'ready', sab: typeof SharedArrayBuffer !== 'undefined', idb: !!cfg.idb, rec: !!tools.rec });
 }

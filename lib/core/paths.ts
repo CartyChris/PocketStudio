@@ -98,6 +98,10 @@ export function resolveRef(fromPath: string, ref: string): string | null {
   return out.length ? out.join('/') : null;
 }
 
+/** Stands for the address a file gets in the preview frame or in an exported page. A name like "hero (1).png" must not end it early;
+    the loaders (preview/frame.ts, preview/exporter.ts) turn %29 back, and no path has a % of its own (cleanPath). */
+export const fileMark = (key: string): string => '__PFURL__(' + key.replace(/\)/g, '%29') + ')';
+
 /** Relative path from one file's folder to another file, for exports. */
 export function relativeFrom(fromPath: string, toPath: string): string {
   const a = dirOf(fromPath).split('/').filter(Boolean), b = toPath.split('/');

@@ -61,23 +61,82 @@ await safe('classic multi-file site', async () => {
   check('fetch() of a project JSON file', (await f.textContent('#out')) === 'n=7');
   check('<img> resolves to the stored Blob', (await f.$eval('#logo', (i) => i.naturalWidth)) === 24);
   check('CSS @import inlined and url() resolved', (await f.evaluate(() => [getComputedStyle(document.body).color, getComputedStyle(document.body).backgroundImage].join('|'))).startsWith('rgb(1, 2, 3)|url("blob:'));
-  const L = await logs();
+  // The frame sends its messages in batches, so they may arrive a moment after the page is ready.
+  const L = (await waitFor(async () => { const l = await logs(); return l.some((x) => x.loc === 'app.js:3') && l.some((x) => x.loc === 'index.html:12') && l; })) || await logs();
   check('external script error -> app.js:3', L.some((l) => l.loc === 'app.js:3'), JSON.stringify(L.filter((l) => l.level === 'error')));
   check('inline script error -> index.html:12 (page lines preserved)', L.some((l) => l.loc === 'index.html:12'));
   check('localStorage writes reach the studio', (await page.evaluate(() => window.H.kv())).k === 'v');
   await f.click('#sb'); await page.waitForTimeout(200);
-  check('unhandled form submit is held and noted', /form was submitted without preventDefault/.test(JSON.stringify(await logs())) && (await frame().$('#out')) !== null);
+  check('unhandled form submit is held and noted', !!(await waitFor(async () => /form was submitted without preventDefault/.test(JSON.stringify(await logs())))) && (await frame().$('#out')) !== null);
   await frame().click('#ab'); await page.waitForTimeout(150);
   check('link to a project page reports navigation', (await page.evaluate(() => window.H.nav())).includes('about.html'));
   await frame().click('#ex'); await page.waitForTimeout(150);
-  check('external link is blocked with a note', /Blocked a link to https:\/\/example\.com/.test(JSON.stringify(await logs())));
+  check('external link is blocked with a note', !!(await waitFor(async () => /Blocked a link to https:\/\/example\.com/.test(JSON.stringify(await logs())))));
   await page.evaluate(() => window.H.eval('6*7'));
   await page.waitForTimeout(150);
-  check('console REPL evaluates inside the sandbox', (await logs()).some((l) => l.level === 'result' && l.text === '42'));
+  check('console REPL evaluates inside the sandbox', !!(await waitFor(async () => (await logs()).some((l) => l.level === 'result' && l.text === '42'))));
   await page.evaluate(() => window.postMessage({ __pf: 'pf-bridge-v3', type: 'error', text: 'FORGED', file: 'app.js', line: 1 }, '*'));
   await page.waitForTimeout(100);
   check('messages forged by the studio window are ignored', !JSON.stringify(await logs()).includes('FORGED'));
   check('frame cannot reach the parent', await frame().evaluate(() => { try { return parent.document.title + 'LEAK'; } catch (e) { return 'blocked'; } }) === 'blocked');
+});
+
+await safe('storage, cookies, history, IndexedDB and popups inside the sandbox', async () => {
+  const files = { 'index.html': `<!doctype html><html><body><a id="h" href="#/two">two</a><p id="o"></p><script>
+var log = []; onpopstate = function (e) { log.push('pop ' + JSON.stringify(e.state)); }; onhashchange = function () { log.push('hash ' + location.hash); };
+sessionStorage.setItem('s', '1'); document.cookie = 'c=2; path=/'; localStorage.name = 'x';
+history.pushState({ n: 1 }, '', '/shop'); history.pushState({ n: 2 }, '', '/cart'); history.back();
+window.open('https://example.com/pop').focus();
+var r = indexedDB.open('db', 1); r.onupgradeneeded = function () { r.result.createObjectStore('s'); };
+r.onsuccess = function () { var t = r.result.transaction('s', 'readwrite'); t.objectStore('s').put({ a: 1 }, 'k'); t.oncomplete = function () { document.getElementById('o').textContent = [sessionStorage.s, document.cookie, localStorage.name].join('|'); }; };
+</script></body></html>` };
+  await page.evaluate((f) => window.H.run(f), files);
+  check('storage, cookies and IndexedDB answer', !!(await waitFor(async () => (await frame().textContent('#o')) === '1|c=2|x')), await frame().textContent('#o').catch(() => ''));
+  check('history.back() reports the earlier state', !!(await waitFor(async () => (await frame().evaluate(() => log.join())) === 'pop {"n":1}')), await frame().evaluate(() => log.join()));
+  await frame().click('#h');
+  check('a #link fires hashchange and shows in location.hash', !!(await waitFor(async () => (await frame().evaluate(() => log.includes('hash #/two') && location.hash === '#/two')))), await frame().evaluate(() => log.join()).catch((e) => e.message));
+  await frame().evaluate(() => { log = []; history.pushState(null, '', '#/three'); });
+  await page.waitForTimeout(150);
+  check('pushState with a # address is silent', (await frame().evaluate(() => location.hash + '|' + log.join())) === '#/three|', await frame().evaluate(() => location.hash + '|' + log.join()));
+  check('IndexedDB is kept with the project', !!(await waitFor(async () => Object.keys(await page.evaluate(() => window.H.kv())).some((k) => k.startsWith('@idb/')))));
+  check('window.open is offered to the studio', (await page.evaluate(() => window.H.outside())).includes('https://example.com/pop') && /Blocked a link to https:\/\/example\.com\/pop/.test(JSON.stringify(await logs())));
+});
+
+await safe('endless loops', async () => {
+  await page.evaluate((f) => window.H.run(f), { 'index.html': '<!doctype html><html><body><p id="o"></p><script src="hang.js"></script><script>document.getElementById("o").textContent = "alive"; new Worker("w.js").onmessage = function (e) { document.getElementById("o").textContent += e.data; };</script></body></html>', 'hang.js': 'let n = 0;\n\nwhile (n >= 0) n++;\n', 'w.js': 'let s = 0; for (let i = 0; i < 1000; i++) s += i; postMessage(" worker " + s);' });
+  check('an endless loop ends with an error that names the line', !!(await waitFor(async () => (await logs()).some((l) => l.loc === 'hang.js:3' && /This loop ran for 4 seconds/.test(l.text)), 15000)), JSON.stringify(await logs()));
+  check('the rest of the page and its worker still run', !!(await waitFor(async () => (await frame().textContent('#o')) === 'alive worker 499500')), await frame().textContent('#o').catch(() => ''));
+});
+
+await safe('console, network, performance, recording, live stylesheets', async () => {
+  const files = {
+    'index.html': '<!doctype html><html><head><link rel="stylesheet" href="a.css"></head><body><canvas id="c" width="64" height="48"></canvas><div id="tall" style="height:4000px"></div><script src="a.js"></script></body></html>',
+    'a.css': '#c{width:200px;height:150px}\nbody{color:rgb(1,1,1)}', 'data/list.json': '[1]',
+    'a.js': 'console.log({ a: [1, { b: new Map([["k", 2]]) }] });\nconsole.table([{ x: 1 }]);\nfor (let i = 0; i < 5; i++) console.warn("again");\nfetch("data/list.json?api_key=abc", { headers: { Authorization: "Bearer topsecret" } });\nfetch("data/lst.json").catch(() => {});\nlet n = 0; const g = document.getElementById("c").getContext("2d"); (function f() { g.fillStyle = n++ % 2 ? "red" : "blue"; g.fillRect(0, 0, 64, 48); requestAnimationFrame(f); })();\nfunction flood() { for (let i = 0; i < 50000; i++) console.log("f" + i); }'
+  };
+  await page.evaluate((f) => window.H.run(f, { keep: 'p1' }), files);
+  await waitFor(async () => (await logs()).length >= 3);
+  const L = await page.evaluate(() => window.H.entries());
+  check('objects arrive as trees with the line that logged them', L[0] && L[0].text === '{"a":[1,{"b":Map(1) {"k":2}}]}' && L[0].parts[0].t === 'o' && L[0].loc.file === 'a.js' && L[0].loc.line === 1, JSON.stringify(L[0]));
+  check('console.table and repeated lines', L[1] && L[1].kind === 'table' && L.filter((e) => e.text === 'again').reduce((n, e) => n + (e.n || 1), 0) === 5, JSON.stringify(L.slice(1)));
+  const N = await waitFor(async () => { const n = await page.evaluate(() => window.H.net()); return n.filter((e) => e.via === 'fetch').length === 2 && n; });
+  check('requests are listed: project file, and a missing one with a suggestion', !!N && N.some((e) => e.own === 'file' && e.url === 'data/list.json' && e.ok) && N.some((e) => e.own === 'missing' && /Did you mean data\/list\.json/.test(e.note)), JSON.stringify(N));
+  check('no headers or keys in the list', !/topsecret|abc/.test(JSON.stringify(N)));
+  await page.evaluate(() => window.H.perf(true));
+  const P = await waitFor(async () => (await page.evaluate(() => window.H.perfs())).at(-1), 4000); check('frame rate is measured', !!P && P.fps > 5 && P.worst > 0, JSON.stringify(P)); await page.evaluate(() => window.H.perf(false));
+  await frame().evaluate(() => { window.stay = 1; scrollTo(0, 900); }); await page.waitForTimeout(400);
+  check('a stylesheet edit is swapped in', await page.evaluate(() => window.H.swapCss({ 'a.css': '#c{width:200px;height:150px}\nbody{color:rgb(2,3,4)}' })) && !!(await waitFor(async () => frame().evaluate(() => getComputedStyle(document.body).color === 'rgb(2, 3, 4)' && window.stay === 1 && document.querySelectorAll('link').length === 1))));
+  check('a script edit is not', (await page.evaluate(() => window.H.swapCss({ 'a.js': '1' }))) === false);
+  if (await page.evaluate(() => window.H.canRecord())) {
+    await page.evaluate(() => window.H.record(true)); await waitFor(async () => (await page.evaluate(() => window.H.rec())).length); await page.waitForTimeout(1500); await page.evaluate(() => window.H.record(false));
+    const R = await waitFor(async () => (await page.evaluate(() => window.H.rec())).find((r) => r.state !== 'on')); check('a clip of the canvas is recorded', R && R.state === 'done' && R.size > 500, JSON.stringify(R));
+  } else console.log('SKIP this browser cannot record a canvas');
+  const at = Date.now(); await frame().evaluate(() => flood()); await page.waitForTimeout(300); const F = await logs();
+  check('50,000 logs in one go leave the studio usable', F.length < 1000 && /left out/.test(JSON.stringify(F)) && Date.now() - at < 8000, F.length + ' lines, ' + (Date.now() - at) + ' ms');
+  await page.evaluate((f) => window.H.run(f, { keep: 'p1' }), files);
+  check('the scroll position survives a restart', !!(await waitFor(async () => frame().evaluate(() => window.stay === undefined && Math.abs(scrollY - 900) < 3))), await frame().evaluate(() => scrollY).catch((e) => e.message));
+  await page.evaluate((f) => window.H.run(f, { keep: 'p2' }), files); await page.waitForTimeout(900);
+  check('but not into another project', (await frame().evaluate(() => scrollY)) === 0);
 });
 
 await safe('React + TypeScript app', async () => {
@@ -90,7 +149,7 @@ await safe('React + TypeScript app', async () => {
     'src/data.json': '{"label":"Count"}'
   };
   const r = await page.evaluate((f) => window.H.run(f), files);
-  check('import map pins npm packages to esm.sh with shared deps', r && /^https:\/\/esm\.sh\/react-dom@\^19\.0\.0\/client\?deps=react@\^19\.0\.0$/.test(r.imports['react-dom/client'] || ''), JSON.stringify(r && r.imports));
+  check('React alone comes from this site, not from a CDN', r && ['react', 'react-dom/client', 'react/jsx-runtime'].every((k) => /^__PFURL__\(@npm\//.test(r.imports[k] || '')), JSON.stringify(r && r.imports));
   const t = await waitFor(async () => (await frame().textContent('#b')) === 'Count 1' && 'ok', 15000);
   check('TSX app renders with JSON + CSS imports', !!t, await frame().textContent('body').catch((e) => e.message));
   await frame().click('#b');
@@ -99,6 +158,41 @@ await safe('React + TypeScript app', async () => {
   await waitFor(async () => (await logs()).some((l) => l.level === 'error'));
   const L = await logs();
   check('error in compiled TSX maps back to src/App.tsx:10', L.some((l) => l.loc === 'src/App.tsx:10'), JSON.stringify(L.filter((l) => l.level === 'error')));
+});
+
+await safe('React with another version, and React with another package, come from esm.sh', async () => {
+  const app = (deps, more = '') => ({
+    'package.json': JSON.stringify({ dependencies: deps }),
+    'index.html': '<!doctype html><html><head></head><body><div id="root"></div><script type="module" src="main.tsx"></script></body></html>',
+    'main.tsx': "import { useState } from 'react';\nimport { createRoot } from 'react-dom/client';\n" + more + "function App() { const [n, set] = useState(1); return <button id=\"b\" onClick={() => set(n + 1)}>Count {n}</button>; }\ncreateRoot(document.getElementById('root')!).render(<App />);\n"
+  });
+  const r = await page.evaluate((f) => window.H.run(f), app({ react: '19.0.0', 'react-dom': '19.0.0' }));
+  check('import map pins npm packages to esm.sh with shared deps', r && r.imports['react-dom/client'] === 'https://esm.sh/react-dom@19.0.0/client?deps=react@19.0.0', JSON.stringify(r && r.imports));
+  check('a pinned version from esm.sh works', await waitFor(async () => (await frame().textContent('#b')) === 'Count 1', 15000));
+  const asked = Promise.all(['react', 'react/jsx-runtime', 'react-dom/client', 'left-pad'].map((p) => page.waitForRequest('https://esm.sh/' + p, { timeout: 15000 }).catch(() => null))), two = await page.evaluate((f) => window.H.run(f), app({}, "import 'left-pad';\n"));
+  check('one other package moves React to esm.sh as well', two && Object.values(two.imports).filter((u) => !/^__PFURL__/.test(u)).length === 4 && /^https:\/\/esm\.sh\/react$/.test(two.imports.react), JSON.stringify(two && two.imports));
+  await asked;      // or its requests would be counted in the next test
+});
+
+await safe('React without the internet: hooks, state and an exported file, with no request to anyone else', async () => {
+  const files = {
+    'index.html': '<!doctype html><html><head></head><body><div id="root"></div><script type="module" src="main.tsx"></script></body></html>',
+    'main.tsx': "import React, { useState } from 'react';\nimport { createRoot } from 'react-dom/client';\nimport { createPortal } from 'react-dom';\nfunction App() { const [n, set] = useState(1); return <><button id=\"b\" onClick={() => set(n + 1)}>Count {n}</button>{createPortal(<i id=\"v\">{React.version}</i>, document.body)}</>; }\ncreateRoot(document.getElementById('root')!).render(<App />);\n"
+  };
+  const asked = [], note = (q) => { const u = new URL(q.url()); if (/^http/.test(u.protocol) && u.origin !== base) asked.push(q.url()); };
+  page.on('request', note);
+  await page.evaluate((f) => window.H.run(f), files);
+  check('it starts', await waitFor(async () => (await frame().textContent('#b')) === 'Count 1', 15000), JSON.stringify(await logs()));
+  await frame().click('#b');
+  check('state works, so React and ReactDOM are one copy', await waitFor(async () => (await frame().textContent('#b')) === 'Count 2'));
+  check('the default export is React itself', /^19\./.test(await frame().textContent('#v')));
+  const html = await page.evaluate((f) => window.H.exportHtml(f), files);
+  const file = join(out, 'react-export.html'); writeFileSync(file, html);
+  const offline = await browser.newContext({ offline: true }), alone = await offline.newPage(); alone.on('request', note);
+  await alone.goto('file://' + file);
+  check('the exported file runs with no network', await alone.waitForSelector('#b', { timeout: 10000 }).then(() => true, () => false));
+  await offline.close(); page.off('request', note);
+  check('nothing outside this site was asked for', asked.length === 0, asked.join(' '));
 });
 
 await safe('inline text/babel JSX', async () => {
@@ -156,7 +250,7 @@ await safe('standalone export', async () => {
   await p2.close();
 });
 
-check('harness page has no unexpected errors', pageErrors.filter((m) => !/pfIntentional|pf-intentional/.test(m)).length === 0, pageErrors.join(' | '));
+check('harness page has no unexpected errors', pageErrors.filter((m) => !/pfIntentional|pf-intentional|This loop ran for 4 seconds/.test(m)).length === 0, pageErrors.join(' | '));
 
 const engines = await (async () => {
   const { build } = await import('esbuild');

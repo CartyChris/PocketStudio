@@ -54,8 +54,8 @@ test('GBA template: compiles in the browser, plays, and reports a typo with its 
   await page.click('.nav-btn:has-text("Preview")');
   await page.click('.pane-preview .run');
   await page.locator('.pane-preview .log.error').first().waitFor({ timeout: 20000 });
-  assert.match(await page.locator('.pane-preview .log.error').first().innerText(), /nope/);
-  assert.match(await page.locator('.pane-preview .log.error .loc').first().innerText(), /main\.c:1/);
+  assert.match(await page.locator('.pane-preview .log.error').first().textContent(), /nope/);
+  assert.match(await page.locator('.pane-preview .log.error .loc').first().textContent(), /main\.c:1/);
   await page.screenshot({ path: join(root, 'tests', '.out', 'forge-error.png') });
   assert.deepEqual(errors, []);
   await ctx.close();

@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from './icons';
 import { Seg, Sheet } from './ui';
 import { bus, get, set, useS } from '@/lib/studio/state';
-import { checkpoint, openFile, replaceFiles, toast } from '@/lib/studio/actions';
+import { secure, openFile, replaceFiles, toast } from '@/lib/studio/actions';
 import { Store, uid } from '@/lib/core/store';
 import { baseName, fmtBytes, isBin } from '@/lib/core/paths';
 import { romFacts, type RomFacts } from '@/lib/emu/analyze';
@@ -15,6 +15,7 @@ import { byId } from '@/lib/emu/systems';
 import { bgr555, n64ToZ64, n64Order, type SysId } from '@/lib/wasm/romlab';
 import { createPatch } from '@/lib/wasm/patch';
 import { download } from '@/lib/import/archive';
+import { focusComposer } from './parts';
 
 type Tab = 'info' | 'text' | 'colors' | 'tiles' | 'hex' | 'cheats';
 const hex6 = (n: number) => '0x' + n.toString(16).padStart(6, '0');
@@ -56,8 +57,9 @@ export function RomLab() {
       const r = applyMod(bytes, { ...m, ops }, (facts?.system || 'unknown') as SysId);
       if (r.errors.length) { toast(r.errors[0], 'bad'); return; }
     }
-    await checkpoint(label);
-    replaceFiles({ ...p.files, [modPath]: next });
+    if (!(await secure(label))) return;
+    if (get().project?.id !== p.id) return;
+    replaceFiles({ ...get().project!.files, [modPath]: next });
     toast('Added to ' + modPath + '. Running the modded game…', 'ok');
     set({ page: path });
     bus.emit('run', { reason: 'mod' });
@@ -129,7 +131,7 @@ function Info({ facts, bytes, path, modPath, modText }: { facts: RomFacts; bytes
             </div>
           </>
         ) : <span className="muted small">No mod yet. Edit text, colours or bytes here, or ask the AI tab, and {modPath} is created.</span>}
-        <button type="button" className="btn small accent" onClick={() => { set({ sheet: null, view: 'ai' }); setTimeout(() => { const t = document.querySelector<HTMLTextAreaElement>('.composer textarea'); if (t) { t.focus(); } }, 50); }}><Icon name="spark" size={16} />Mod with AI</button>
+        <button type="button" className="btn small accent" onClick={() => { set({ sheet: null, view: 'ai' }); focusComposer(); }}><Icon name="spark" size={16} />Mod with AI</button>
       </div>
     </div>
   );

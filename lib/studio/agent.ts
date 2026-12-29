@@ -3,28 +3,37 @@
 import { Store, uid, type ChatMessage } from '../core/store';
 import { vendorBase } from '../core/env';
 import { cleanPath, isBin, type FileMap } from '../core/paths';
-import { AIError, chat, type Msg, type Part } from '../ai/client';
+import { AIError, contextFor, modelsFor, type Msg, type Part } from '../ai/client';
+import { addUsage, type Usage } from '../ai/usage';
+import { answer, countUsage } from './answer';
 import { providerById } from '../ai/providers';
 import { detectTarget } from '../preview/runtimes';
 import { isGameFile } from '../emu/systems';
 import { coreSystem } from '../pocketcore/systems';
 import type { AgentEvent, AgentReport } from '../agent/loop';
+import { marksOf, readSave, resumeNote, type AgentSave } from '../agent/resume';
 import type { ProjectKind } from '../agent/prompt';
 import type { StudioBridge } from '../agent/tools-studio';
 import type { Tool, ToolContext } from '../agent/types';
 import { AI_IDLE, bus, get, set, setAI, type AgentItem, type AgentView } from './state';
-import { send } from './ai';
-import { checkpoint, createProject, flushSave, markDirty, recentErrors, replaceFiles, toast } from './actions';
+import { plainText, send } from './ai';
+import { secure, createProject, flushSave, markDirty, recentErrors, replaceFiles, toast } from './actions';
 
-let ctrl: AbortController | null = null;
+let ctrl: AbortController | null = null, sayId = 0;
+/** A message for the agent while it works: it reads it at its next step. */
+export const say = (text: string): void => { if (text.trim()) setAI({ queue: [...get().ai.queue, { id: ++sayId, text: text.trim() }] }); };
+export const unsay = (id: number): void => setAI({ queue: get().ai.queue.filter((q) => q.id !== id) });
+/** One name per project, held while an agent works on it, so another tab knows. */
+export const runLock = (projectId: string): string => 'pf-agent-' + projectId;
 export const stopAgent = (): void => ctrl?.abort();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const files = (): FileMap => get().project?.files || {};
 const mimeOfExport = (p: string) => (/\.html?$/i.test(p) ? 'text/html' : /\.png$/i.test(p) ? 'image/png' : 'application/octet-stream');
 
 /** The open project as the agent sees it. One object per run: some tools keep a session (a running game) on it. */
-function studioContext(signal: AbortSignal): ToolContext & Record<string, unknown> {
-  const put = (path: string, entry: FileMap[string]) => replaceFiles({ ...files(), [path]: entry }, typeof entry === 'string' ? undefined : get().file || undefined);
+function studioContext(signal: AbortSignal, pid: string): ToolContext & Record<string, unknown> {
+  const mine = () => { if (get().project?.id !== pid) throw new Error('The project was closed.'); };
+  const put = (path: string, entry: FileMap[string]) => { mine(); replaceFiles({ ...files(), [path]: entry }, typeof entry === 'string' ? undefined : get().file || undefined); };
   const bytes = async (path: string) => { const e = files()[path]; if (e === undefined) return null; if (typeof e === 'string') return new TextEncoder().encode(e); const b = await Store.getBlob(e.id); return b ? new Uint8Array(await b.arrayBuffer()) : null; };
   const writeBytes = async (path: string, data: Uint8Array) => { const id = uid(), mime = mimeOfExport(path); await Store.putBlob(id, new Blob([data as BlobPart], { type: mime })); put(path, { bin: true, id, size: data.length, mime }); };
   const studio: StudioBridge = {
@@ -45,7 +54,7 @@ function studioContext(signal: AbortSignal): ToolContext & Record<string, unknow
     readText: (p) => { const e = files()[p]; return typeof e === 'string' ? e : null; },
     readBytes: bytes,
     async write(raw, data) { const p = cleanPath(raw); if (!p) throw new Error('Not a usable file name: ' + raw); if (typeof data === 'string') put(p, data); else await writeBytes(p, data); },
-    async remove(p) { const f = { ...files() }; delete f[p]; replaceFiles(f); },
+    async remove(p) { mine(); const f = { ...files() }; delete f[p]; replaceFiles(f); },
     async machine(rom, name) { const { newMachine } = await import('../porter/studio'); return newMachine(vendorBase(), rom, name); },
     async png(px, w, h, scale) { const { pngUrl } = await import('../agent/memory-fs'); return pngUrl(px, w, h, scale); },
     async forge(src: Map<string, string | Uint8Array>) { const [{ buildRom }, f] = await Promise.all([import('../forge/index'), import('../forge/project')]); const b = await buildRom(src, f.forgeAssets(vendorBase()), f.kitBuilder(vendorBase())); f.setLastBuild(b); return b; },
@@ -92,24 +101,58 @@ export async function askAI(prompt: string, opts: { fix?: boolean; images?: stri
   return runTask(prompt.trim() || 'Fix the errors shown in the preview.', { images: opts.images ?? get().ai.images, errors: opts.fix ? recentErrors() : [] });
 }
 
-export async function runTask(prompt: string, opts: { images?: string[]; errors?: string[] } = {}): Promise<void> {
-  if (get().ai.busy) return;
+/** Sends the last message again when it never got an answer, for example because the page was closed. */
+export async function resend(): Promise<void> {
+  const p = get().project, m = p?.chat?.[p.chat.length - 1]; if (!p?.chat || m?.role !== 'user' || get().ai.busy) return;
+  p.chat = p.chat.slice(0, -1); markDirty(); await askAI(plainText(m.content));
+}
+
+/** Goes on with the run that was interrupted in this project. */
+export async function resumeTask(): Promise<void> { const s = readSave(get().project?.agentRun); if (s) await runTask(s.goal, { resume: s }); }
+export function dismissRun(): void { const p = get().project; if (!p?.agentRun) return; delete p.agentRun; markDirty(); }
+
+/** Keeps a phone's screen on during a run: a locked phone cuts the connection. Returns the way to stop. */
+function stayAwake(): () => void {
+  let lock: { release(): Promise<void> } | null = null, over = false;
+  const take = () => { if (over || document.visibilityState !== 'visible') return; try { void navigator.wakeLock?.request('screen').then((l) => { if (over) void l.release().catch(() => {}); else lock = l; }).catch(() => {}); } catch { /* not supported */ } };
+  take(); document.addEventListener('visibilitychange', take);                 // the browser drops the lock when the page is hidden
+  return () => { over = true; document.removeEventListener('visibilitychange', take); void lock?.release().catch(() => {}); };
+}
+
+let working = false;
+export async function runTask(prompt: string, opts: RunOptions = {}): Promise<void> {
+  if (working || get().ai.busy) return;                                       // a second tap while the first one is still getting ready
+  working = true; try { await work(prompt, opts); } finally { working = false; }
+}
+interface RunOptions { images?: string[]; errors?: string[]; resume?: AgentSave }
+async function work(prompt: string, opts: RunOptions): Promise<void> {
   if (!get().aiConnected) { toast('Choose an AI provider first (AI tab).', 'bad'); return; }
   let p = get().project;
   if (!p) { p = await createProject(prompt.replace(/^(please\s+)?(make|build|create|write|port)\s+(me\s+)?(an?\s+|the\s+)?/i, '').replace(/[.!?].*$/s, '').trim().slice(0, 40) || 'New project', {}, 'AI', 'ai'); if (!p) return; }
   await flushSave();
-  const { aiProvider: provider, aiModel: model } = get().prefs, picked = get().picked, images = opts.images || [], had = Object.keys(p.files).length > 0;
-  const label = provider === 'openrouter' ? model : (providerById(provider)?.name || provider) + ' · ' + model;
-  if (had) await checkpoint('Before: ' + prompt.slice(0, 60));
-  const history: Msg[] = (p.chat || []).slice(-6).map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content.replace(/<pf-(file|edit)[\s\S]*?<\/pf-\1>/g, '(file)').slice(0, 1500) }));
-  p.chat = [...(p.chat || []), { role: 'user', content: prompt + (picked ? '\n[selected element: ' + picked.selector + ']' : ''), at: Date.now() }]; markDirty();
-  ctrl = new AbortController();
+  const back = opts.resume, { aiProvider: provider, aiModel: model } = get().prefs, picked = back ? null : get().picked, images = opts.images || [], had = Object.keys(p.files).length > 0;
+  const seat = { provider, model }, pid = p.id;
+  void modelsFor(provider).catch(() => []);                                    // prices and limits of the model, for the token count
+  if (had && !(await secure((back ? 'Before going on: ' : 'Before: ') + prompt.slice(0, 60)))) return;
+  const snap = back?.checkpoint || (had ? (await Store.snapshots(pid).catch(() => []))[0]?.id : undefined);
+  const history: Msg[] = (back ? [] : p.chat || []).slice(-6).map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.content.replace(/<pf-(file|edit)[\s\S]*?<\/pf-\1>/g, '(file)').slice(0, 1500) }));
+  p = get().project; if (!p || p.id !== pid) return;                           // saving may have replaced the object
+  if (!back) p.chat = [...(p.chat || []), { role: 'user', content: prompt + (picked ? '\n[selected element: ' + picked.selector + ']' : ''), at: Date.now() }];
+  markDirty();
+  const mine = ctrl = new AbortController(); let ended = () => {}; const over = new Promise<void>((r) => { ended = r; });
+  try { void navigator.locks?.request(runLock(pid), () => over).catch(() => {}); } catch { /* old browser */ }
+  const sleepy = stayAwake();
   let v: AgentView = { step: 0, of: 0, plan: [], items: [], running: true, checkpoint: had };
   const show = (patch: Partial<AgentView>) => { v = { ...v, ...patch }; setAI({ agent: v }); }, add = (i: AgentItem) => show({ items: [...v.items, i].slice(-120) });
   const update = (id: number, f: (c: Extract<AgentItem, { kind: 'call' }>) => AgentItem) => show({ items: v.items.map((i) => (i.kind === 'call' && i.id === id ? f(i) : i)) });
-  setAI({ ...AI_IDLE, busy: true, agent: v });
+  const errors = opts.errors?.length ? '\n\nErrors shown in the preview:\n' + opts.errors.join('\n') : '', sel = picked ? `\n\nThe person selected this element: ${picked.selector}${picked.file ? ' in ' + picked.file : ''}` : '';
+  const goal = prompt + errors + sel;                                         // on a resumed run the goal already holds these
+  setAI({ ...AI_IDLE, busy: true, agent: v, queue: get().ai.queue });
+  const keep = (s: Omit<AgentSave, 'v' | 'goal' | 'at' | 'marks'>) => { const cur = get().project; if (cur?.id !== pid) return; cur.agentRun = { v: 1, goal, at: Date.now(), marks: marksOf(cur.files), ...(snap ? { checkpoint: snap } : {}), ...s }; markDirty(); void flushSave(); };   // at once: the page may go away before the usual pause is over
+  if (!back) keep({ step: 0, toolCalls: 0, plan: [], changed: [], turns: [] });
   const onEvent = (e: AgentEvent) => {
-    if (e.type === 'step') show({ step: e.step, of: e.of });
+    if (e.type === 'step') { if (get().project?.id !== pid) mine.abort(); show({ step: e.step, of: e.of }); }
+    else if (e.type === 'said') add({ kind: 'said', text: e.text });
     else if (e.type === 'text') { setAI({ stream: '' }); add({ kind: 'text', text: e.text }); }
     else if (e.type === 'plan') show({ plan: e.plan });
     else if (e.type === 'call') add({ kind: 'call', id: e.id, tool: e.tool, label: describe(e.tool, e.args), images: [] });
@@ -121,8 +164,17 @@ export async function runTask(prompt: string, opts: { images?: string[]; errors?
   // Some models refuse pictures: the first refusal turns them off for the rest of the run instead of ending it.
   let sees = true, last = 0;
   const plain = (m: Msg[]): Msg[] => m.map((x) => (typeof x.content === 'string' ? x : { ...x, content: x.content.filter((c) => c.type === 'text').map((c) => (c as { text: string }).text).join('\n') + '\n(There were pictures here, but this model cannot see them. Use the measurements, or "letters": true in game.play.)' }));
-  const ask = async (messages: Msg[], signal: AbortSignal): Promise<string> => {
-    const go = (m: Msg[]) => { let full = ''; return chat(provider, model, m, { onText: (t) => { full += t; const now = performance.now(); if (now - last > 90) { last = now; setAI({ stream: full }); } }, onReasoning: (t) => setAI({ reasoning: (get().ai.reasoning + t).slice(-400) }) }, signal); };
+  const spend = (u?: Usage) => { if (u) { countUsage(u, pid); show({ usage: addUsage(v.usage, u) }); } };
+  const ask = async (messages: Msg[], signal: AbortSignal, held: (on: boolean) => void): Promise<string> => {
+    let thought = '';
+    const go = async (m: Msg[]) => {
+      try {
+        const r = await answer(seat, m, signal, { onText: (full) => { const now = performance.now(); if (now - last > 90) { last = now; setAI({ stream: full }); } }, onReasoning: (t) => { thought = (thought + t).slice(-8000); setAI({ reasoning: thought }); }, note: (text) => { sees = true; add({ kind: 'wait', text }); }, held });
+        spend(r.usage); if (r.parts > 1) add({ kind: 'wait', text: 'A long reply arrived in ' + r.parts + ' parts.' });
+        if (thought.trim()) add({ kind: 'thought', text: thought.trim().slice(-4000) });
+        return r.text;
+      } catch (e) { spend((e as { usage?: Usage }).usage); throw e; }
+    };
     const pictures = messages.some((m) => Array.isArray(m.content) && m.content.some((c) => c.type === 'image_url'));
     try { return await go(pictures && !sees ? plain(messages) : messages); }
     catch (e) {
@@ -134,16 +186,22 @@ export async function runTask(prompt: string, opts: { images?: string[]; errors?
   let report: AgentReport | null = null, text = '', head = '';
   try {
     const kind = kindOf(p.files), [{ runAgent, reportText, headline }, { kbIndex }, tools] = await Promise.all([import('../agent/loop'), import('../kb/index'), toolsFor(kind, p.files)]);
-    const errors = opts.errors?.length ? '\n\nErrors shown in the preview:\n' + opts.errors.join('\n') : '', sel = picked ? `\n\nThe person selected this element: ${picked.selector}${picked.file ? ' in ' + picked.file : ''}` : '';
     if (images.length) history.push({ role: 'user', content: [{ type: 'text', text: 'Pictures from the person:' }, ...images.map((url): Part => ({ type: 'image_url', image_url: { url } }))] }, { role: 'assistant', content: 'I have the pictures.' });
-    report = await runAgent({ goal: prompt + errors + sel, tools, ctx: studioContext(ctrl.signal), ask, signal: ctrl.signal, vision: true, kind, kbIndex: kbIndex(), history, onEvent });
+    // A small free window gets short results, a large one remembers more of what was read.
+    const room = await contextFor(provider, model).catch(() => 32000), limits = { resultChars: Math.max(2500, Math.min(9000, Math.floor(room * 0.5))), fresh: room >= 60000 ? 5 : 2 };
+    report = await runAgent({ goal, limits, tools, ctx: studioContext(mine.signal, pid), ask, signal: mine.signal, vision: true, kind, kbIndex: kbIndex(), history, onEvent,
+      inbox: () => { const q = get().ai.queue; if (q.length) setAI({ queue: [] }); return q.map((x) => x.text); },
+      onSave: keep, ...(back ? { resume: { ...back, note: resumeNote(back, get().project!.files) } } : {}) });
     text = reportText(report); head = headline(report);
   } catch (e) { text = 'The agent stopped: ' + ((e as Error).message || e); setAI({ error: (e as Error).message || String(e) }); }
-  ctrl = null; show({ running: false, files: report?.changed.filter((c) => c.status !== 'delete' && c.path.startsWith('exports/')).map((c) => c.path) });
+  ctrl = null; ended(); sleepy(); show({ running: false, files: report?.changed.filter((c) => c.status !== 'delete' && c.path.startsWith('exports/')).map((c) => c.path) });
   const cur = get().project;
-  if (cur && cur.id === p.id) {
+  if (cur?.id !== pid) { setAI({ ...AI_IDLE }); return; }                      // another project is open: this run stays resumable there
+  {
+    const why = !report || report.status === 'error' ? 'error' : report.status === 'stopped' || report.status === 'limit' ? report.status : undefined;
+    if (cur.agentRun && why && (cur.agentRun.turns.length || why === 'error')) cur.agentRun = { ...cur.agentRun, why }; else delete cur.agentRun;
     const shots = v.items.flatMap((i) => (i.kind === 'call' ? i.images : [])).slice(-1);
-    const msg: ChatMessage = { role: 'assistant', content: text, at: Date.now(), model: label, ...(report?.changed.length ? { applied: report.changed.map((c) => c.path).join(', ') } : {}), ...(shots.length ? { shot: shots[0] } : {}) };
+    const msg: ChatMessage = { role: 'assistant', content: text, at: Date.now(), model: seat.provider === 'openrouter' ? seat.model : (providerById(seat.provider)?.name || seat.provider) + ' · ' + seat.model, ...(v.usage ? { usage: v.usage } : {}), ...(report?.changed.length ? { applied: report.changed.map((c) => c.path).join(', ') } : {}), ...(shots.length ? { shot: shots[0] } : {}) };
     cur.chat = [...(cur.chat || []), msg]; markDirty(); await flushSave();
   }
   set((st) => ({ picked: null, ai: { ...st.ai, busy: false, stream: '', reasoning: '', images: [], agent: v.items.length ? v : null } }));

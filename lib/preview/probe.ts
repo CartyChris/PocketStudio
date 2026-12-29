@@ -103,10 +103,10 @@ export const PROBE_JS = String.raw`(function () {
     c.width = pic.w * k; c.height = pic.h * k; var x = getContext.call(c, '2d'); x.imageSmoothingEnabled = false; x.drawImage(a, 0, 0, c.width, c.height);
     return { url: c.toDataURL('image/png'), w: c.width, h: c.height, kind: 'emulator', frame: p.machine.frames, elements: [] };
   }
-  async function shot(max) {
+  async function shot(max, still) {
     var pp = pocket();
     if (pp) { try { await pp.ready; } catch (e) { pp = null; } }
-    if (pp) { if (!(pp.machine.frames > 20)) pp.run(30); return pocketShot(max, pp); }
+    if (pp) { if (!(pp.machine.frames > 20)) { if (still) return { url: '', w: 0, h: 0, kind: 'starting', elements: [] }; pp.run(30); } return pocketShot(max, pp); }
     var g = game();
     if (g && !(g.getFrameNum() > 20)) return { url: '', w: 0, h: 0, kind: 'starting', elements: [] };
     if (g) {
@@ -202,7 +202,7 @@ export const PROBE_JS = String.raw`(function () {
     var d = ev.data;
     if (ev.source !== window.parent || !d || d.__pf !== MARK || d.type !== 'probe') return;
     var reply = function (ok, data) { window.parent.postMessage({ __pf: MARK, type: 'probe-result', id: d.id, ok: ok, data: data }, '*'); };
-    (d.op === 'shot' ? shot(Math.max(160, Math.min(1280, Number(d.args && d.args.max) || 768))) : d.op === 'act' ? act(d.args || {}) : Promise.reject(new Error('unknown request')))
+    (d.op === 'shot' ? shot(Math.max(160, Math.min(1280, Number(d.args && d.args.max) || 768)), !!(d.args && d.args.still)) : d.op === 'act' ? act(d.args || {}) : Promise.reject(new Error('unknown request')))
       .then(function (data) { reply(true, data); }, function (e) { reply(false, String(e && e.message || e)); });
   });
 })();`;

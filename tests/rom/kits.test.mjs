@@ -44,3 +44,13 @@ test('library art as C compiles for every console, sprite and converted picture 
     const r = await buildKit({ system: sys, title: 'x', name: 'x', files }, host); assert.ok(r.rom.length > 4096, sys);
   }
 });
+
+test('a Tune Lab song as C compiles for every console it is offered for', { timeout: 240000, skip: only ? 'only some systems asked for' : false }, async () => {
+  const { consoleSource } = await load('lib/tune/export'), { makeTune } = await load('lib/tune/gen');
+  for (const sys of ['nes', 'gb', 'gbc', 'sms', 'gg']) {
+    const pack = JSON.parse(readFileSync(join(dir, sys + '.json'), 'utf8')), g = pack.games.find((x) => x.id === 'platformer'), files = new Map();
+    for (const k of g.files) { const v = pack.files[k]; files.set(k.replace(/#\d+$/, ''), typeof v === 'string' ? v : new Uint8Array(Buffer.from(v.b64, 'base64'))); }
+    files.set('lib_song.h', consoleSource(makeTune('victory', 1), sys, true).text); files.set('lib_use.c', '#include "lib_song.h"\nvoid lib_use(void) { song_start(); song_update(); song_stop(); }\n');
+    const r = await buildKit({ system: sys, title: 'x', name: 'x', files }, host); assert.ok(r.rom.length > 4096, sys);
+  }
+});

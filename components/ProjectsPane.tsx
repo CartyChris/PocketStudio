@@ -1,14 +1,18 @@
 'use client';
+/* The first screen: your projects first when there are any, the idea box, the tools and the templates.
+   What it decides (order, search, kinds) is in lib/core/home.ts, its parts are in HomeCards.tsx. */
+import './Home.css';
 import { InstallCard } from './InstallCard';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from './icons';
-import { Menu, Sheet, Switch, ago, Empty } from './ui';
+import { BackupNudge } from './BackupCard';
+import { DetailsSheet, MakeSection, ProjectCard, TemplateSection, Welcome, type CardActs } from './HomeCards';
+import { TrashRow } from './Safekeeping';
+import { Sheet, Switch } from './ui';
 import { set, useS } from '@/lib/studio/state';
-import { createFromTemplate, deleteProject, duplicateProject, exportZip, flushSave, importRepos, importZipFile, newProjectFromIncoming, openProject, renameProject, toast } from '@/lib/studio/actions';
-import { TEMPLATES } from '@/lib/templates/bundle.generated';
-import { fmtBytes } from '@/lib/core/paths';
+import { safeToLeave, importRepos, importZipFile, loadAgent, newProjectFromIncoming, toast } from '@/lib/studio/actions';
+import { FIRST, HOME_KEY, SORTS, TOOLS_FROM, arrange, cleanHome, kindName, kindsIn, togglePin, type HomePrefs, type Kind, type Sort } from '@/lib/core/home';
 import { fromFileList, repoList } from '@/lib/import/archive';
-import { askAI } from '@/lib/studio/agent';
 import { rollIdea } from '@/lib/core/ideas';
 import { ARTIFACT } from '@/lib/core/env';
 
@@ -16,26 +20,33 @@ import { ARTIFACT } from '@/lib/core/env';
 type Rec = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null; onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null };
 const speechCtor = (): (new () => Rec) | null => typeof window === 'undefined' ? null : ((window as unknown as Record<string, unknown>).SpeechRecognition || (window as unknown as Record<string, unknown>).webkitSpeechRecognition || null) as (new () => Rec) | null;
 
-const GH_KEY = 'pforge.gh.token';
+export const GH_KEY = 'pforge.gh.token';
 export const ghToken = () => { try { return localStorage.getItem(GH_KEY); } catch { return null; } };
+
+const readHome = (): HomePrefs => { try { return cleanHome(JSON.parse(localStorage.getItem(HOME_KEY) || 'null')); } catch { return cleanHome(null); } };
 
 export function ProjectsPane() {
   const projects = useS((s) => s.projects);
-  const current = useS((s) => s.project?.id);
+  const current = useS((s) => s.project?.id), lastId = useS((s) => s.prefs.lastProject);
+  const some = projects.length > 0;
   const storeNote = useS((s) => s.storeNote);
   const connected = useS((s) => s.aiConnected), agent = useS((s) => s.prefs.aiAgent);
   const busy = useS((s) => s.ai.busy);
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(''), [all, setAll] = useState(false), [detail, setDetail] = useState('');
+  const [home, setHome] = useState(readHome);
+  const keep = useCallback((p: Partial<HomePrefs> | ((h: HomePrefs) => Partial<HomePrefs>)) => setHome((h) => ({ ...h, ...(typeof p === 'function' ? p(h) : p) })), []);
+  useEffect(() => { try { localStorage.setItem(HOME_KEY, JSON.stringify(home)); } catch { /* storage off */ } }, [home]);
+  const acts = useMemo<CardActs>(() => ({ pin: (id) => keep((h) => ({ pins: togglePin(h.pins, id) })), details: (id) => { setDetail(id); set({ sheet: 'project-details' }); } }), [keep]);
   const [idea, setIdea] = useState('');
-  const zipIn = useRef<HTMLInputElement>(null), filesIn = useRef<HTMLInputElement>(null), dirIn = useRef<HTMLInputElement>(null);
+  const zipIn = useRef<HTMLInputElement>(null), mineIn = useRef<HTMLInputElement>(null), filesIn = useRef<HTMLInputElement>(null), dirIn = useRef<HTMLInputElement>(null);
   const ideaBox = useRef<HTMLTextAreaElement>(null);
   const [rolling, setRolling] = useState(false);
   const [listening, setListening] = useState(false);
   const [canTalk, setCanTalk] = useState(false);
-  const rec = useRef<Rec | null>(null);
+  const rec = useRef<Rec | null>(null), asking = useRef(false);
   useEffect(() => { setCanTalk(!ARTIFACT && !!speechCtor()); }, []);           // Claude's viewer never allows the microphone
   // The idea box grows with its text (rolled ideas and dictation are often three lines), up to a cap.
-  useEffect(() => { const t = ideaBox.current; if (!t) return; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 220) + 'px'; }, [idea]);
+  useEffect(() => { const t = ideaBox.current; if (!t) return; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 220) + 'px'; }, [idea, some]);
   useEffect(() => {
     const onIdea = (e: Event) => { const t = (e as CustomEvent<string>).detail; if (t) { setIdea(t); setTimeout(() => ideaBox.current?.focus(), 30); } };
     addEventListener('pf-idea', onIdea);
@@ -56,122 +67,110 @@ export function ProjectsPane() {
     r.onend = () => setListening(false);
     try { r.start(); setListening(true); } catch { toast('Voice input is not available here.', 'bad'); }
   }
-  const list = q ? projects.filter((p) => p.name.toLowerCase().includes(q.toLowerCase())) : projects;
+  const tools = projects.length >= TOOLS_FROM, kinds = useMemo(() => kindsIn(projects), [projects]);
+  // A remembered filter must never hide projects without the controls that show it.
+  const kind = tools && home.kind !== 'all' && kinds.includes(home.kind) ? home.kind : 'all', query = tools ? q.trim() : '', looking = !!query || kind !== 'all';
+  const last = projects.find((p) => p.id === lastId) || projects[0];
+  const list = useMemo(() => arrange(projects, { q: query, sort: tools ? home.sort : 'changed', kind, pins: home.pins }).filter((p) => looking || p !== last), [projects, query, tools, home.sort, kind, home.pins, looking, last]);
+  const shown = all || looking ? list : list.slice(0, FIRST);
 
   async function forge() {
     const text = idea.trim();
-    if (!text) return;
+    if (!text || busy || asking.current) return;
     if (!connected) { set({ view: 'ai' }); toast('Pick an AI first (free options included). Your idea is kept in the box.'); return; }
-    await flushSave();
+    asking.current = true; const ai = await loadAgent().catch(() => null); asking.current = false;      // a second tap while it loads starts nothing twice
+    if (!ai) { toast('The AI part of the studio could not be loaded. Check the connection and try again.', 'bad'); return; }
+    if (!(await safeToLeave())) return;
     set({ project: null, file: null, view: 'ai' });
     setIdea('');
-    await askAI(text);
+    await ai.askAI(text);
   }
-  async function fromFiles(fl: FileList | null) {
-    if (!fl?.length) return;
+  async function fromFiles(list: FileList | null) {
+    const fl = Array.from(list || []); if (!fl.length) return;      // copy first: clearing the input empties its live FileList
     const incoming = await fromFileList(fl);
     await newProjectFromIncoming(fl.length === 1 ? fl[0].name.replace(/\.[^.]+$/, '') : 'Uploaded files', incoming, 'Upload');
   }
+  /** The welcome takes anything: a ZIP is unpacked, everything else is copied as it is. */
+  async function openMine(fl: FileList | null) {
+    if (fl?.length === 1 && /\.zip$/i.test(fl[0].name)) await importZipFile(fl[0]); else await fromFiles(fl);
+  }
+
+  const forgeBox = <>
+    <form className="forge" onSubmit={(e) => { e.preventDefault(); forge(); }}>
+      <label htmlFor="idea" className="forge-label">What do you want to make?</label>
+      <div className="forge-box">
+        <textarea id="idea" ref={ideaBox} rows={2} value={idea} onChange={(e) => setIdea(e.target.value)} placeholder="A pixel-art snake game with swipe controls and a high-score table"
+          onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) forge(); }} />
+        <div className="forge-actions">
+          <button type="button" className={'ibtn forge-dice' + (rolling ? ' rolling' : '')} onClick={surprise} aria-label="Surprise me with an idea" title="Surprise me"><Icon name="dice" size={20} /></button>
+          {canTalk ? <button type="button" className={'ibtn forge-mic' + (listening ? ' on' : '')} onClick={talk} aria-label={listening ? 'Stop voice input' : 'Speak your idea'} aria-pressed={listening} title="Speak your idea"><Icon name="mic" size={20} /></button> : null}
+          <button type="submit" className="btn primary forge-go" disabled={!idea.trim() || busy}><Icon name="spark" size={18} />Build it</button>
+        </div>
+      </div>
+      <p className="muted small">{connected ? (agent ? 'The AI builds it, tries it, fixes what it finds, and shows you the result.' : 'AI writes the files, you review and run them.') : 'Pick a free AI in the AI tab: Gemini, Groq, OpenRouter, a model on your computer, and more.'}</p>
+    </form>
+    <InstallCard dismissible />
+  </>;
+  const bring = (
+    <section aria-labelledby="home-bring">
+      <h2 className="h2" id="home-bring">Bring in a project</h2>
+      <div className="import-row">
+        <button type="button" className="btn" onClick={() => set({ sheet: 'github' })}><Icon name="github" size={18} />GitHub repo</button>
+        <button type="button" className="btn" onClick={() => zipIn.current?.click()}><Icon name="zip" size={18} />ZIP file</button>
+        <button type="button" className="btn" onClick={() => filesIn.current?.click()}><Icon name="upload" size={18} />Files</button>
+        <button type="button" className="btn" onClick={() => dirIn.current?.click()}><Icon name="folderOpen" size={18} />Folder</button>
+        <input ref={zipIn} type="file" accept=".zip,application/zip" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) importZipFile(f); e.target.value = ''; }} />
+        <input ref={filesIn} type="file" multiple hidden onChange={(e) => { fromFiles(e.target.files); e.target.value = ''; }} />
+        <input ref={dirIn} type="file" hidden {...({ webkitdirectory: '', directory: '' } as object)} onChange={(e) => { fromFiles(e.target.files); e.target.value = ''; }} />
+      </div>
+    </section>
+  );
+  const mine = (
+    <section aria-labelledby="home-mine">
+      <div className="list-head">
+        <h2 className="h2" id="home-mine">Your projects{projects.length > 1 ? <span className="pcount">{projects.length}</span> : null}</h2>
+        {tools ? (
+          <div className="ptools">
+            <input className="search" type="search" placeholder="Search" aria-label="Search projects" value={q} autoCapitalize="off" autoCorrect="off" spellCheck={false} onChange={(e) => setQ(e.target.value)} />
+            {kinds.length > 1 ? <select className="search" aria-label="Kind of project" value={kind} onChange={(e) => keep({ kind: e.target.value as Kind | 'all' })}><option value="all">All kinds</option>{kinds.map((k) => <option key={k} value={k}>{kindName(k)}</option>)}</select> : null}
+            <select className="search" aria-label="Order of projects" value={home.sort} onChange={(e) => keep({ sort: e.target.value as Sort })}>{SORTS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
+          </div>
+        ) : null}
+      </div>
+      <BackupNudge />
+      {!some ? <p className="muted small">Nothing here yet. What you make is saved in this browser.</p> : null}
+      {last && !looking ? <ProjectCard key={last.id} p={last} last current={last.id === current} pinned={home.pins.includes(last.id)} acts={acts} /> : null}
+      <p className="sr-only" role="status">{looking ? list.length + ' of ' + projects.length + ' projects match' : ''}</p>
+      {looking && !list.length ? <p className="pnone muted">No projects match. <button type="button" className="btn" onClick={() => { setQ(''); keep({ kind: 'all' }); }}>Show all</button></p> : null}
+      {shown.length ? (
+        <ul className={'plist' + (shown.length > 24 ? ' many' : '')} aria-label="Projects">
+          {shown.map((p) => <li key={p.id}><ProjectCard p={p} current={p.id === current} pinned={home.pins.includes(p.id)} acts={acts} /></li>)}
+        </ul>
+      ) : null}
+      {!looking && list.length > FIRST ? <button type="button" className="btn pmore" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : 'Show all ' + projects.length + ' projects'}</button> : null}
+      <TrashRow />
+    </section>
+  );
 
   return (
     <section className="pane pane-projects" aria-label="Projects">
       <div className="scroll">
-        <div className="projects-wrap">
-          <form className="forge" onSubmit={(e) => { e.preventDefault(); forge(); }}>
-            <label htmlFor="idea" className="forge-label">What do you want to make?</label>
-            <div className="forge-box">
-              <textarea id="idea" ref={ideaBox} rows={2} value={idea} onChange={(e) => setIdea(e.target.value)} placeholder="A pixel-art snake game with swipe controls and a high-score table"
-                onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) forge(); }} />
-              <div className="forge-actions">
-                <button type="button" className={'ibtn forge-dice' + (rolling ? ' rolling' : '')} onClick={surprise} aria-label="Surprise me with an idea" title="Surprise me"><Icon name="dice" size={20} /></button>
-                {canTalk ? <button type="button" className={'ibtn forge-mic' + (listening ? ' on' : '')} onClick={talk} aria-label={listening ? 'Stop voice input' : 'Speak your idea'} aria-pressed={listening} title="Speak your idea"><Icon name="mic" size={20} /></button> : null}
-                <button type="submit" className="btn primary forge-go" disabled={!idea.trim() || busy}><Icon name="spark" size={18} />Build it</button>
-              </div>
-            </div>
-            <p className="muted small">{connected ? (agent ? 'The AI builds it, tries it, fixes what it finds, and shows you the result.' : 'AI writes the files, you review and run them.') : 'Pick a free AI in the AI tab: Gemini, Groq, OpenRouter, a model on your computer, and more.'}</p>
-          </form>
-          <InstallCard dismissible />
-
-          <h2 className="h2">Start from a template</h2>
-          <ul className="tpl-strip" aria-label="Templates">
-            {TEMPLATES.map((t) => (
-              <li key={t.id}><button type="button" className="tpl" onClick={() => createFromTemplate(t.id)}>
-                <span className="tpl-art" style={{ background: t.art }} aria-hidden="true" />
-                <span className="tpl-name">{t.name}</span>
-                <span className="tpl-blurb">{t.blurb}</span>
-              </button></li>
-            ))}
-          </ul>
-
-          <h2 className="h2">Console games</h2>
-          <div className="make-row">
-            <button type="button" className="make-card st-open" onClick={() => set({ sheet: 'starters' })}>
-              <span className="make-ico make-engine" aria-hidden="true"><Icon name="rom" size={22} /></span>
-              <span className="make-text"><span className="make-name">New console game</span><span className="make-blurb">60 complete games to start from: SNES, Genesis, NES, PlayStation, N64, Game Boy and more</span></span>
-            </button>
-            <button type="button" className="make-card port-open" onClick={() => set({ sheet: 'port' })}>
-              <span className="make-ico make-pixel" aria-hidden="true"><Icon name="download" size={22} /></span>
-              <span className="make-text"><span className="make-name">Game to HTML file</span><span className="make-blurb">Turn a ROM into one web page that plays anywhere, offline</span></span>
-            </button>
-          </div>
-
-          <h2 className="h2">Make game assets</h2>
-          <div className="make-row">
-            <button type="button" className="make-card" onClick={() => set({ sheet: 'soundlab' })}>
-              <span className="make-ico make-sound" aria-hidden="true"><Icon name="music" size={22} /></span>
-              <span className="make-text"><span className="make-name">Sound Lab</span><span className="make-blurb">Retro sound effects as .wav: coins, lasers, jumps</span></span>
-            </button>
-            <button type="button" className="make-card" onClick={() => set({ sheet: 'engine' })}>
-              <span className="make-ico make-engine" aria-hidden="true"><Icon name="rom" size={22} /></span>
-              <span className="make-text"><span className="make-name">Game engines</span><span className="make-blurb">Play Unity and Godot builds, edit data packs, run .wasm</span></span>
-            </button>
-            <button type="button" className="make-card" onClick={() => set({ sheet: 'pixel' })}>
-              <span className="make-ico make-pixel" aria-hidden="true"><Icon name="grid" size={22} /></span>
-              <span className="make-text"><span className="make-name">Pixel Studio</span><span className="make-blurb">Draw and animate sprites, save as PNG</span></span>
-            </button>
-          </div>
-
-          <div className="import-row">
-            <button type="button" className="btn" onClick={() => set({ sheet: 'github' })}><Icon name="github" size={18} />GitHub repo</button>
-            <button type="button" className="btn" onClick={() => zipIn.current?.click()}><Icon name="zip" size={18} />ZIP file</button>
-            <button type="button" className="btn" onClick={() => filesIn.current?.click()}><Icon name="upload" size={18} />Files</button>
-            <button type="button" className="btn" onClick={() => dirIn.current?.click()}><Icon name="folderOpen" size={18} />Folder</button>
-            <input ref={zipIn} type="file" accept=".zip,application/zip" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) importZipFile(f); e.target.value = ''; }} />
-            <input ref={filesIn} type="file" multiple hidden onChange={(e) => { fromFiles(e.target.files); e.target.value = ''; }} />
-            <input ref={dirIn} type="file" hidden {...({ webkitdirectory: '', directory: '' } as object)} onChange={(e) => { fromFiles(e.target.files); e.target.value = ''; }} />
-          </div>
-
-          <div className="list-head">
-            <h2 className="h2">Your projects</h2>
-            {projects.length > 5 ? <input className="search" type="search" placeholder="Filter" aria-label="Filter projects" value={q} onChange={(e) => setQ(e.target.value)} /> : null}
-          </div>
-          {storeNote ? <p className="note warn">{storeNote}</p> : null}
-          {!projects.length ? (
-            <Empty icon="projects" title="No projects yet">
-              <p className="muted">Describe an app above, pick a template, or import a repo. Everything is saved in this browser.</p>
-            </Empty>
-          ) : (
-            <ul className="plist">
-              {list.map((p) => (
-                <li key={p.id} className={p.id === current ? 'on' : ''}>
-                  <button type="button" className="prow" onClick={() => openProject(p.id, 'code')}>
-                    <span className="pname">{p.name}</span>
-                    <span className="pmeta">{p.entry} — {p.files} file{p.files === 1 ? '' : 's'}, {fmtBytes(p.bytes)}, {ago(p.updatedAt)}</span>
-                  </button>
-                  <Menu label={'Actions for ' + p.name} items={[
-                    { label: 'Open preview', icon: 'play', run: () => openProject(p.id, 'preview') },
-                    { label: 'Rename', icon: 'pencil', run: () => renameProject(p.id) },
-                    { label: 'Duplicate', icon: 'copy', run: () => duplicateProject(p.id) },
-                    { label: 'Download ZIP', icon: 'download', run: async () => { if (await openProject(p.id, 'projects')) exportZip(); } },
-                    { label: 'Delete', icon: 'trash', danger: true, run: () => deleteProject(p.id) }
-                  ]} />
-                </li>
-              ))}
-            </ul>
-          )}
+        <div className={'projects-wrap home ' + (some ? 'has' : 'new')}>
+          {storeNote ? <p className="note warn home-wide">{storeNote}</p> : null}
+          {some ? <>
+            <div className="home-a">{mine}</div>
+            <div className="home-b">{forgeBox}<MakeSection />{bring}</div>
+            <div className="home-wide"><TemplateSection /></div>
+          </> : <>
+            <div className="home-a">{forgeBox}</div>
+            <div className="home-b">{home.welcomed ? null : <Welcome openFiles={() => mineIn.current?.click()} close={() => keep({ welcomed: true })} />}{bring}</div>
+            <div className="home-wide"><TemplateSection /><MakeSection />{mine}</div>
+          </>}
+          <input ref={mineIn} type="file" multiple hidden aria-label="My files" onChange={(e) => { void openMine(e.target.files); e.target.value = ''; }} />
         </div>
       </div>
       <GitHubSheet />
+      <DetailsSheet id={detail} />
     </section>
   );
 }

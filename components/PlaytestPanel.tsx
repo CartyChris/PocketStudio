@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
 import { IconBtn } from './ui';
 import { get, set, useS } from '@/lib/studio/state';
-import { setView, toast } from '@/lib/studio/actions';
+import { loadAgent, setView, toast } from '@/lib/studio/actions';
 import { chat } from '@/lib/ai/client';
 import { providerById } from '@/lib/ai/providers';
 import { fixRequest, playtest, type Report, type Step } from '@/lib/playtest/agent';
@@ -53,7 +53,7 @@ export function PlaytestPanel({ host, run, frame, onClose }: Props) {
     if (!report) return;
     const last = report.steps[report.steps.length - 1]?.shot;
     setView('ai');
-    const m = await import('@/lib/studio/agent'), images = last ? [last] : [];
+    const m = await loadAgent(), images = last ? [last] : [];
     set((s) => ({ ai: { ...s.ai, images } }));
     m.askAI(fixRequest(report), { images }).catch((e) => toast((e as Error).message, 'bad'));
   }
@@ -85,7 +85,7 @@ export function PlaytestPanel({ host, run, frame, onClose }: Props) {
         {report ? (
           <div className={'pt-report ' + report.verdict} role="status">
             <strong>{report.verdict === 'pass' ? 'Passed' : report.verdict === 'problems' ? 'Found problems' : report.verdict === 'blocked' ? 'Blocked' : 'Did not finish'}</strong>
-            {report.issues.length ? <ul>{report.issues.map((i, k) => <li key={k}><em>{i.severity}</em> {i.text}</li>)}</ul> : <p className="small">No problems seen in {report.steps.length} step{report.steps.length === 1 ? '' : 's'}.</p>}
+            {report.issues.length || report.errors.length ? <ul>{report.issues.map((i, k) => <li key={k}><em>{i.severity}</em> {i.text}</li>)}{report.errors.slice(-5).map((e, k) => <li key={'e' + k}><em>console error</em> {e.slice(0, 300)}</li>)}</ul> : <p className="small">No problems seen in {report.steps.length} step{report.steps.length === 1 ? '' : 's'}.</p>}
             {report.issues.length || report.errors.length ? <button type="button" className="btn small accent" onClick={fix}><Icon name="spark" size={16} />Fix with AI</button> : null}
           </div>
         ) : null}

@@ -178,3 +178,55 @@ test('argument names that mean the same are understood; unclear ones are left al
   assert.deepEqual(parseScript('right:30, 10'), [{ buttons: ['right'], frames: 30 }, { buttons: [], frames: 10 }]); assert.deepEqual(parseScript([{ wait: 5 }, { hold: ['right', 'a'], frames: 20 }]), [{ buttons: [], frames: 5 }, { buttons: ['right', 'a'], frames: 20 }]);
   assert.deepEqual(parseScript('[{"press":"start"}]'), [{ buttons: ['start'], frames: 6 }, { buttons: [], frames: 6 }]); assert.throws(() => parseScript([{ press: ['jump'] }]), /unknown button/);
 });
+
+test('what the person says while it works reaches the next step, and "done" waits for it', async () => {
+  const seen = [], events = [], box = []; const inbox = () => box.splice(0);
+  const r = await runAgent({ goal: 'x', tools: [tool('files.list', async () => ({ text: 'main.c' }))], ctx: context(), inbox, onEvent: (e) => events.push(e), ask: scripted([
+    () => { box.push('Make it blue'); return '<pf-call tool="files.list">{}</pf-call>'; },
+    () => { box.push('And add a score'); return '<pf-done>ready</pf-done>'; }, '<pf-done>blue, with a score</pf-done>'], seen) });
+  assert.match(text(seen[1].at(-1)), /The person says now\nMake it blue/); assert.match(text(seen[2].at(-1)), /And add a score/); assert.match(text(seen[2].at(-3)), /Make it blue/, 'still there one step later');
+  assert.equal(r.summary, 'blue, with a score'); assert.equal(r.steps, 3); assert.deepEqual(events.filter((e) => e.type === 'said').map((e) => e.text), ['Make it blue', 'And add a score']);
+  const first = []; box.push('Before the start'); await runAgent({ goal: 'x', tools: [], ctx: context(), inbox, ask: scripted(['<pf-done>ok</pf-done>'], first) }); assert.match(text(first[0].at(-1)), /The person added\nBefore the start/);
+});
+
+test('a run goes on after the page was closed: small record, old checks do not count, changed files are named', async () => {
+  const { marksOf, resumeNote, resumeTitle, readSave } = await load('lib/agent/resume');
+  const ctx = context({ 'rom.json': '{"system":"gba"}' }), saves = [], main = `<pf-file path="main.c">\n${GAME('')}</pf-file>`;
+  const list = () => Object.fromEntries(ctx.list().map((p) => [p, ctx.readText(p) ?? '']));
+  const cut = await runAgent({ goal: 'a box', tools: projectTools, ctx, ask: scripted([`<pf-plan>\n[x] write\n[ ] polish\n</pf-plan>${main}<pf-call tool="project.build">{}</pf-call>${PLAY}`, new Error('gone')]), vision: true, onSave: (s) => saves.push(JSON.parse(JSON.stringify(s))) });
+  assert.equal(cut.status, 'error'); assert.equal(saves.length, 1);
+  const save = readSave({ v: 1, goal: 'a box', at: 1, marks: marksOf(list()), ...saves[0] }); assert.ok(save); assert.equal(save.step, 1); assert.equal(save.toolCalls, 2); assert.ok(!JSON.stringify(save).includes('data:image'));
+  assert.equal(resumeTitle(save), 'The AI stopped at step 2 when the page closed.'); assert.equal(readSave({ v: 1 }), null); assert.equal(readSave(null), null); assert.match(resumeNote(save, list()), /as you left them/);
+  await ctx.write('main.c', GAME('pk_text(8, 8, "MINE", WHITE);'));                                    // the person edited it meanwhile
+  const seen = [], r = await runAgent({ goal: save.goal, tools: projectTools, ctx, resume: { ...save, note: resumeNote(save, list()) }, vision: true, ask: scripted(['<pf-done>finished</pf-done>', '<pf-call tool="project.build">{}</pf-call>' + PLAY, '<pf-plan>\n[x] write\n[x] polish\n</pf-plan><pf-done>finished</pf-done>'], seen) });
+  assert.match(text(seen[0].at(-1)), /interrupted here[\s\S]*changed: main\.c[\s\S]*\[ \] polish[\s\S]*Step 2 of at most 25/); assert.match(text(seen[1].at(-1)), /not accepted[\s\S]*never built/);
+  assert.equal(r.status, 'done', JSON.stringify(r.open)); assert.deepEqual(r.changed, [{ path: 'main.c', status: 'create' }]);
+});
+
+test('the record stays small in a long run, and older turns are marked for caching', async () => {
+  const seen = [], sizes = [], big = 'x'.repeat(9000), r = await runAgent({ goal: 'x', tools: [tool('files.read', async (a) => ({ text: a.n + big }), { args: { n: 'number' } })], ctx: context(), limits: { steps: 12 }, onSave: (s) => sizes.push(JSON.stringify(s).length), ask: async (m) => { seen.push(m); return `<pf-file path="n${seen.length}.txt">\n${big}\n</pf-file><pf-call tool="files.read">{"n":${seen.length}}</pf-call>`; } });
+  assert.equal(r.status, 'limit'); assert.equal(sizes.length, 12); assert.ok(Math.max(...sizes) < 60000, 'largest ' + Math.max(...sizes));
+  assert.equal(seen[5].filter((m) => m.cache).length, 1); const at = seen[5].findIndex((m) => m.cache); assert.deepEqual(seen[5].slice(3, at + 1).map(text), seen[6].slice(3, at + 1).map(text), 'the marked part is the same next time');
+});
+
+test('calls in the formats other models were trained on are understood, but not inside files', async () => {
+  const calls = (t) => parseAgentReply(t).calls;
+  assert.deepEqual(calls('Reading.\n<tool_call>\n{"name": "files.read", "arguments": {"path": "main.c"}}\n</tool_call>'), [{ tool: 'files.read', args: { path: 'main.c' } }]);
+  assert.deepEqual(calls('<tool_call><function=files.read>\n<parameter=path>\nmain.c\n</parameter>\n<parameter=from>\n10\n</parameter>\n</function></tool_call>'), [{ tool: 'files.read', args: { path: 'main.c', from: 10 } }]);
+  assert.deepEqual(calls('<function_calls><invoke name="game.play"><parameter name="script">[{"wait":30}]</parameter></invoke></function_calls>'), [{ tool: 'game.play', args: { script: [{ wait: 30 }] } }]);
+  const f = parseAgentReply('<pf-file path="a.md">\n<invoke name="x"></invoke>\n</pf-file>'); assert.equal(f.calls.length, 0); assert.match(f.ops[0].content, /<invoke name="x">/);
+  assert.equal(parseAgentReply('Fine. <tool_call>{"name":"files.list","arguments":{}}</tool_call>').prose, 'Fine.');
+  const seen = [], r = await runAgent({ goal: 'x', tools: [tool('files.read', async () => ({ text: 'found it' }))], ctx: context(), ask: scripted(['<pf-call tool="files_read">{}</pf-call>', '<pf-done>ok</pf-done>'], seen) });
+  assert.equal(r.status, 'done'); assert.match(text(seen[1].at(-1)), /<result tool="files\.read"[\s\S]*found it/);
+});
+
+test('time spent waiting for a provider does not count towards the time limit', async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms)), o = { goal: 'x', tools: [], ctx: context(), limits: { minutes: 0.002 } };   // 120 ms
+  const held = await runAgent({ ...o, ask: async (m, s, pause) => { pause(true); await wait(250); pause(false); return '<pf-done>ok</pf-done>'; } }); assert.equal(held.status, 'done');
+  const late = await runAgent({ ...o, ask: async (m, s, pause) => { pause(true); await wait(20); pause(false); await wait(400); return '<pf-done>ok</pf-done>'; } }); assert.equal(late.status, 'limit');
+});
+
+test('a model with a large window sees more turns in full', async () => {
+  const run = async (fresh) => { const seen = []; await runAgent({ goal: 'x', tools: [tool('files.read', async (a) => ({ text: 'body of ' + a.n + ' ' + 'z'.repeat(300) }), { args: { n: 'number' } })], ctx: context(), limits: { steps: 7, fresh }, ask: async (m) => { seen.push(m); return `<pf-call tool="files.read">{"n":${seen.length}}</pf-call>`; } }); return seen.at(-1).filter((m) => /z{300}/.test(text(m))).length; };
+  assert.equal(await run(2), 2); assert.equal(await run(5), 5);
+});

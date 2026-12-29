@@ -3,14 +3,16 @@
 import type { Msg, Part } from '../ai/client';
 import { plan as planChanges, type Op } from '../ai/protocol';
 import type { FileMap } from '../core/paths';
+import { nextWait, noTries, type Trouble } from '../ai/retry';
 import { coreSystem, coreSystemForFile } from '../pocketcore/systems';
 import { fitArgs } from './args';
 import { agentPrompt, type ProjectKind } from './prompt';
 import { parseAgentReply, planText, type Call, type PlanItem } from './protocol';
+import type { LoopState } from './resume';
 import type { Tool, ToolContext, ToolResult } from './types';
 
-export interface Limits { steps: number; minutes: number; toolCalls: number; /** Longest single result, in characters. */ resultChars: number }
-export const DEFAULT_LIMITS: Limits = { steps: 24, minutes: 12, toolCalls: 90, resultChars: 9000 };
+export interface Limits { steps: number; minutes: number; toolCalls: number; /** Longest single result, in characters. */ resultChars: number; /** Newest turns the model sees in full; more fit a model with a large window. */ fresh: number }
+export const DEFAULT_LIMITS: Limits = { steps: 24, minutes: 12, toolCalls: 90, resultChars: 9000, fresh: 2 };
 export type AgentEvent =
   | { type: 'step'; step: number; of: number }
   | { type: 'text'; text: string }
@@ -20,6 +22,7 @@ export type AgentEvent =
   | { type: 'image'; id: number; url: string }
   | { type: 'change'; path: string; status: 'create' | 'modify' | 'delete'; add: number; del: number; problems: string[] }
   | { type: 'wait'; ms: number; reason: string }
+  | { type: 'said'; text: string }
   | { type: 'done'; report: AgentReport }
   | { type: 'error'; message: string };
 export interface Check { step: number; tool: string; ok: boolean; text: string; /** Files changed after this check. */ stale: boolean }
@@ -32,7 +35,8 @@ export interface AgentReport {
 }
 export interface AgentOptions {
   goal: string; tools: Tool[]; ctx: ToolContext;
-  ask(messages: Msg[], signal: AbortSignal): Promise<string>;
+  /** `pause` stops the clock of the time limit, for example while a provider makes us wait. */
+  ask(messages: Msg[], signal: AbortSignal, pause: (on: boolean) => void): Promise<string>;
   signal?: AbortSignal; limits?: Partial<Limits>; vision?: boolean;
   onEvent?(e: AgentEvent): void;
   /** Earlier turns of this chat. */
@@ -42,10 +46,16 @@ export interface AgentOptions {
   /** Which tools count as building and as looking, for tools with other names. */
   checks?: { build?: RegExp; look?: RegExp };
   sleep?(ms: number): Promise<void>; now?(): number;
+  /** Messages the person sent since the last call; they reach the model with its next step. */
+  inbox?(): string[];
+  /** Called after every step with what is needed to go on later. */
+  onSave?(s: LoopState): void;
+  /** An earlier run to go on with, and what to tell the model about the break. */
+  resume?: LoopState & { note: string };
 }
 
 interface Result { tool: string; args: string; ok: boolean; text: string; images: string[] }
-interface Turn { reply: string; notes: string[]; results: Result[] }
+interface Turn { reply: string; notes: string[]; results: Result[]; /** What the person said after this step. */ said?: string[] }
 
 const stable = (v: unknown): string => (v && typeof v === 'object' ? (Array.isArray(v) ? '[' + v.map(stable).join(',') + ']' : '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + stable((v as Record<string, unknown>)[k])).join(',') + '}') : JSON.stringify(v) ?? 'null');
 const short = (s: string, n: number) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
@@ -61,7 +71,10 @@ export async function runAgent(o: AgentOptions): Promise<AgentReport> {
   const tools = new Map(o.tools.map((t) => [t.name, t])), names = [...tools.keys()], canBuild = names.some((n) => buildRe.test(n)), canLook = names.some((n) => lookRe.test(n));
   const stopper = new AbortController(), stopped = () => o.signal?.aborted === true, onAbort = () => stopper.abort();
   if (stopped()) stopper.abort(); else o.signal?.addEventListener('abort', onAbort, { once: true });
-  const deadline = now() + limits.minutes * 60000, timer = setTimeout(() => stopper.abort(), Math.min(limits.minutes * 60000, 2 ** 31 - 1));
+  let deadline = now() + limits.minutes * 60000, held = 0, timer: ReturnType<typeof setTimeout> | undefined;
+  const arm = () => { clearTimeout(timer); timer = setTimeout(() => stopper.abort(), Math.max(0, Math.min(deadline - now(), 2 ** 31 - 1))); };
+  const pause = (on: boolean) => { if (on && !held) { held = now(); clearTimeout(timer); } else if (!on && held) { deadline += now() - held; held = 0; if (!done) arm(); } };
+  let done = false; arm();
   /** Every await goes through here, so Stop works at once even when a model or tool ignores the signal. */
   const guard = <T>(p: Promise<T>): Promise<T> => new Promise<T>((res, rej) => {
     const quit = () => rej(new DOMException('Stopped', 'AbortError'));
@@ -74,6 +87,22 @@ export async function runAgent(o: AgentOptions): Promise<AgentReport> {
 
   const turns: Turn[] = [], changed = new Map<string, AgentReport['changed'][number]['status']>(), checks: (Check & { rev: number })[] = [], repeats = new Map<string, { n: number; ok: boolean }>();
   let plan: PlanItem[] = [], rev = 0, builtRev = -1, lookedRev = -1, gameTouched = false, calls = 0, step = 0, refused = 0, idle = 0, nudged = false, summary = '', status: AgentReport['status'] = 'limit', why = '';
+
+  const early: string[] = [];
+  /** Takes the person's new messages along. */
+  const hear = (): boolean => {
+    const said = (o.inbox?.() || []).map((s) => s.trim().slice(0, 4000)).filter(Boolean), last = turns[turns.length - 1];
+    for (const text of said) emit({ type: 'said', text });
+    if (last && said.length) last.said = [...(last.said || []), ...said]; else early.push(...said);
+    if (said.length) { refused = 0; idle = 0; }
+    return said.length > 0;
+  };
+  /** The two newest turns whole, older ones as short as the model sees them, pictures never. */
+  const save = () => {
+    const pack = (keep: number): LoopState => ({ step, toolCalls: calls, plan, changed: [...changed].map(([path, st]) => ({ path, status: st })), turns: turns.map((t, i) => { const whole = i >= turns.length - keep; return { reply: whole ? t.reply : shrink(t.reply), notes: whole ? t.notes : t.notes.map((n) => short(n, 200)), results: t.results.map(({ tool, args, ok, text }) => ({ tool, args: whole ? args : short(args, 160), ok, text: whole ? text : short(text, 140) })), ...(t.said ? { said: t.said } : {}) }; }) });
+    let s = pack(2); if (JSON.stringify(s.turns).length > 150000) s = pack(0);
+    try { o.onSave?.(s); } catch { /* a full disk must not stop the work */ }
+  };
 
   const touch = (path: string, st: 'create' | 'modify' | 'delete') => {
     const was = changed.get(path);
@@ -104,7 +133,7 @@ export async function runAgent(o: AgentOptions): Promise<AgentReport> {
 
   const compose = (keep: number): Msg[] => {
     const system = o.system || agentPrompt({ tools: o.tools, kbIndex: o.kbIndex, vision: o.vision, kind: o.kind });
-    const out: Msg[] = [{ role: 'system', content: system }, ...(o.history || []).slice(-8), { role: 'user', content: '# Goal\n' + o.goal + '\n\n# Project files\n' + (ctx.list().slice(0, 200).join('\n') || '(empty project)') }];
+    const out: Msg[] = [{ role: 'system', content: system }, ...(o.history || []).slice(-8), { role: 'user', content: '# Goal\n' + o.goal + '\n\n# Project files\n' + (ctx.list().slice(0, 200).join('\n') || '(empty project)') + (early.length ? '\n\n# The person added\n' + early.join('\n') : '') }];
     turns.forEach((t, i) => {
       const fresh = i >= turns.length - keep, latest = i === turns.length - 1;
       out.push({ role: 'assistant', content: (fresh ? t.reply : shrink(t.reply)) || '(empty reply)' });
@@ -112,6 +141,7 @@ export async function runAgent(o: AgentOptions): Promise<AgentReport> {
         ...t.notes.map((n) => (fresh ? n : short(n, 200))),
         ...t.results.map((r) => (fresh ? `<result tool="${r.tool}" args='${short(r.args, 160)}' ${r.ok ? 'ok' : 'FAILED'}>\n${r.text}\n</result>` : `(earlier) ${r.tool} ${short(r.args, 80)}: ${r.ok ? '' : 'failed, '}${short(r.text, 140)}`))
       ];
+      if (t.said?.length) text.push('# The person says now\n' + t.said.join('\n') + (latest ? '\nFollow this from now on; it comes before the plan.' : ''));
       if (latest) {
         const pics = t.results.flatMap((r) => r.images);
         if (pics.length && !o.vision) text.push(`(${pics.length} screenshot${pics.length > 1 ? 's' : ''} exist${pics.length > 1 ? '' : 's'}, but you cannot see pictures: use the measurements above, or ask game.play for "letters": true.)`);
@@ -119,25 +149,23 @@ export async function runAgent(o: AgentOptions): Promise<AgentReport> {
         text.push(`Step ${step} of at most ${limits.steps}.` + (step >= limits.steps - 1 ? ' This is the LAST step: finish what you can and send <pf-done> with an honest summary.' : ''));
         const body = text.join('\n\n');
         out.push({ role: 'user', content: o.vision && pics.length ? [{ type: 'text', text: body }, ...pics.slice(-4).map((url): Part => ({ type: 'image_url', image_url: { url } }))] : body });
-      } else out.push({ role: 'user', content: text.join('\n') || '(no results)' });
+      } else out.push({ role: 'user', content: text.join('\n') || '(no results)', ...(i === turns.length - keep - 1 ? { cache: true } : {}) });   // up to here nothing changes in the next request
     });
     return out;
   };
 
   /** One model answer, waiting out rate limits and retrying short network trouble. */
   const think = async (): Promise<string> => {
-    let keep = 2;
-    for (let limited = 0, broken = 0; ;) {
-      try { return await guard(o.ask(compose(keep), stopper.signal)); }
+    let keep = Math.max(2, limits.fresh);
+    for (const tries = noTries(); ;) {
+      try { return await guard(o.ask(compose(keep), stopper.signal, pause)); }
       catch (e) {
         if (stopper.signal.aborted) throw e;
         const code = (e as { status?: number }).status ?? (e instanceof TypeError ? 0 : -1), message = (e as Error).message || String(e);
-        let ms = 0, reason = '';
-        if (code === 429 && limited < 6) { ms = Math.min(60000, 4000 * 2 ** limited++); reason = 'The AI provider asked us to slow down.'; }
-        else if ((code === 413 || /too large|context length|too much context/i.test(message)) && keep > 1) { keep = 1; continue; }
-        else if ((code === 0 || code >= 500) && broken < 2) { ms = 2000 * 2 ** broken++; reason = 'The AI provider had a problem: ' + short(message, 120); }
-        else throw e;
-        if (now() + ms >= deadline) throw e;
+        if ((code === 413 || /too large|context length|too much context/i.test(message)) && keep > 1) { keep = 1; continue; }
+        const { tried, retryAfter, code: kind } = e as { tried?: boolean; retryAfter?: number; code?: Trouble };
+        const ms = tried ? null : nextWait({ status: code, code: kind, retryAfter }, tries), reason = code === 429 ? 'The AI provider asked us to slow down.' : 'The AI provider had a problem: ' + short(message, 120);
+        if (ms === null || now() + ms >= deadline) throw e;
         emit({ type: 'wait', ms, reason }); await guard(sleep(ms));
       }
     }
@@ -158,7 +186,7 @@ export async function runAgent(o: AgentOptions): Promise<AgentReport> {
   };
 
   const runCall = async (asked: Call): Promise<Result> => {
-    const id = ++calls, tool = tools.get(asked.tool), c: Call = tool ? { tool: asked.tool, args: fitArgs(tool, asked.args) } : asked, args = stable(c.args), had = new Set(ctx.list()); let r: ToolResult;
+    const like = (n: string) => n.toLowerCase().replace(/[^a-z0-9]/g, ''), id = ++calls, tool = tools.get(asked.tool) || o.tools.find((t) => like(t.name) === like(asked.tool)), c: Call = tool ? { tool: tool.name, args: fitArgs(tool, asked.args) } : asked, args = stable(c.args), had = new Set(ctx.list()); let r: ToolResult;
     emit({ type: 'call', id, tool: c.tool, args: c.args });
     if (!tool) { const near = names.filter((n) => n.split('.')[1] === c.tool.split(/[._]/).pop() || n.startsWith(c.tool.split('.')[0] + '.')); r = { ok: false, text: `There is no tool "${c.tool}". ${near.length ? 'Did you mean ' + near.join(', ') + '?' : 'Tools: ' + names.join(', ')}` }; }
     else {
@@ -180,10 +208,17 @@ export async function runAgent(o: AgentOptions): Promise<AgentReport> {
   /** Only plain reading runs side by side; building and playing depend on what came before. */
   const alone = (c: Call) => !!tools.get(c.tool)?.writes || !/^(files|kb|docs|assets?)\./.test(c.tool);
 
+  if (o.resume) {
+    const r = o.resume; step = r.step; calls = r.toolCalls; plan = r.plan; limits.steps += step; limits.toolCalls += calls;
+    turns.push(...r.turns.map((t) => ({ ...t, notes: t.notes.slice(), results: t.results.map((x) => ({ ...x, images: [] })) })));
+    for (const c of r.changed) touch(c.path, c.status);                        // nothing counts as checked any more
+    if (turns.length) turns[turns.length - 1].notes.push(r.note); else early.push(r.note);
+    if (plan.length) emit({ type: 'plan', plan });
+  }
   try {
     while (step < limits.steps) {
       if (now() >= deadline) { why = `The time limit of ${limits.minutes} minutes was reached.`; break; }
-      step++; emit({ type: 'step', step, of: limits.steps });
+      step++; emit({ type: 'step', step, of: limits.steps }); hear();
       const raw = await think(), reply = parseAgentReply(raw), turn: Turn = { reply: raw, notes: reply.errors.slice(), results: [] };
       if (reply.prose) emit({ type: 'text', text: reply.prose });
       if (reply.plan?.length) { plan = reply.plan; emit({ type: 'plan', plan }); }
@@ -197,14 +232,14 @@ export async function runAgent(o: AgentOptions): Promise<AgentReport> {
       if (skipped) turn.notes.push(`The limit of ${limits.toolCalls} tool calls is reached; ${skipped} call(s) were not run. Finish with <pf-done> and say what is open.`);
       if (reply.done !== null) {
         const missing = [...reply.errors.length ? ['part of your reply could not be read (see above)'] : [], ...turn.results.filter((r) => !r.ok).slice(-1).map((r) => `${r.tool} just failed`), ...unchecked()];
-        if (!missing.length || refused >= 2) { summary = reply.done || reply.prose; status = missing.length ? 'unverified' : 'done'; break; }
+        if (!missing.length || refused >= 2) { turns.push(turn); if (step < limits.steps && hear()) { save(); continue; } turns.pop(); summary = reply.done || reply.prose; status = missing.length ? 'unverified' : 'done'; break; }
         refused++; turn.notes.push('<pf-done> was not accepted yet:\n' + missing.map((x) => '- ' + x).join('\n') + '\nDo that now, then finish.');
       } else if (!reply.calls.length && !reply.ops.length) {
         // A model that only talks is either finished or lost: ask once, then take its word, checked like any other.
-        if (++idle >= 2) { summary = reply.prose; const m = unchecked(); status = m.length || !reply.prose ? 'stuck' : 'done'; if (status === 'stuck') why = 'The model stopped sending actions.'; break; }
+        if (++idle >= 2) { turns.push(turn); if (step < limits.steps && hear()) { save(); continue; } turns.pop(); summary = reply.prose; const m = unchecked(); status = m.length || !reply.prose ? 'stuck' : 'done'; if (status === 'stuck') why = 'The model stopped sending actions.'; break; }
         turn.notes.push('Your reply had no complete block, so nothing happened. Send a <pf-call> or a file change to go on, or <pf-done>summary</pf-done> to finish.');
       } else idle = 0;
-      turns.push(turn);
+      turns.push(turn); save();
       if (nudged) { status = 'stuck'; why = 'The model kept repeating the same call with the same result.'; break; }
       if (skipped) { if (limits.toolCalls - calls <= 0 && step >= 2 && turns[turns.length - 2]?.notes.some((n) => n.startsWith('The limit of'))) { why = `The limit of ${limits.toolCalls} tool calls was reached.`; break; } }
     }
@@ -213,7 +248,7 @@ export async function runAgent(o: AgentOptions): Promise<AgentReport> {
     if (stopped()) { status = 'stopped'; why = 'You stopped the work.'; }
     else if (stopper.signal.aborted) { status = 'limit'; why = `The time limit of ${limits.minutes} minutes was reached.`; }
     else { status = 'error'; why = (e as Error).message || String(e); emit({ type: 'error', message: why }); }
-  } finally { clearTimeout(timer); o.signal?.removeEventListener('abort', onAbort); }
+  } finally { done = true; clearTimeout(timer); o.signal?.removeEventListener('abort', onAbort); }
   const r = report(); emit({ type: 'done', report: r }); return r;
 }
 

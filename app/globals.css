@@ -25,6 +25,10 @@
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
 body { font: 400 var(--ui-fs)/1.5 var(--sans); -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
+/* Safari on iPhone zooms in when a field with smaller text gets the focus, and stays zoomed in. */
+@media (pointer: coarse) {
+  :root input, :root select, :root textarea { font-size: max(16px, 1em) !important; }
+}
 /* Placeholders: the browser default is ~#757575, which fails 4.5:1 on dark panels. --faint is raised to AA on every surface by themes.ts. */
 ::placeholder { color: var(--faint); opacity: 1; }
 button { cursor: pointer; }
@@ -101,6 +105,9 @@ code { font-size: .9em; background: var(--panel-3); padding: 1px 5px; border-rad
 .pane { display: none; flex-direction: column; min-height: 0; min-width: 0; background: var(--bg); }
 .app[data-view='preview'] .top-run { display: none; }
 .app[data-kb] .nav { display: none; }
+/* The on-screen keyboard is up: only the part above it is for the studio (lib/core/browser.ts). */
+:root[data-kb-pin] :is(.app, .scrim, .palette-backdrop) { position: fixed; inset: var(--vv-top) 0 auto; height: var(--vv-h); }
+:root[data-kb-pin] .scrim .sheet { max-height: 100%; }
 .app[data-view='projects'] .pane-projects, .app[data-view='code'] .pane-code, .app[data-view='preview'] .pane-preview,
 .app[data-view='ai'] .pane-ai, .app[data-view='terminal'] .pane-terminal, .app[data-view='settings'] .pane-settings { display: flex; }
 .scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
@@ -111,12 +118,29 @@ code { font-size: .9em; background: var(--panel-3); padding: 1px 5px; border-rad
   .nav-btn { flex: none; min-height: 62px; }
   .rail-only { display: flex; margin-top: auto; }
   .top .ibtn[aria-label='Settings'] { display: none; }
-  .app[data-view='code'] .panes, .app[data-view='ai'] .panes { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .app[data-view='code'] .pane-preview, .app[data-view='ai'] .pane-preview { display: flex; border-left: 1px solid var(--border); }
-  .app[data-view='ai'] .panes { grid-template-columns: minmax(380px, 0.8fr) minmax(0, 1.2fr); }
-  .app[data-view='ai'] .pane-ai { order: -1; }
-  .app[data-view='code'] .top-run, .app[data-view='ai'] .top-run { display: none; }
+  .panes { grid-template-rows: minmax(0, 1fr); }
+  .panes > * { grid-row: 1; }
+  /* The left pane, its divider, the preview. --split is the person's own width (Studio.tsx); the clamp keeps both sides whole at any
+     window size. The pixel widths are also in lib/core/workspace.ts. */
+  .app[data-view='code'] .panes, .app[data-view='ai'] .panes { --min: 360px; grid-template-columns: clamp(var(--min), var(--split, 50%), calc(100% - 321px)) 1px minmax(0, 1fr); }
+  .app[data-view='ai'] .panes { --min: 380px; }
+  .app[data-view='code'] .pane-code, .app[data-view='ai'] .pane-ai { grid-column: 1; }
+  .app[data-view='code'] .pane-preview, .app[data-view='ai'] .pane-preview { display: flex; grid-column: 3; }
+  .app[data-only] .panes.panes { grid-template-columns: minmax(0, 1fr); }
+  .app[data-only='main'] .pane-preview.pane-preview, .app[data-only='preview'] :is(.pane-code, .pane-ai) { display: none; }
+  .app[data-only='preview'] .pane-preview.pane-preview { grid-column: 1; }
+  .app[data-view='code']:not([data-only='main']) .top-run, .app[data-view='ai']:not([data-only='main']) .top-run { display: none; }
+  /* A lone pane keeps its text to a readable width, in the middle. */
+  .pane-ai .chat, .pane-ai .composer { padding-inline: max(var(--pad), calc((100% - 860px) / 2)); }
 }
+/* Code, preview and AI side by side. */
+@media (min-width: 1700px) {
+  .app[data-three] .panes.panes { --min: 360px; grid-template-columns: clamp(var(--min), var(--split, 50%), calc(68% - 322px)) 1px minmax(320px, 1fr) 1px clamp(340px, var(--third, 26%), 32%); }
+  .app[data-three] :is(.pane-code, .pane-ai) { display: flex; }
+  .app[data-three] .pane-code.pane-code { grid-column: 1; }
+  .app[data-three] .pane-ai.pane-ai { grid-column: 5; }
+}
+@media (min-width: 1400px) { .app[data-view='code'][data-files] .panes, .app[data-three][data-files] .panes.panes { --min: 600px; } }
 
 /* A phone held sideways has little height, and the game needs it: the navigation becomes a slim rail, and the preview keeps one bar.
    (min-width keeps an upright phone with its keyboard open out of this.) */
@@ -143,7 +167,6 @@ code { font-size: .9em; background: var(--panel-3); padding: 1px 5px; border-rad
 .status .save { margin-left: auto; }
 
 /* ----- projects ----- */
-.projects-wrap { max-width: 980px; margin: 0 auto; padding: 18px var(--pad) 40px; }
 .forge { margin: 6px 0 4px; }
 .forge-label { display: block; font: 700 clamp(1.6rem, 5.4vw, 2.5rem)/1.08 var(--display); letter-spacing: -.03em; margin: 8px 0 14px; max-width: 18ch; }
 .forge-box { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 22px; background: var(--panel); isolation: isolate; }
@@ -160,36 +183,11 @@ code { font-size: .9em; background: var(--panel-3); padding: 1px 5px; border-rad
 .forge-mic.on { color: var(--accent-ink); background: var(--accent); animation: mic-pulse 1.2s ease-in-out infinite; }
 @keyframes dice-roll { from { transform: rotate(-200deg) scale(.6); } to { transform: none; } }
 @keyframes mic-pulse { 50% { box-shadow: 0 0 0 6px var(--accent-soft); } }
-.make-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 0 0 18px; }
-.make-card { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 12px 14px; text-align: left; border-radius: var(--r-3); border: 1px solid var(--border); background: var(--panel); color: var(--text); transition: border-color .12s, transform .12s; }
-.make-card:hover { border-color: var(--accent); }
-.make-card:active { transform: scale(.98); }
-.make-ico { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; color: #0b0d12; }
-.make-sound { background: linear-gradient(135deg, #fbbf24, #f472b6); }
-.make-pixel { background: linear-gradient(135deg, #5eead4, #818cf8); }
-.make-engine { background: linear-gradient(135deg, #a78bfa, #38bdf8); }
-.make-text { display: grid; gap: 2px; min-width: 0; }
-.make-name { font: 700 1rem var(--display); }
-.make-blurb { color: var(--muted); font-size: .86rem; line-height: 1.35; }
 @media (prefers-reduced-motion: reduce) { .forge-dice.rolling svg, .forge-mic.on { animation: none; } }
 .forge p { margin: 10px 4px 0; }
-.tpl-strip { list-style: none; margin: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(176px, 220px); gap: 12px; overflow-x: auto; padding: 2px 2px 10px; scroll-snap-type: x mandatory; scrollbar-width: thin; }
-.tpl { scroll-snap-align: start; display: flex; flex-direction: column; text-align: left; gap: 4px; padding: 0 0 12px; border: 1px solid var(--border); border-radius: var(--r-3); background: var(--panel); overflow: hidden; transition: transform .15s, border-color .15s; }
-.tpl:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.tpl:active { transform: scale(.98); }
-.tpl-art { height: 64px; margin-bottom: 6px; }
-.tpl-name { font: 650 .98rem/1.3 var(--display); padding: 0 12px; }
-.tpl-blurb { font-size: .8rem; color: var(--muted); padding: 0 12px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .import-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .search { min-height: 40px; padding: 0 12px; border-radius: var(--r-2); border: 1px solid var(--border); background: var(--panel); min-width: 0; }
-.plist { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--r-3); overflow: hidden; background: var(--panel); }
-.plist li { display: flex; align-items: center; border-top: 1px solid var(--border); padding-right: 4px; }
-.plist li:first-child { border-top: 0; }
-.plist li.on { box-shadow: inset 3px 0 0 var(--accent); }
-.prow { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
-.pname { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pmeta { font-size: .8rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 36px 20px; margin: auto; max-width: 420px; }
 .empty h3 { margin: 0; font: 650 1.1rem var(--display); }
 .empty p { margin: 0 0 6px; }
@@ -248,7 +246,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 /* ----- code ----- */
 .tabs { display: flex; gap: 2px; overflow-x: auto; flex: 1; min-width: 0; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
-.ftab { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: var(--muted); font-family: var(--mono); font-size: .82rem; white-space: nowrap; }
+.ftab { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: var(--muted); font-family: var(--mono); font-size: .82rem; white-space: nowrap; }
 .ftab.on { background: var(--panel-3); color: var(--text); }
 .ftab .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
 .editor-host { flex: 1 1 auto; min-height: 0; position: relative; overflow: hidden; background: var(--panel); }
@@ -263,7 +261,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .key[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); }
 @media (pointer: fine) and (min-width: 1000px) { .pane-code .keybar { display: none; } }
 .tree { list-style: none; margin: 10px 0 0; padding: 0; }
-.tree-dir { font-family: var(--mono); font-size: .78rem; color: var(--muted); padding: 10px 10px 4px; }
+.tree-dir { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 4px; border: 0; background: none; text-align: left; font-family: var(--mono); font-size: .82rem; color: var(--muted); overflow-wrap: anywhere; }
 .tree-row { display: flex; align-items: center; border-radius: 10px; }
 .tree-row.on { background: var(--accent-soft); }
 .tree-name { flex: 1; display: flex; align-items: center; gap: 10px; min-height: 42px; border: 0; background: none; text-align: left; font-family: var(--mono); font-size: .88rem; min-width: 0; }
@@ -292,6 +290,11 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
   .emubar { gap: 8px; padding: 6px 8px; }
   .emubar .status-text { display: none; }
 }
+/* Beside the code or the chat the preview is narrow on a small laptop too. */
+@media (min-width: 1000px) and (max-width: 1240px) {
+  .app[data-view='code'] .pane-preview > .bar .pill, .app[data-view='ai'] .pane-preview > .bar .pill { display: none; }
+}
+@media (min-width: 641px) { .pane-preview > .bar .page-select { min-width: 72px; } }
 @media (max-width: 350px) { .pane-preview > .bar .page-select { display: none; } .nav-ico { width: 44px; } }
 .stage { position: relative; flex: 1 1 auto; min-height: 0; display: flex; align-items: stretch; justify-content: center; background: var(--panel-2); overflow: auto; }
 /* Shown while a build takes a moment: a small note over the running app, or the whole stage when there is nothing to show yet. */
@@ -303,10 +306,6 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 @keyframes turn { to { transform: rotate(1turn); } }
 .device { position: relative; flex: 1; display: flex; background: #fff; }
 .frame { flex: 1; width: 100%; height: 100%; border: 0; background: #fff; }
-.stage.device-phone, .stage.device-tablet, .stage.device-desktop { padding: 16px; }
-.stage.device-phone .device { flex: none; width: 390px; max-width: 100%; height: min(844px, 100%); border-radius: 28px; overflow: hidden; border: 8px solid #1f2430; box-shadow: var(--shadow); margin: auto; }
-.stage.device-tablet .device { flex: none; width: 820px; max-width: 100%; height: min(1100px, 100%); border-radius: 22px; overflow: hidden; border: 8px solid #1f2430; margin: auto; }
-.stage.device-desktop .device { flex: none; width: 1280px; max-width: 100%; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); }
 .devbar { display: none; align-items: center; gap: 10px; padding: 6px 8px; background: var(--panel); border-top: 1px solid var(--border); flex: none; flex-wrap: wrap; }
 @media (min-width: 700px) { .devbar { display: flex; } }
 .pane-preview.full { position: fixed; inset: 0; z-index: 50; }
@@ -320,13 +319,13 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .log.warn { color: var(--warn); }
 .log.result { color: var(--accent-text); }
 .log.info { color: var(--muted); }
-.loc { border: 0; background: none; color: var(--muted); text-decoration: underline; font: inherit; padding: 0; white-space: nowrap; }
+.loc { border: 0; background: none; color: var(--muted); text-decoration: underline; font: inherit; min-height: 24px; padding: 0; white-space: nowrap; }
 .repl { display: flex; align-items: center; gap: 8px; padding: 4px 10px calc(4px + var(--safe-b)); border-top: 1px solid var(--border); font-family: var(--mono); color: var(--accent-text); }
 .repl input { flex: 1; min-height: 38px; border: 0; background: transparent; font-family: var(--mono); font-size: 14px; outline: none; }
 
 /* ----- AI ----- */
-.model-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--border); background: var(--panel-2); font-size: .85rem; font-weight: 600; max-width: 70vw; }
-.model-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-btn { min-width: 0; display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--border); background: var(--panel-2); font-size: .85rem; font-weight: 600; max-width: 70vw; }
+.model-btn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-btn svg:first-child { color: var(--spark); flex: none; }
 .chat { padding: 14px var(--pad) 18px; display: flex; flex-direction: column; gap: 14px; }
 .chat-empty { margin: auto 0; padding: 12px 4px; max-width: 560px; }
@@ -383,6 +382,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .connect h2 { font: 700 1.7rem/1.1 var(--display); letter-spacing: -.02em; margin: 6px 0 0; }
 .connect p { margin: 0; }
 .connect form, .connect .stack { width: 100%; }
+.connect .stack .row { flex-wrap: wrap; }
 .connect img { border-radius: 18px; }
 .term-art { width: 72px; height: 72px; border-radius: 20px; display: grid; place-items: center; background: var(--panel-2); color: var(--accent-text); border: 1px solid var(--border); }
 .own { width: 100%; margin-top: 18px; border-top: 1px solid var(--border); padding-top: 12px; }
@@ -433,7 +433,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 
 /* ----- emulator bar + ROM Lab ----- */
 .emubar select { min-height: 32px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); font-size: .85rem; max-width: 44vw; }
-.emubar .check { gap: 4px; }
+.emubar .check { gap: 4px; min-height: 24px; }
 .emubar .check input { accent-color: var(--accent); width: 16px; height: 16px; }
 .romlab { display: flex; flex-direction: column; gap: 12px; }
 .seg-scroll { overflow-x: auto; scrollbar-width: none; }
@@ -486,8 +486,6 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 
 /* Accessibility helpers */
 .sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.tpl-strip > li { display: flex; scroll-snap-align: start; }
-.tpl-strip > li > .tpl { flex: 1; }
 .ptabs-tabs { display: flex; gap: 8px; flex: none; }
 .model-row.on .muted, .pal-item.on .pal-hint { color: var(--text); }
 
@@ -601,3 +599,11 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .install { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; margin: 14px 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--r-2); background: var(--panel); color: var(--text); }
 .install img { flex: none; border-radius: 10px; }
 .install-text { flex: 1 1 200px; display: grid; gap: 2px; line-height: 1.45; }
+
+/* Fingers need room: small controls grow on touch screens. */
+@media (pointer: coarse) {
+  .btn.small, .run, .top-run, .brand, .seg button, .chip, .ftab, .model-btn, .agent-toggle, .page-select, .emubar select, .repl input, .palette input { min-height: 40px !important; }
+  .toast-x { width: 40px; height: 40px; }
+  .accent:not(.btn) { width: 40px; height: 40px; }
+  .emubar .check { min-height: 40px; }
+}

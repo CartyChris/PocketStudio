@@ -108,3 +108,13 @@ test('openrouter: SSE stream parsing incl. comments, errors mid-stream, proxy fa
   globalThis.fetch = async () => new Response('{"error":{"message":"bad key"}}', { status: 401 });
   await assert.rejects(OR.streamChat('m', [], { onText() {} }, new AbortController().signal), /did not accept the key/);
 });
+
+test('buildContext: files the request is about come first, and long ones show the right parts', () => {
+  const long = Array.from({ length: 3000 }, (_, i) => (i === 1500 ? 'function jumpHeight() { return 12; }' : '  row(' + i + ');')).join('\n');
+  const files = { 'a.js': 'x'.repeat(2000) + '\n', 'enemy.js': 'const speed = 3;\n' + 'y'.repeat(2500) + '\n', 'world.js': long }, words = P.keywords('Raise `jumpHeight` and make the enemy faster, please');
+  assert.deepEqual(words.map((w) => [w.word, w.weight]).slice(0, 2), [['raise', 1], ['jumpheight', 4]]); assert.ok(!words.some((w) => w.word === 'please'));
+  const c = P.buildContext({ files, budget: { chars: 12000 }, prompt: 'Raise `jumpHeight` and make the enemy faster' });
+  assert.ok(c.text.indexOf('path="enemy.js"') < c.text.indexOf('path="a.js"')); assert.deepEqual(c.parts, ['world.js']); assert.deepEqual(c.omitted, []);
+  assert.match(c.text, /\[lines 1495 to 1515 of 3000\]\n  row\(1494\);[\s\S]*function jumpHeight\(\) \{ return 12; \}\n/); assert.ok(c.text.length < 12000);
+  const plain = P.buildContext({ files, budget: { chars: 12000 } }); assert.deepEqual(plain.omitted, ['world.js']); assert.deepEqual(plain.parts, []);
+});

@@ -14,7 +14,7 @@ PocketStudio is a Next.js app. Projects live in each visitor's browser, the AI u
 |---|---|
 | ![A 3D PlayStation game built in the browser](docs/screenshots/desktop-playstation.webp) | ![A 3D Nintendo 64 game built in the browser](docs/screenshots/desktop-n64.webp) |
 
-All screenshots come from the live site, taken by the `live` workflow.
+All screenshots come from the live site, taken by the `live` workflow. They show the version before the upgrades of 2026-12-29 (Level Studio, Tune Lab, sharing, the new first screen and workspace).
 
 ## Install it as an app
 
@@ -23,10 +23,11 @@ All screenshots come from the live site, taken by the `live` workflow.
 - **Windows, Linux, ChromeOS**: the install button in the address bar of Chrome or Edge.
 - **Android**: Chrome's menu, then **Install app**.
 
-It opens without a connection after one visit, and compilers and emulators you have used keep working offline (Nintendo DS, N64 and disc systems need a connection).
+It opens without a connection after one visit. The first screen loads first; the tools, the terminal and the rest are fetched in quiet moments after that. With data saving on, or on a connection the browser reports as slow (Chrome and Edge tell), each part is fetched when you first open it, so open what you want to use offline once. Compilers and emulators you have used also keep working offline (Nintendo DS, N64 and disc systems need a connection).
 
 ## What it does
 
+- **First screen**: your last project to carry on with, the others with pictures (search, order, kinds and pins from five projects), the idea box, all tools in one section, and templates in groups.
 - **Code**: Monaco (the VS Code editor, with IntelliSense workers) on computers, and CodeMirror 6 with a code key bar on phones. You can switch in Settings. It formats code, shows problems while you type, and marks runtime errors on the line that threw.
 - **Preview**: a sandboxed live preview that runs without a build step. It handles:
   - HTML/CSS/JS, plus TypeScript, TSX and JSX (compiled in the browser by esbuild-wasm).
@@ -39,14 +40,17 @@ It opens without a connection after one visit, and compilers and emulators you h
   - Console games: cartridge systems start at once in **PocketCore**, the built-in emulator set; EmulatorJS covers 35 systems in all (see **Games and ROM mods** below).
 
   The preview also includes:
-  - A console with a JavaScript prompt.
+  - A console with a JavaScript prompt, a network list, screen sizes and more (see **Preview tools** below).
   - Click-to-line errors.
-  - Device sizes.
+  - A guard that ends endless loops.
   - Export to one offline HTML file.
 - **Game to HTML file**: turn a ROM, or a game you built here, into one web page with the game and its emulator inside (see **Port games to HTML** below).
 - **Console game maker**: C for 14 consoles and assembly for the rest, compiled in the browser, with 60 complete example games (see **Make console games** below).
 - **AI agent**: works in steps with tools. It writes code, builds, plays the game, looks at the screenshots, fixes what it finds and only then says it is done (see **The AI agent** below). The switch next to the message box turns it into a plain chat with a reviewable diff.
-- **AI**: describe an app and the AI writes it, or ask it to mod a game. Then ask for changes. Works with free providers (see **AI providers** below).
+- **Level Studio** and **Tune Lab**: paint levels and write chiptune music, for web games and consoles (see below).
+- **Share**: a link, a QR code, files, or a commit on GitHub (see **Share and save to GitHub** below).
+- **Nothing gets lost**: Recently deleted, checkpoints, two-tab protection and one-file backups (see **Safekeeping** below).
+- **AI**: describe an app and the AI writes it, or ask it to mod a game. Then ask for changes. Works with free providers, or with your own Claude or OpenAI key (see **AI providers** below).
   - The AI sees the project's files, plus `AGENTS.md` if present.
   - You can attach screenshots or sketches, and pick an element in the preview to point at it.
   - Changes come back as a reviewable diff, either whole files or Aider-style SEARCH/REPLACE edits for big files.
@@ -59,9 +63,94 @@ It opens without a connection after one visit, and compilers and emulators you h
   - "Run dev server" starts the project's server and shows it in the preview.
 - **Import**: GitHub (one or several repos, public or private), ZIP files, files and folders. Export a project as a ZIP.
 - **Games and ROM mods**: run games for 35 systems, edit them in the ROM Lab, or ask the AI to mod them (details below). A **WebAssembly core** does patching, ROM identification, header checksums and text/palette scans. It is built from Rust, or from a **Zig** port with the same ABI when Rust isn't available, and has a byte-identical TypeScript fallback. Settings shows which core is running.
-- **Creative tools**: **Surprise me** (a random app idea, with voice input for prompts), **Sound Lab** (retro sound effects exported as .wav) and **Pixel Studio** (draw and animate sprites, export PNGs and a sprite sheet). Two playable templates, **Neon Breakout** and **Tiny Platformer**, are written to be modded.
-- **Command palette**: press **Ctrl/⌘+K**, or tap the search button on a phone. Fuzzy search covers every action, view, file, project, template and theme. Anything that isn't a command becomes an AI prompt. **Ctrl/⌘+I** jumps to the AI composer.
+- **Creative tools**: **Surprise me** (a random app idea, with voice input for prompts), **Sound Lab** (retro sound effects exported as .wav) and **Pixel Studio** (draw and animate sprites, export PNGs and a sprite sheet). The templates are listed under **Templates** below.
+- **Command palette**: press **Ctrl/⌘+K**, or tap the search button on a phone. Fuzzy search covers every action, view, file, project, template and theme. Anything that isn't a command becomes an AI prompt. **Ctrl/⌘+I** jumps to the AI composer, and **?** lists every shortcut.
 - **Themes and app**: 15 themes, a custom accent, and text size and spacing settings. Every theme is automatically adjusted to meet WCAG AA contrast (4.5:1) for text, muted text, accent text, status colours and syntax colours, on every surface and on translucent tints. A browser audit (`tests/audit/contrast.mjs`) measures every visible text node in every theme, including the Claude artifact build, and a test fails if one is below 4.5:1 (3:1 for large text). Screen-reader and keyboard use are checked with axe-core on every view at phone and desktop width. It installs as an app (PWA) and works offline after the first visit.
+
+## Workspace and shortcuts
+
+- **Wide screens**: from 1000 px, Code or AI sits beside Preview with a divider you can drag, move with the arrow keys, and reset with a double-click. Buttons show code only, preview only or both. From 1400 px a files column can stay open; from 1700 px AI can sit beside Code and Preview.
+- **Files**: folders, rename in place, move by dragging or with **Move to**, duplicate, delete several. After a rename or move it offers to update the references in other files, with a preview.
+- **Search in all files**: match case, whole word, regular expressions, file patterns; replace one, one file or all, with a checkpoint first.
+- **Tabs** close, move and remember the cursor and scroll place.
+
+| Keys | What they do |
+|---|---|
+| Ctrl/⌘+K | Command palette |
+| Ctrl/⌘+Enter, Ctrl/⌘+S | Run, save now |
+| Alt/⌥+1 to 5 | Projects, Code, Preview, AI, Terminal |
+| Ctrl/⌘+P, Ctrl/⌘+Shift+F | Go to a file, search in all files |
+| Ctrl/⌘+Shift+O, Ctrl+G | Go to a function, class or label; go to a line |
+| Ctrl/⌘+B, Ctrl+` | Files column, console |
+| ? | The whole list, when you are not typing |
+
+## Preview tools
+
+| Tool | What it does |
+|---|---|
+| Console | Filters by level, text search, repeated lines counted, values that open, groups, tables and timers |
+| Network | What the page asked for: address, status, size, time, and a plain reason when it failed. Authorization headers and bodies are not shown. |
+| Endless loops | A loop in your scripts that keeps the page busy for 4 seconds ends with an error that names its line (Settings turns this off). Minified files, files over 500,000 characters and engine builds are not covered. |
+| Styles | With **Run on every edit** on, a changed stylesheet is swapped in without starting the page again |
+| Performance | Frames per second, worst frame, long tasks, and memory where the browser tells |
+| Pictures and clips | Save a picture; record the page's canvas for up to 60 seconds as MP4 or WebM, where the browser can |
+| Screen sizes | Small phone to desktop, or your own size, turned and scaled to fit |
+
+The preview frame has no storage of its own, because it is closed off from the studio. Stand-ins cover `localStorage` and IndexedDB (kept with the project, with size limits), `sessionStorage`, cookies, page history, `window.open` and the clipboard.
+
+## Templates
+
+28 to start from, most of them single small projects without packages:
+
+| Group | Some of them |
+|---|---|
+| Games | Neon Breakout, Tiny Platformer, Level pack platformer, **Deep Below** (dungeon crawler), **Night Circuit** (road racer), **Hold the Hill** (tower defence) |
+| Apps | **Where It Goes** (money tracker), **Pocket Synth** (keyboard, drum machine, WAV files), **Slides from text**, dashboard, to-do list |
+| Learn | Blank page, React + TypeScript, Python, multi-file site, WebAssembly |
+| Console | Homebrew and starters for GBA, DS, Game Boy, NES, Master System and Atari 2600 |
+
+React projects whose only npm package is React use the copy this site ships, so they start without the internet. Any other package brings React from esm.sh too.
+
+## Level Studio
+
+Paint tile maps up to 256 by 256 with a finger or a mouse: pencil, line, rectangle, fill, select and copy, undo, zoom.
+
+- **Layers**: background, main, foreground, and objects (start, enemy, coin, door, sign, your own).
+- **Tiles**: three built-in sets (meadow, cave, night city), built-in sprites, or a picture from your project cut into tiles. Each tile is solid, one-way, a hazard, a ladder, water, a coin or nothing. Ground draws its own edges, looking at the four neighbours of each tile.
+- **Play** drops a character into the level, seen from the side or from above.
+- **Files**: levels are saved as `levels/<name>.level.json`, plain text the AI can change too (`kb/level-format.md`). Exports: a small loader for web games, a picture, CSV, a C header, and tables for 6502 and Z80 assembly.
+- **New game from this level** makes a complete web platformer.
+
+## Tune Lab
+
+Four channels (two pulse, one bass, one drums) with patterns of 16 to 64 steps and 16 instruments.
+
+- **Write** in a piano roll or a grid, with the keys on the screen, the computer keyboard, or a MIDI keyboard where the browser allows it. Lock to a scale, stamp chords.
+- **Give me a start** writes an original tune from a mood and a number; the same two always give the same tune. It can also vary a pattern, or add a bass line or drums.
+- **Files**: saved as `music/<name>.tune.json`. Exports: WAV, a JavaScript player for web games, MIDI (import too), and source for the open console project.
+
+Console music players exist for NES, Game Boy, Game Boy Color, Master System, Game Gear and Game Boy Advance. The other consoles have none yet. The lab says what a console had to drop.
+
+## Share and save to GitHub
+
+| Way | What happens |
+|---|---|
+| Link | The whole project travels inside the address, after the `#`, so it is not sent to any server when opened. Up to 32 KB works everywhere, up to 200 KB in most apps; larger projects need a ZIP or GitHub. |
+| QR code | For links short enough to scan |
+| Files | ZIP, one HTML file, and the ROM for console projects |
+| GitHub | One commit to a repository of yours, from the browser straight to `api.github.com` |
+
+- **Opening a link** asks first, lists the files, and makes a new project. Nothing in it runs until you press Run.
+- **Left out**: chat, saved games, checkpoints, BIOS files, `.env` files and anything that looks like a key. The sheet says which files and why. It knows common kinds of keys, not every password. The ZIP holds every file.
+- **GitHub** needs a fine-grained token with **Contents: Read and write** for that repository. It is forgotten when the page closes unless you ask to remember it. Branches are never forced: if a branch moved, you are offered a new one. A public repository is named and needs a yes.
+
+## Safekeeping
+
+- **Recently deleted** keeps a deleted project for 30 days.
+- **Checkpoints** come before deletes, imports and AI changes. If one cannot be saved, the step stops and asks.
+- **Two tabs** on one project follow each other. If both changed it, you choose: keep both, yours, or the other. The one that gives way becomes a checkpoint.
+- **Backup** (Settings): one ZIP with all projects, chats, saves, settings and, if you want, checkpoints. API keys and tokens are never in it, and neither is Recently deleted. Restoring never replaces a project: a different version comes in as a copy.
+- **Safari** can clear a site's data after a week without a visit. The studio asks the browser to keep it, but only a backup, or the installed app, is sure to help.
 
 ## Game engines
 
@@ -110,7 +199,7 @@ Every edit goes into `mods/<game>.mod.json`, a plain text file the AI can also w
 - Turn a mod on or off with the Mod checkbox. Export it as a BPS or IPS patch to share it.
 - **Mod with AI**: ask "make the title say …" or "make the player pink". The AI gets the ROM's facts (system, header, text and palettes with exact offsets) and writes the mod file. Before you apply it, the review card shows a dry run against the real ROM, listing which edits apply and which were refused and why.
 
-**Templates**: *NES homebrew + AI mod* (a 6502 program with its source and an example mod) and *GBA homebrew* (with a recolour mod). Both are original code written for PocketStudio.
+**Game templates**: *NES homebrew + AI mod* (a 6502 program with its source and an example mod) and *GBA homebrew* (with a recolour mod). Both are original code written for PocketStudio.
 
 **Where the cores come from.** By default the cores load from the EmulatorJS CDN on first use. To self-host them (offline, no CDN dependency), install the cores you want and build:
 
@@ -123,7 +212,7 @@ This adds the packages to `package.json` (pinned to 4.2.3, so the loader and cor
 
 ## AI providers
 
-Pick one in the AI tab. Every provider below has a free tier as of October 2026 (they change often; each card links to the provider's own page).
+Pick one in the AI tab. **Claude (Anthropic)** and **OpenAI** work with your own API key and are paid: they bill your API account, which a Claude or ChatGPT subscription does not include. Their model lists are read live. Every provider below has a free tier as of October 2026 (they change often; each card links to the provider's own page).
 
 | Provider | What is free | Get a key |
 |---|---|---|
@@ -144,6 +233,9 @@ Pick one in the AI tab. Every provider below has a free tier as of October 2026 
 - **Uncensored models.** The model picker has a **Fewer refusals** filter for uncensored fine-tunes (Dolphin, Venice, Hermes…). The free one on OpenRouter is *Venice Uncensored* (`cognitivecomputations/dolphin-mistral-24b-venice-edition:free`); with Ollama, try `dolphin3` or `dolphin-mistral`. They refuse less often (cheats, ROM hacking), but they are weaker at exact code and JSON than mainstream models. The mod dry run catches their mistakes before anything is applied. Mainstream models rarely refuse ordinary ROM modding anyway.
 - **Small free tiers get less context.** Each provider has a context cap (Groq ~5k tokens), so the project files and ROM facts sent are trimmed to fit.
 - **Local models.** Start Ollama with `OLLAMA_ORIGINS=*` (or turn on CORS in LM Studio) so the site may call it. This works on the computer running the model.
+- **Long replies**: an answer that is cut off is asked for the rest and joined, in up to four parts.
+- **Waits**: when a provider says to wait, a countdown shows with **Try now**. An answer that goes silent is asked for again. When a free tier runs out you can go on with another connected provider; a setting does that by itself, only with providers that have a free tier.
+- **Token counts** under each answer and per project, only as far as the provider reports them. A cost is shown when the provider or OpenRouter's price list gives one, and says when it is worked out from the list.
 - GitHub Models was retired in July 2026, so it is not offered.
 
 ## Port games to HTML
@@ -156,6 +248,13 @@ Pick one in the AI tab. Every provider below has a free tier as of October 2026 
 | Nintendo DS, N64, discs and other systems | EmulatorJS | 3 to 6 MB plus the game |
 
 - **Do not sell** HTML files of SNES, Genesis, Master System or Game Gear games: the licences of Snes9x and Genesis Plus GX allow non-commercial use only. The studio says so when it makes one.
+- **Controls**: change every key and gamepad button, turbo per button, and two players on NES, SNES, Genesis, Master System, Atari 2600 and 7800, PC Engine and PlayStation. Kept per system.
+- **Touch**: size, see-through, left-handed, and moving each part.
+- **Saves**: six slots with pictures, undo, and one file to take them along.
+- **Cheats**: type a code, name it, switch it on. It says what is wrong with a code it cannot read.
+- **Picture and speed**: the console's own shape, square pixels or filled; whole-number sizes; eight palettes for one-colour Game Boy games; half to four times speed, and one frame at a time.
+- **Clips**: up to 60 seconds with sound, where the browser can record.
+- These belong to the PocketCore player. EmulatorJS games have their own menu.
 - Threaded emulators (PSP, DOS) cannot be packed into one file.
 - Port games you made or may copy. The studio ships none.
 
@@ -182,8 +281,10 @@ Limits: DS uses the top screen only, without touch or sound; no floating point o
 ## The AI agent
 
 - **How it works**: `lib/agent/loop.ts` runs a text protocol that any chat model can follow, so it needs no provider-specific tool calling. "Done" is refused until the current version has been built and played or looked at.
-- **Tools** (`lib/agent`, `lib/romtools`, `lib/assets`, `lib/kb`): read and search code, build, play with a button script and measure the result, compare two ROMs, look at and use the live preview, find text in any letter encoding, search RAM for lives or position, disassemble 8 CPU families, view tiles, write quoted mod edits, port to HTML, 194 original sprites and 12 songs (CC0) converted for each console, 60 example games, and 29 guides (`kb/*.md`).
+- **Tools** (`lib/agent`, `lib/romtools`, `lib/assets`, `lib/kb`): read and search code, build, play with a button script and measure the result, compare two ROMs, look at and use the live preview, find text in any letter encoding, search RAM for lives or position, disassemble 8 CPU families, view tiles, write quoted mod edits, port to HTML, 194 original sprites and 12 songs (CC0) converted for each console, 60 example games, and 30 guides (`kb/*.md`).
 - **Undo**: a checkpoint is made before every run.
+- **Write to it while it works**: it reads your message at its next step. Until then you can take it back.
+- **If the page closes**, the work so far is kept with the project. The AI tab then offers to continue or to forget it; continuing builds and checks again, because files may have changed.
 - **Models without vision** get measurements and the picture as letters instead of screenshots.
 
 ## Game tools for terminal agents
@@ -265,21 +366,39 @@ npm run build && npm start
 ## Tests
 
 ```bash
-npm test                 # unit + API routes (mocked upstreams), Zig core vs Rust fixtures, agent, ROM tools, guides, assets, terminal tools and MCP: 161 tests
+npm test                 # unit + API routes (mocked upstreams), Zig core vs Rust fixtures, agent, storage, sharing, levels, tunes, player, terminal tools and MCP
+node tests/audit/size.mjs   # how much JavaScript the first screen loads, after a build; fails above 273 kB gzipped (PF_FIRST_KB=<number> sets another limit, 0 only reports)
 npm run test:rom         # one game per console is compiled, booted and played (13), and the starter templates in real cores
 npm run test:prepare     # Rust fixtures + ABI stub + browser harness (needs cargo, clang)
-npm run test:browser     # preview engine (40), terminal transport (21), React Native web template (10), Playwright
-npm run build && npm run test:e2e        # end-to-end flows against `next start`: app, AI providers, palette, templates, engines, ROM Forge, agent, gallery, HTML ports
+npm run test:browser     # preview engine (67), terminal transport (21), Playwright; the React Native web template (10) only where react-native-web is installed, so not on GitHub
+npm run build && npm run test:e2e        # end-to-end flows against `next start`, in Chromium: app, first screen, workspace, AI, templates, preview tools, player, Level Studio, Tune Lab, sharing, safekeeping, consoles
+BROWSER=firefox node --test tests/e2e/browsers.test.mjs   # one tour of the studio in Firefox (or webkit, or chromium)
+npm run build && node --test tests/e2e/faststart.test.mjs # parts that are fetched later: a failed download, and opening everything without the server
 npm run test:webkit      # HTML ports of 11 consoles, and the studio with SNES, Genesis, PlayStation, DS and N64 games, in WebKit, Safari's engine (apt install webkit2gtk-driver xvfb)
 npm run test:artifact    # the Claude artifact under the viewer's security headers: games, AI, downloads, safe areas, contrast in all 15 themes, every control at 320 to 430 px
 LIVE_URL=https://your-site.vercel.app npm run test:live   # a deployed site in desktop Chrome and an iPhone profile in WebKit (npx playwright install chromium webkit)
 npm run test:audit -- http://localhost:3000 local   # every template + axe-core on 8 views x 2 widths (npm i --no-save axe-core)
-npm run test:emulator    # real EmulatorJS with self-hosted mGBA + FCEUmm: input, mods, AI mod, ROM Lab, saves (5)
+npm run test:emulator    # real EmulatorJS with self-hosted mGBA + FCEUmm: input, mods, AI mod, ROM Lab, saves (8)
 cd rust/pf-core && cargo test --features ffi-check   # 18 Rust tests
 ```
 
+`npm test` ran 475 tests on GitHub on 2026-12-29: 466 passed and 9 were skipped because they need the Rust fixtures. The `preview` job makes those first, and there all 475 passed. The first screen loaded 253.2 kB of JavaScript, gzipped, out of 1,366 kB for the whole studio.
+
+### Browsers tested
+
+Only what the workflows in `.github/workflows` run:
+
+| Workflow | Browsers |
+|---|---|
+| `check` | none: types, unit tests, build, size of the first screen |
+| `browser`, on `upgrade/**` branches and pull requests | Chromium for every suite. Playwright's Firefox and WebKit for one tour at phone and laptop size (Firefox: a narrow window, not a phone). WebKitGTK for HTML ports and console games. |
+| `live`, after every push to `main` | Chromium at desktop size and WebKit with an iPhone profile, on the deployed site |
+
+In the run of 2026-12-29 (commit 7a3db2e) every suite passed, with 26 of 26 checks in the Firefox tour and 26 of 26 in the WebKit tour.
+
 ## Limits and honest notes
 
+- **Never tried**: a real iPhone, iPad or Android phone; a chat or an agent run with a live key of any provider, Claude and OpenAI included; saving to the real GitHub from the share sheet (tested against a stand-in); a real MIDI keyboard or gamepad; sound by ear.
 - **Unreal Engine** has had no web export since 4.24, so Unreal games cannot run in a browser. Godot and Unity web builds do.
 - **ROMs**: PocketStudio ships no commercial ROMs or BIOS files. The NES and GBA templates are homebrew written for PocketStudio (`homebrew/`). EmulatorJS (GPL-3.0) and ten of its cores are installed from npm at build time and served by your site; they are not in the source tree. Other systems load their core from the EmulatorJS CDN.
 - **3DS, GameCube, Wii, PS2**: these systems are recognised, and PocketStudio explains why they can't run. No browser emulator for them is ready to embed: Panda3DS and Dolphin have no usable web builds, and Play! (PS2) has an experimental web version, which PocketStudio links to.

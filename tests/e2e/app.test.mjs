@@ -14,6 +14,7 @@ import { createRequire } from 'node:module';
 import { zipSync, strToU8 } from 'fflate';
 
 const require = createRequire(import.meta.url);
+import { onFail } from '../onfail.mjs';
 const { chromium } = await import('playwright');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PORT = 3217, URL0 = process.env.E2E_URL || 'http://localhost:' + PORT;
@@ -27,6 +28,7 @@ before(async () => {
   }
   browser = await chromium.launch();
 });
+onFail(() => browser, 'app');
 after(async () => { await browser?.close(); server?.kill(); });
 
 async function newPage(opts = {}) {
@@ -88,11 +90,12 @@ test('template -> preview runs -> edit in code -> persists across reload', async
 test('runtime error -> console -> jump to line, and the error bar', async () => {
   const { page, ctx } = await newPage();
   await page.click('.tpl:has-text("Multi-file site")');
+  await frame(page).locator('#status:has-text("Showing")').waitFor();      // the button is in the page before its script is
   await frame(page).locator('#boom').click();
   await page.click('.ibtn[aria-label="Console"]');
-  const loc = page.locator('.console .loc').first();
+  const loc = page.locator('.console .loc', { hasText: '.js:' }).first();
   await loc.waitFor();
-  const where = await loc.innerText();
+  const where = await loc.textContent();      // innerText is empty while the row is scrolled out of sight (content-visibility)
   assert.match(where, /^js\/.+\.js:\d+$/);
   await loc.click();
   await page.waitForSelector('.rtbar');

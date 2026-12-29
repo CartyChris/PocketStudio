@@ -6,6 +6,7 @@ export interface Song {
   /** Step to jump back to at the end, or -1 to play once. */ loop: number;
   /** One entry per step: 0 silence, 1 hold, otherwise note + 2 where note 0 is C2 (65 Hz). Noise: 2 kick, 3 snare, 4 hat. */
   pulse1: number[]; pulse2: number[]; wave: number[]; noise: number[];
+  /** Said after the title in generated source; the built-in songs are CC0. */ credit?: string;
 }
 const MODES = { major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10], dorian: [0, 2, 3, 5, 7, 9, 10], harmonic: [0, 2, 3, 5, 7, 8, 11] };
 const NOTES = 62;
@@ -36,9 +37,10 @@ export const SONGS: Song[] = [
   song('festival', 'Paper Lights', 'party dance happy', 7, 'major', 6, '11445541', '5-5653-- 5-8-5--. 6-6a86-- 4-6-8--. 9-9b97-- 5-7-9--. 8-6-4-6- 8---8...', '1.351.35', '1.5.1.5.', 'k.hhs.hs')
 ];
 export const findSong = (name: string): Song | undefined => SONGS.find((s) => s.name === name);
-const hz = (v: number) => 440 * 2 ** ((v - 2 + 36 - 69) / 12);
+export const hz = (v: number) => 440 * 2 ** ((v - 2 + 36 - 69) / 12);
 const id = (s: Song) => 'song_' + s.name.replace(/\W+/g, '_');
-const wrap = (a: (number | string)[], n = 24) => { const o: string[] = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n).join(',')); return o; };
+const by = (s: Song) => s.credit || 'PocketStudio chiptune, CC0';
+export const wrap = (a: (number | string)[], n = 24) => { const o: string[] = []; for (let i = 0; i < a.length; i += n) o.push(a.slice(i, i + n).join(',')); return o; };
 
 /** Mono samples of `loops` passes, -1..1. */
 export function toPcm(s: Song, rate = 22050, loops = 1): Float32Array {
@@ -56,7 +58,7 @@ export function toPcm(s: Song, rate = 22050, loops = 1): Float32Array {
 /** Self-contained JavaScript: song_title.start() after a tap, song_title.stop(). No files, no network. */
 export function toWebAudio(s: Song): string {
   const enc = (a: number[]) => a.map((v) => (v === 0 ? '.' : v === 1 ? '-' : 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'[v - 2])).join('');
-  return `// "${s.title}" - PocketStudio chiptune, CC0. Call ${id(s)}.start() from a tap or key press.
+  return `// "${s.title}" - ${by(s)}. Call ${id(s)}.start() from a tap or key press.
 const ${id(s)}=(()=>{const T=${JSON.stringify([s.pulse1, s.pulse2, s.wave, s.noise].map(enc))},A='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',S=${s.speed}/60,L=${s.loop},N=${s.pulse1.length};
 let c,g,z,timer,step,next;
 const len=(t,i)=>{let n=1;while(i+n<N&&t[i+n]==='-')n++;return n};
@@ -73,7 +75,7 @@ return{start,stop,get playing(){return!!timer}}})();
 export function toPocketC(s: Song): string {
   const arr = (n: string, a: number[]) => `static const unsigned char song_${n}[${a.length}] = {\n  ${wrap(a).join(',\n  ')} };\n`, sq = [0, 0], wv = [0, 0];
   for (let i = 2; i < NOTES + 2; i++) { sq.push(Math.round(2048 - 131072 / hz(i))); wv.push(Math.round(2048 - 65536 / hz(i))); }
-  return `/* "${s.title}" - PocketStudio chiptune, CC0. song_start() once, song_update() once per frame, song_stop() to end.
+  return `/* "${s.title}" - ${by(s)}. song_start() once, song_update() once per frame, song_stop() to end.
    Uses the GBA sound registers directly, so do not mix it with pk_beep(). */
 #define SONG_REG(a) (*(volatile unsigned short *)(0x04000000 + (a)))
 ${arr('p1', s.pulse1)}${arr('p2', s.pulse2)}${arr('wave', s.wave)}${arr('noise', s.noise)}static const unsigned short song_sq[${sq.length}] = { ${wrap(sq, 16).join(',\n  ')} };
@@ -123,7 +125,7 @@ export function toNesAsm(s: Song): string {
   sta $${(reg + 3).toString(16)}
 .${n}_done:
 `;
-  return `; "${s.title}" - PocketStudio chiptune, CC0. Uses zero page $F0 and $F1.
+  return `; "${s.title}" - ${by(s)}. Uses zero page $F0 and $F1.
 song_pos = $F0
 song_wait = $F1
 song_init:

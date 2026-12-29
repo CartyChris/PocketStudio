@@ -1,7 +1,7 @@
 # Type check, unit tests and a full production build on every push, the same build Vercel runs.
 name: check
 on:
-  push: { branches: [main] }
+  push: { branches: [main, 'upgrade/**'] }
   pull_request:
 permissions: { contents: read }
 jobs:
@@ -13,7 +13,10 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci --no-audit --no-fund
+      - run: npx next typegen && npm run typecheck
       - run: npm run build
         env: { PF_INSTALL_RUST: '0' }
-      - run: npx tsc --noEmit
       - run: npm test
+      # What the first screen loads. The budget is in the script; the repository variable PF_FIRST_KB replaces it (kilobytes, 0 only reports).
+      - run: node tests/audit/size.mjs
+        env: { PF_FIRST_KB: '${{ vars.PF_FIRST_KB }}' }

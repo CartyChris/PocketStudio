@@ -25,7 +25,7 @@ export async function POST(req: Request) {
   if (!r.ok) return json({ error: r.message }, r.status);
   if (r.t.houseModel) return json({ error: 'Use /api/ai/house for the built-in models.' }, 400);
   try {
-    const up = await fetch(r.t.p.base + '/models', { headers: upstreamHeaders(r.t, new URL(req.url).origin), cache: 'no-store' });
+    const up = await fetch(r.t.p.base + '/models' + (r.t.p.wire === 'anthropic' ? '?limit=100' : ''), { headers: upstreamHeaders(r.t, new URL(req.url).origin), cache: 'no-store', redirect: 'error' });
     if (!up.ok) return json({ error: r.t.p.name + ' returned ' + up.status }, up.status === 401 || up.status === 403 ? 401 : 502);
     return json({ models: slimGeneric(r.t.p.id, await up.json()) });
   } catch (e) {

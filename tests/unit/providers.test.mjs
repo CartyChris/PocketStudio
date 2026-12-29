@@ -157,3 +157,20 @@ test('built-in AI route: off by default; free models only; per-IP hourly limit; 
   assert.equal(r.status, 200);
   for (const k of ['PF_FREE_AI_KEY', 'PF_FREE_AI_LIMIT', 'PF_FREE_AI_CODE', 'PF_ACCESS_CODE']) delete process.env[k];
 });
+
+test('relay: Claude gets its own address and headers, wait headers come back, nothing else does; no house key for paid APIs', async () => {
+  const key = 'sk-ant-' + 'x'.repeat(40); let seen = null;
+  globalThis.fetch = async (url, init) => { seen = [String(url), init.headers, init.body]; return new Response('{"error":{"message":"slow down"}}', { status: 429, headers: { 'content-type': 'application/json', 'retry-after': '7', 'set-cookie': 'a=b', 'x-internal': 'z' } }); };
+  let r = await chat.POST(req('/api/ai/chat', { method: 'POST', body: '{"model":"claude-x"}', headers: { 'x-pf-provider': 'anthropic', 'x-pf-key': key } }));
+  assert.equal(seen[0], 'https://api.anthropic.com/v1/messages'); assert.equal(seen[1]['x-api-key'], key); assert.equal(seen[1]['anthropic-version'], '2023-06-01'); assert.equal(seen[1].authorization, undefined);
+  assert.equal(r.status, 429); assert.equal(r.headers.get('retry-after'), '7'); assert.equal(r.headers.get('set-cookie'), null); assert.equal(r.headers.get('x-internal'), null); assert.ok(!(await r.text()).includes(key));
+  seen = null; r = await chat.POST(req('/api/ai/chat', { method: 'POST', body: '{}', headers: { 'x-pf-provider': 'anthropic' } })); assert.equal(r.status, 401); assert.equal(seen, null);
+  r = await chat.POST(new Request('https://pf.test/api/ai/chat', { method: 'POST', body: '{}', headers: { host: 'pf.test', origin: 'https://evil.example', 'x-pf-provider': 'anthropic', 'x-pf-key': key } })); assert.equal(r.status, 403); assert.equal(seen, null);
+  r = await chat.POST(req('/api/ai/chat', { method: 'POST', body: 'x'.repeat(4_000_001), headers: { 'x-pf-provider': 'anthropic', 'x-pf-key': key } })); assert.equal(r.status, 413); assert.equal(seen, null);
+  globalThis.fetch = async (url, init) => { seen = [String(url), init.headers]; return Response.json({ data: [{ id: 'claude-sonnet-9', display_name: 'Claude Sonnet 9', max_input_tokens: 1000000, max_tokens: 128000, created_at: '2026-12-01T00:00:00Z', capabilities: { image_input: { supported: true }, thinking: { types: { adaptive: { supported: true } } } } }, { id: 'claude-opus-1', lifecycle: 'retired' }] }); };
+  r = await models.POST(req('/api/ai/models', { method: 'POST', body: '{}', headers: { 'x-pf-provider': 'anthropic', 'x-pf-key': key } }));
+  assert.equal(seen[0], 'https://api.anthropic.com/v1/models?limit=100'); assert.equal(seen[1]['x-api-key'], key);
+  const list = (await r.json()).models; assert.deepEqual(list.map((m) => [m.id, m.name, m.ctx, m.maxOut, m.thinks, m.vision, m.free]), [['claude-sonnet-9', 'Claude Sonnet 9', 1000000, 128000, true, true, false]]);
+  await chat.POST(req('/api/ai/chat', { method: 'POST', body: '{}', headers: { 'x-pf-provider': 'openai', 'x-pf-key': 'sk-' + 'o'.repeat(40) } })); assert.equal(seen[0], 'https://api.openai.com/v1/chat/completions'); assert.equal(seen[1].authorization, 'Bearer sk-' + 'o'.repeat(40));
+  for (const p of ['anthropic', 'openai']) assert.equal(PV.houseConfig({ PF_FREE_AI_KEY: 'k'.repeat(30), PF_FREE_AI_PROVIDER: p }).enabled, false);
+});

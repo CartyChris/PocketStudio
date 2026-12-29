@@ -1,11 +1,14 @@
 'use client';
 import { InstallCard } from './InstallCard';
+import { BackupCard } from './BackupCard';
+import { TrashRow } from './Safekeeping';
 import { useEffect, useState } from 'react';
 import { engineName } from '@/lib/wasm/patch';
+import { SettingsJump } from './SettingsJump';
 import { Icon } from './icons';
 import { Seg, Switch } from './ui';
 import { set, useS } from '@/lib/studio/state';
-import { confirm, refreshList, setPrefs, toast } from '@/lib/studio/actions';
+import { deleteEverything, setPrefs, toast } from '@/lib/studio/actions';
 import { THEMES, themeById } from '@/lib/core/themes';
 import { Store } from '@/lib/core/store';
 import { fmtBytes } from '@/lib/core/paths';
@@ -44,7 +47,7 @@ export function SettingsPane() {
   }, [visible, ready.join()]);
   return (
     <section className="pane pane-settings" aria-label="Settings">
-      <div className="scroll"><div className="settings">
+      <div className="scroll"><SettingsJump /><div className="settings">
         <h2 className="h2">Look</h2>
         <div className="themes" role="radiogroup" aria-label="Theme">
           {THEMES.map((raw) => themeById(raw.id)).map((t) => (
@@ -79,10 +82,14 @@ export function SettingsPane() {
         <Switch checked={p.edLint} onChange={(v) => setPrefs({ edLint: v })} label="Show problems while typing" />
         <Switch checked={p.edMinimap} onChange={(v) => setPrefs({ edMinimap: v })} label="Minimap (Monaco)" />
 
+        <button type="button" className="btn small keys-link" onClick={() => set({ sheet: 'shortcuts' })}>Keyboard shortcuts</button>
+
         <h2 className="h2">Preview and AI</h2>
         <Switch checked={p.autoRun} onChange={(v) => setPrefs({ autoRun: v })} label="Run on every edit" />
+        <Switch checked={p.loopGuard} onChange={(v) => setPrefs({ loopGuard: v })} label="Stop endless loops" hint="A loop that keeps the preview busy for 4 seconds is ended with an error that names its line" />
         <Switch checked={p.aiAgent} onChange={(v) => setPrefs({ aiAgent: v })} label="AI agent" hint="Works in steps: builds, plays and looks at the result before it says it is done" />
         <Switch checked={p.aiAutoApply} onChange={(v) => setPrefs({ aiAutoApply: v })} label="Apply AI changes without review" hint="A checkpoint is still saved first" />
+        <Switch checked={p.aiAutoSwitch} onChange={(v) => setPrefs({ aiAutoSwitch: v })} label="Change AI provider when one runs out" hint="Goes on by itself with another connected provider that has a free tier, never with a paid one" />
         <Switch checked={p.aiAutoRun} onChange={(v) => setPrefs({ aiAutoRun: v })} label="Run the preview after AI changes" />
         <Switch checked={p.warnLeave} onChange={(v) => setPrefs({ warnLeave: v })} label="Warn before leaving with unsaved work" />
         <div className="field">
@@ -99,9 +106,12 @@ export function SettingsPane() {
         <p className="muted small">Projects live in this browser (IndexedDB). {usage ? 'Using ' + fmtBytes(usage.usage) + (usage.quota ? ' of about ' + fmtBytes(usage.quota) : '') + '.' : ''} {persisted ? 'Protected from automatic clean-up.' : ''}</p>
         <div className="row wrap">
           {!persisted ? <button type="button" className="btn small" onClick={async () => { const ok = await Store.persist(); setPersisted(ok); toast(ok ? 'Storage protected.' : 'The browser declined. Installing the app usually allows it.', ok ? 'ok' : ''); }}>Protect my projects</button> : null}
-          <button type="button" className="btn small" onClick={async () => { const n = await Store.gcBlobs(); toast(n ? 'Freed ' + n + ' unused file' + (n > 1 ? 's' : '') + '.' : 'Nothing to clean up.'); Store.usage().then(setUsage); }}>Clean up unused files</button>
-          <button type="button" className="btn small danger" onClick={async () => { if (await confirm('Delete everything?', 'All projects, files and history in this browser will be removed. This cannot be undone.', 'Delete everything', true)) { await Store.clearAll(); set({ project: null, file: null }); await refreshList(); toast('All local data deleted.'); } }}>Delete all data</button>
+          <button type="button" className="btn small" onClick={async () => { const n = await Store.gcBlobs(); toast(n < 0 ? 'Nothing was removed: PocketStudio may be open in another tab. Close it and try again.' : n ? 'Freed ' + n + ' unused file' + (n > 1 ? 's' : '') + '.' : 'Nothing to clean up.'); Store.usage().then(setUsage); }}>Clean up unused files</button>
+          <button type="button" className="btn small danger" onClick={async () => { await deleteEverything(); Store.usage().then(setUsage); }}>Delete all data</button>
         </div>
+        <TrashRow />
+        <h3 className="h3">Backup</h3>
+        <BackupCard />
 
         {ARTIFACT ? (
           <>
@@ -114,7 +124,7 @@ export function SettingsPane() {
         <h2 className="h2">About</h2>
         <ul className="about">
           <li><Icon name="check" size={16} />Patching, diffs and ROM analysis: {engine === 'typescript' ? 'TypeScript fallback (no WebAssembly core loaded)' : engineName(engine) + ' core'}</li>
-          <li><Icon name={isolated ? 'check' : 'x'} size={16} />Cross-origin isolation (threads for Godot and emulators): {isolated ? 'on' : 'off'}</li>
+          <li><Icon name={isolated ? 'check' : 'x'} size={16} />Threads, for PSP and MS-DOS games: {isolated ? 'on' : 'off here. They need the PocketStudio site in Chrome, Edge or Firefox on a computer.'}</li>
           <li><Icon name="check" size={16} />Open source inside: Monaco, CodeMirror, xterm.js, esbuild-wasm, Pyodide, fflate, marked, acorn, js-beautify (MIT/Apache/MPL), EmulatorJS (GPL-3.0, loaded at run time).</li>
           <li><Icon name="check" size={16} /><span>Emulators: mGBA (MPL-2.0), FCEUmm, Stella, Beetle PCE, PCSX ReARMed and ProSystem (GPL-2.0), Handy (zlib), Snes9x and Genesis Plus GX (non-commercial use only). Full texts: {['mgba', 'fceumm', 'snes9x', 'genesis', 'stella', 'pce', 'pcsx', 'prosystem', 'handy'].map((c, i) => <span key={c}>{i ? ', ' : ''}<Licence path={'vendor/cores/' + c + '.license.txt'} show={setLicence}>{c}</Licence></span>)}.</span></li>
           <li><Icon name="check" size={16} /><span>Console compilers, example games and hardware notes: <a href="https://github.com/monteslu/romdev" target="_blank" rel="noreferrer">romdev</a> by Luis Montes (MIT), with cc65, SDCC, GCC, tcc816, WLA-DX, SGDK and PVSnesLib. <Licence path="vendor/kits/licenses.txt" show={setLicence}>Their licences</Licence>.</span></li>

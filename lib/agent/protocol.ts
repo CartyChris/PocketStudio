@@ -92,11 +92,25 @@ export function parsePlan(raw: string): PlanItem[] {
 }
 export const planText = (p: PlanItem[]): string => p.map((i) => `[${i.done ? 'x' : ' '}] ${i.text}`).join('\n');
 
+/** Calls as some models were trained to write them (Qwen, Hermes, Llama, Claude), turned into <pf-call>. */
+function dialects(text: string): string {
+  const call = (name: string, args: string) => `<pf-call tool="${name.replace(/["<>\s]/g, '')}">${args}</pf-call>`;
+  const values = (body: string, re: RegExp) => JSON.stringify(Object.fromEntries([...body.matchAll(re)].map((m) => [m[1], plainValue(m[2])])));
+  const fix = (s: string) => s
+    .replace(/<tool_call>\s*(\{[\s\S]*?\})\s*(?:<\/tool_call>|$)/g, (m, j) => (/"name"/.test(j) ? `<pf-call>${j}</pf-call>` : m))
+    .replace(/<function=([\w.-]+)>([\s\S]*?)(?:<\/function>|$)/g, (_m, n, b) => call(n, values(b, /<parameter=([\w.-]+)>\n?([\s\S]*?)\n?(?:<\/parameter>|$)/g)))
+    .replace(/<invoke\s+name=["']([\w.-]+)["']\s*>([\s\S]*?)(?:<\/invoke>|$)/g, (_m, n, b) => call(n, values(b, /<parameter\s+name=["']([\w.-]+)["'][^>]*>\n?([\s\S]*?)\n?(?:<\/parameter>|$)/g)))
+    .replace(/<\/?(?:tool_call|function_calls|tool_calls)>/g, '');
+  // What stands in a file or in a normal call is left alone.
+  return text.split(/(<pf-(?:file|edit)\b[^>]*>[\s\S]*?(?:<\/pf-(?:file|edit)>|$)|<pf-call\b[^>]*>[\s\S]*?(?:<\/pf-call>|$))/).map((s, i) => (i % 2 ? s : fix(s))).join('');
+}
+const plainValue = (v: string): unknown => { const s = v.trim(); if (/^(?:-?\d+(?:\.\d+)?|true|false|null|[[{][\s\S]*[\]}])$/.test(s)) { try { return JSON.parse(s); } catch { /* text after all */ } } return v; };
+
 /** Reads one whole reply. Blocks are found in order, so a <pf-call> quoted inside a file stays part of that file. */
 export function parseAgentReply(text: string): AgentReply {
   const out: AgentReply = { prose: '', calls: [], ops: [], plan: null, done: null, errors: [], cut: false };
   // Thinking that leaks into the answer is not part of it.
-  text = text.replace(/^\s*<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/, '');
+  text = dialects(text.replace(/^\s*<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/, ''));
   const re = /<pf-(call|file|edit|delete|plan|done)\b((?:"[^"]*"|'[^']*'|[^>"'])*?)(\/?)>/g;
   let last = 0, m: RegExpExecArray | null;
   while ((m = re.exec(text))) {

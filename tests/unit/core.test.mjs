@@ -123,6 +123,25 @@ test('assembler: real-parser import rewriting and npm pinning', async () => {
   assert.equal(L.asm.splitBare('@scope/pkg/sub/x.js').name, '@scope/pkg');
 });
 
+test('assembler: React alone is handed over from this site, in the preview and in an export; anything else moves it to the CDN', async () => {
+  const real = globalThis.fetch; globalThis.fetch = async (u) => new Response(/core\.js$/.test(u) ? 'export const React = {};' : "import { React } from './core.js';");
+  const run = (js, mode = 'preview', more = {}, html = '') => L.asm.assemble({ files: { 'index.html': html + '<script type="module" src="m.js"></script>', 'm.js': js, ...more }, mode, vendor: 'http://x/vendor/', getBlob: async () => undefined });
+  const two = "import { useState } from 'react';\nimport { createRoot } from 'react-dom/client';\n";
+  try {
+    for (const mode of ['preview', 'export']) {
+      const r = await run(two, mode);
+      assert.equal(r.imports.react, '__PFURL__(@npm/react.js)'); assert.equal(r.imports['react-dom/client'], '__PFURL__(@npm/react-dom-client.js)');
+      assert.match(r.files['@npm/react.js'].text, /from '__PFURL__\(@npm\/core\.js\)'/); assert.ok(r.files['@npm/core.js']);
+      assert.ok(!/esm\.sh/.test(r.html)); assert.equal(r.cfg.packages, undefined);
+    }
+    for (const r of [await run(two + "import 'zustand';"), await run(two + "import 'https://esm.sh/zustand';"), await run(two + "import 'x/x.css';"), await run(two, 'preview', { 'package.json': '{"dependencies":{"react":"^18.0.0"}}' }), await run(two, 'preview', {}, '<script type="importmap">{"imports":{"react":"https://esm.sh/react@18"}}</script>')]) {
+      assert.match(r.imports.react, /^https:\/\/esm\.sh\/react/); assert.ok(!r.files['@npm/core.js']);
+    }
+    globalThis.fetch = async () => new Response('', { status: 404 });
+    assert.match((await L.asm.assemble({ files: { 'index.html': '<script type="module">import "react";</script>' }, mode: 'preview', vendor: 'http://none/', getBlob: async () => undefined })).imports.react, /^https:\/\/esm\.sh\/react/, 'without the files, the CDN');
+  } finally { globalThis.fetch = real; }
+});
+
 test('assembler: Node built-ins and missing files produce clear notes', async () => {
   const files = { 'index.html': '<script type="module">import fs from "fs";\nimport x from "./missing.js";</script><img src="nope.png">' };
   const r = await L.asm.assemble({ files, mode: 'preview', vendor: 'http://x/', getBlob: async () => undefined });

@@ -4,6 +4,8 @@ import { ART, art, searchArt, type Art } from './sprites';
 import { FLIP_BITS, ident, packTile, paletteEntry, quantize, sheet, spriteToBytes, spriteToGba4bpp, spriteToPocket, spriteToTiles, type ColorDepth, type Console } from './convert';
 import { C_CONSOLES, pictureToC, spriteToC, type CConsole } from './c-art';
 import { SONGS, findSong, toNesAsm, toPocketC, toWebAudio } from './music';
+import { TUNE_FILE, parseTune, steps } from '../tune/model';
+import { consoleSource, jsName, toPlayerJs } from '../tune/export';
 
 const words = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : String(v ?? '').split(/[\s,]+/)).filter(Boolean);
 const line = (a: Art) => `${a.name} ${a.w}x${a.h}${a.frames.length > 1 ? ' ' + a.frames.length + ' frames' : ''}${a.tile ? ' seamless' : ''}`;
@@ -85,12 +87,21 @@ export const assetTools: Tool[] = [
     }
   },
   {
-    name: 'assets.music', summary: `Lists original looping songs, or returns one for HTML games (js), the GBA (gba) or the NES (nes). ${SONGS.length} songs, CC0.`, writes: true,
-    args: { name: 'string? — song name; leave it out for the list', format: 'string? — js, gba or nes', path: 'string? — project file to write, e.g. song.js, song.h or song.asm' },
+    name: 'assets.music', summary: `Lists original looping songs and the tunes made in Tune Lab (music/*.tune.json), or returns one for HTML games (js), the GBA (gba), NES (nes), Game Boy (gb) or Master System (sms). ${SONGS.length} songs, CC0.`, writes: true,
+    args: { name: 'string? — song name, or the path of a .tune.json file; leave it out for the list', format: 'string? — js, gba or nes; tunes also gb, gbc, sms and gg', path: 'string? — project file to write, e.g. song.js, song.h or song.asm', lang: 'string? — for tunes: c or asm; normally clear from path or the project' },
     async run(args, ctx) {
-      const s = findSong(String(args.name || ''));
-      if (!s) return { ok: !args.name, text: (args.name ? 'No song called "' + args.name + '". ' : '') + SONGS.map((x) => `${x.name} — "${x.title}" (${x.tags.join(', ')}), ${Math.round(x.pulse1.length * x.speed / 60)} s${x.loop < 0 ? ', plays once' : ''}`).join('\n') };
-      const f = String(args.format || 'js').toLowerCase();
+      const own = ctx.list().filter((p) => TUNE_FILE.test(p)), want = String(args.name || ''), f = String(args.format || 'js').toLowerCase();
+      const file = own.find((p) => p === want) || (want && !findSong(want) ? own.find((p) => p.split('/').pop()!.replace(TUNE_FILE, '') === want.replace(TUNE_FILE, '')) : undefined);
+      if (file) {
+        try {
+          const t = parseTune(ctx.readText(file) || '');
+          if (f === 'js' || f === 'html') return await deliver(ctx, args.path, toPlayerJs(t), `Call ${jsName(t)}.start() from a tap or key press, .stop(), .volume(0 to 1) or .fade(seconds).`);
+          const out = consoleSource(t, f === 'pocket' ? 'gba' : f, wantsC(args, ctx));
+          return await deliver(ctx, args.path, out.text, out.how.join(' ').replaceAll(out.path, typeof args.path === 'string' && args.path ? args.path : out.path) + ' ' + out.lost.join(' '));
+        } catch (e) { return no(file + ': ' + (e as Error).message); }
+      }
+      const s = findSong(want);
+      if (!s) return { ok: !args.name, text: (args.name ? 'No song called "' + args.name + '". ' : '') + [...own.map((p) => { try { const t = parseTune(ctx.readText(p) || ''); return `${p} — "${t.title}" (made in Tune Lab), ${Math.round(steps(t) * 15 / t.bpm)} s${t.loop < 0 ? ', plays once' : ''}`; } catch { return p + ' — cannot be read'; } }), ...SONGS.map((x) => `${x.name} — "${x.title}" (${x.tags.join(', ')}), ${Math.round(x.pulse1.length * x.speed / 60)} s${x.loop < 0 ? ', plays once' : ''}`)].join('\n') };
       if (f === 'js' || f === 'html') return deliver(ctx, args.path, toWebAudio(s), `Call song_${s.name.replace(/\W+/g, '_')}.start() from a tap or key press and .stop() to end.`);
       if (f === 'gba' || f === 'pocket') return deliver(ctx, args.path, toPocketC(s), 'Include it in main.c, call song_start() after pk_init() and song_update() once per frame. Do not use pk_beep() at the same time.');
       if (f === 'nes') return deliver(ctx, args.path, toNesAsm(s), '.include it after your code, jsr song_init once and jsr song_update in the NMI. It uses zero page $F0-$F1.');
