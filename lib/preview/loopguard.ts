@@ -15,6 +15,8 @@ const GUARD_MAX = 500_000;
 export function guardable(path: string, code: string): boolean {
   if (code.length > GUARD_MAX || !/\b(for|while|do)\b/.test(code)) return false;
   if (/(^|\/)(node_modules|vendor|vendors|third[_-]?party|bower_components|Build|TemplateData|dist)\//.test(path) || /[.-](min|bundle|prod|production)\.[cm]?js$/i.test(path)) return false;
+  // A function whose text is made into a worker or a frame runs where the countdown does not exist, and would stop at its first loop.
+  if (/\bnew\s+Blob\b/.test(code) && /\b(Shared)?Worker\b|\baddModule\b/.test(code)) return false;
   if (/^\s*(\/\*!|\/\/!)/.test(code) && code.length > 100_000) return false;
   const lines = code.split('\n').length;
   return !(code.length > 5000 && code.length / lines > 300) && !/[^\n]{20000}/.test(code);
