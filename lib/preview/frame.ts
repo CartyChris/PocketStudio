@@ -168,17 +168,13 @@ export function pfAssets(cfg: any, urls: Record<string, string>) {
   // srcset and CSS set from scripts are the documented gaps.
 }
 
-/* Preview-only: console + error capture with file:line, localStorage shim,
-   IndexedDB fallback notice, link navigation between pages, screenshot. */
+/* Preview-only: console + error capture with file:line, link navigation
+   between pages, element picker. Storage and history stand-ins: shims.ts. */
 export function pfBridge(cfg: any) {
   'use strict';
   var MARK = 'pf-bridge-v3';
   var parentWin = window.parent, page = cfg.page || 'index.html';
   var reverse: Record<string, string> = (window as any).__pfReverse || {};
-  var kv: Record<string, string> = Object.create(null);
-  function setKv(k: string, v: string) { Object.defineProperty(kv, k, { value: v, enumerable: true, writable: true, configurable: true }); }
-  var init = cfg.kv || {};
-  Object.keys(init).forEach(function (k) { if (typeof init[k] === 'string') setKv(k, init[k]); });
   function post(msg: any) { try { msg.__pf = MARK; parentWin.postMessage(msg, '*'); } catch (e) { /* closed */ } }
   function fmt(a: any): string {
     try {
@@ -243,16 +239,6 @@ export function pfBridge(cfg: any) {
   });
   // Safari throws when a framed page asks for game controllers without permission, which stops a game loop that polls them. No controllers is the honest answer.
   try { if (navigator.getGamepads) navigator.getGamepads(); } catch (e) { try { Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: function () { return []; } }); } catch (x) { /* locked */ } }
-  var shim: any = {
-    getItem: function (k: any) { k = String(k); return Object.prototype.hasOwnProperty.call(kv, k) ? kv[k] : null; },
-    setItem: function (k: any, v: any) { k = String(k); v = String(v); setKv(k, v); post({ type: 'kv', op: 'set', key: k, value: v }); },
-    removeItem: function (k: any) { k = String(k); delete kv[k]; post({ type: 'kv', op: 'remove', key: k }); },
-    clear: function () { Object.keys(kv).forEach(function (k) { delete kv[k]; }); post({ type: 'kv', op: 'clear' }); },
-    key: function (i: number) { var ks = Object.keys(kv); return (i >= 0 && i < ks.length) ? ks[i] : null; }
-  };
-  Object.defineProperty(shim, 'length', { get: function () { return Object.keys(kv).length; } });
-  try { Object.defineProperty(window, 'localStorage', { configurable: true, get: function () { return shim; } }); }
-  catch (e) { post({ type: 'warn', text: 'Preview storage shim unavailable.' }); }
   // Inside a Claude artifact the browser refuses dialogs and downloads for the whole page. Dialogs get a stand-in that says so;
   // files a page wants to save go to the studio, which asks Claude to save them.
   if (cfg.hosted) {
@@ -292,6 +278,7 @@ export function pfBridge(cfg: any) {
     e.preventDefault();
     if (href.charAt(0) === '#') {
       var id = decodeURIComponent(href.slice(1)), el = id ? (document.getElementById(id) || document.getElementsByName(id)[0]) : null;
+      if ((window as any).__pfHash) (window as any).__pfHash(href);   // hash routers listen for hashchange
       if (el && el.scrollIntoView) el.scrollIntoView(); else if (!id) window.scrollTo(0, 0);
       return;
     }
@@ -371,5 +358,5 @@ export function pfBridge(cfg: any) {
       catch (err) { emit('error', [err]); }
     }
   });
-  post({ type: 'ready', sab: typeof SharedArrayBuffer !== 'undefined', idb: (function () { try { return !!indexedDB.open('pf-probe'); } catch (e) { return false; } })() });
+  post({ type: 'ready', sab: typeof SharedArrayBuffer !== 'undefined', idb: !!cfg.idb });
 }

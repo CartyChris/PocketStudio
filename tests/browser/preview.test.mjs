@@ -80,6 +80,27 @@ await safe('classic multi-file site', async () => {
   check('frame cannot reach the parent', await frame().evaluate(() => { try { return parent.document.title + 'LEAK'; } catch (e) { return 'blocked'; } }) === 'blocked');
 });
 
+await safe('storage, cookies, history, IndexedDB and popups inside the sandbox', async () => {
+  const files = { 'index.html': `<!doctype html><html><body><a id="h" href="#/two">two</a><p id="o"></p><script>
+var log = []; onpopstate = function (e) { log.push('pop ' + JSON.stringify(e.state)); }; onhashchange = function () { log.push('hash ' + location.hash); };
+sessionStorage.setItem('s', '1'); document.cookie = 'c=2; path=/'; localStorage.name = 'x';
+history.pushState({ n: 1 }, '', '/shop'); history.pushState({ n: 2 }, '', '/cart'); history.back();
+window.open('https://example.com/pop').focus();
+var r = indexedDB.open('db', 1); r.onupgradeneeded = function () { r.result.createObjectStore('s'); };
+r.onsuccess = function () { var t = r.result.transaction('s', 'readwrite'); t.objectStore('s').put({ a: 1 }, 'k'); t.oncomplete = function () { document.getElementById('o').textContent = [sessionStorage.s, document.cookie, localStorage.name].join('|'); }; };
+</script></body></html>` };
+  await page.evaluate((f) => window.H.run(f), files);
+  check('storage, cookies and IndexedDB answer', !!(await waitFor(async () => (await frame().textContent('#o')) === '1|c=2|x')), await frame().textContent('#o').catch(() => ''));
+  check('history.back() reports the earlier state', !!(await waitFor(async () => (await frame().evaluate(() => log.join())) === 'pop {"n":1}')), await frame().evaluate(() => log.join()));
+  await frame().click('#h');
+  check('a #link fires hashchange and shows in location.hash', !!(await waitFor(async () => (await frame().evaluate(() => log.includes('hash #/two') && location.hash === '#/two')))), await frame().evaluate(() => log.join()).catch((e) => e.message));
+  await frame().evaluate(() => { log = []; history.pushState(null, '', '#/three'); });
+  await page.waitForTimeout(150);
+  check('pushState with a # address is silent', (await frame().evaluate(() => location.hash + '|' + log.join())) === '#/three|', await frame().evaluate(() => location.hash + '|' + log.join()));
+  check('IndexedDB is kept with the project', !!(await waitFor(async () => Object.keys(await page.evaluate(() => window.H.kv())).some((k) => k.startsWith('@idb/')))));
+  check('window.open is offered to the studio', /Blocked a link to https:\/\/example\.com\/pop/.test(JSON.stringify(await logs())));
+});
+
 await safe('React + TypeScript app', async () => {
   const files = {
     'package.json': JSON.stringify({ dependencies: { react: '^19.0.0', 'react-dom': '^19.0.0' } }),

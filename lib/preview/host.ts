@@ -3,6 +3,7 @@
 import { LIMITS, type FileMap } from '../core/paths';
 import { assemble, mapLocation, type AssembleInput, type AssembleResult } from './assemble';
 import { BRIDGE_MARK, LOADER_MARK, loaderHtml } from './frame';
+import { IDB_PREFIX } from './shims';
 
 export const FRAME_SANDBOX = 'allow-scripts allow-modals allow-forms allow-pointer-lock allow-downloads';
 // "*" because the sandboxed frame has no origin of its own: Safari does not match a plain "gamepad" to it and refuses.
@@ -16,6 +17,8 @@ export interface HostEvents {
   onStatus(s: string): void;
   onKv(kv: Record<string, string>): void;
   onNav(path: string): void;
+  /** The page wants to go to an address outside the project. Only the person may decide to open it. */
+  onExternal?(href: string): void;
   onFirstError?(e: LogEntry): void;
   onReady?(info: { sab: boolean; idb: boolean }): void;
   onPick?(p: Picked | null): void;
@@ -36,6 +39,7 @@ export class PreviewHost {
   private files: FileMap = {};
   private runId = 0;
   private leaving = false;       // the page in the frame is being closed: what it still says belongs to no one
+  private stopped = false;       // another project may be open by now, so late storage writes are dropped
   private firstError = false;
   private lastSave = 0;
   private waitLoader: ((ok: boolean) => void) | null = null;
@@ -73,7 +77,7 @@ export class PreviewHost {
     this.ev.onStatus('Running…');
     return r;
   }
-  stop() { this.runId++; this.leaving = true; this.frame.removeAttribute('srcdoc'); this.frame.src = 'about:blank'; this.ev.onStatus('Stopped'); }
+  stop() { this.runId++; this.leaving = this.stopped = true; this.frame.removeAttribute('srcdoc'); this.frame.src = 'about:blank'; this.ev.onStatus('Stopped'); }
   /** Starts or stops the element picker inside the running preview. */
   pick(on: boolean) {
     this.frame.contentWindow?.postMessage({ __pf: BRIDGE_MARK, type: 'pick', on }, '*');
@@ -124,7 +128,7 @@ export class PreviewHost {
     if (!this.frame.contentWindow || ev.source !== this.frame.contentWindow) return;
     const d = ev.data;
     if (!d || typeof d !== 'object') return;
-    if (d.__pf === LOADER_MARK && d.type === 'loader-ready') { this.leaving = false; this.waitLoader?.(true); return; }
+    if (d.__pf === LOADER_MARK && d.type === 'loader-ready') { this.leaving = this.stopped = false; this.waitLoader?.(true); return; }
     if (d.__pf !== BRIDGE_MARK) return;
     if (this.leaving && ['ready', 'console', 'error', 'warn', 'nav', 'external'].includes(d.type)) return;   // emulators throw as they shut down
     switch (d.type) {
@@ -137,9 +141,9 @@ export class PreviewHost {
       }
       case 'error': if (typeof d.text === 'string') { this.log('error', d.text.slice(0, 8000), this.locOf(d)); this.ev.onStatus('Running with errors'); } break;
       case 'warn': if (typeof d.text === 'string') this.log('warn', d.text.slice(0, 1000), null); break;
-      case 'external': if (typeof d.href === 'string') this.log('warn', 'Blocked a link to ' + d.href.slice(0, 300) + ' — the preview stays inside its sandbox. Open it from the Preview toolbar instead.', null); break;
+      case 'external': if (typeof d.href === 'string') { this.log('warn', 'Blocked a link to ' + d.href.slice(0, 300) + ' — the preview stays inside its sandbox.', null); if (/^(https?:\/\/|mailto:|tel:)/i.test(d.href)) this.ev.onExternal?.(d.href.slice(0, 2000)); } break;
       case 'nav': if (typeof d.href === 'string') this.ev.onNav(d.href.slice(0, 300)); break;
-      case 'kv': this.handleKv(d); break;
+      case 'kv': if (!this.stopped) this.handleKv(d); break;
       case 'save-file': {
         if (typeof d.name !== 'string' || !(d.blob instanceof Blob) || d.blob.size > 256 * 1024 * 1024) return;
         if (Date.now() - this.lastSave < 1500) { this.log('warn', 'The page tried to save several files at once; only the first was passed on.', null); return; }
@@ -163,7 +167,7 @@ export class PreviewHost {
   }
   private handleKv(d: any) {
     const kv = this.kv;
-    if (d.op === 'clear') this.kv = {};
+    if (d.op === 'clear') this.kv = Object.fromEntries(Object.entries(kv).filter(([k]) => k.startsWith(IDB_PREFIX)));   // localStorage.clear() leaves IndexedDB alone
     else if (d.op === 'remove') { if (typeof d.key === 'string' && d.key.length <= LIMITS.kvKeyLen) delete kv[d.key]; else return; }
     else if (d.op === 'set') {
       if (typeof d.key !== 'string' || typeof d.value !== 'string') return;

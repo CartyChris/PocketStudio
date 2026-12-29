@@ -15,7 +15,8 @@ import { ARTIFACT } from '../core/env';
 import { ENTRY, isBin, mimeOf, extOf, resolveRef, dirOf, type FileMap } from '../core/paths';
 import { compileModule, needsCompile } from './compile';
 import { SourceMap } from './sourcemap';
-import { pfAssets, pfBridge } from './frame';
+import { BRIDGE_MARK, pfAssets, pfBridge } from './frame';
+import { pfIdb, pfStandins } from './shims';
 import { PROBE_JS } from './probe';
 import { appPage, detectTarget, gameBuildNotes, markdownPage, mediaPage, messagePage, pythonPage, readPackageJson, wasmPage, type Target } from './runtimes';
 
@@ -390,9 +391,10 @@ export class Assembler {
     // 3. Runtime + import map + base, on the first line of <head>.
     const cfg: Record<string, unknown> = { page, vendor: this.input.vendor };
     const packages = Object.keys(this.imports).filter((k) => /^https?:/.test(this.imports[k])); if (packages.length) cfg.packages = packages;
-    if (this.input.mode === 'preview') { cfg.kv = this.input.kv || {}; cfg.root = PREVIEW_ROOT; if (ARTIFACT) cfg.hosted = true; }
+    if (this.input.mode === 'preview') { cfg.kv = this.input.kv || {}; cfg.root = PREVIEW_ROOT; if (ARTIFACT) cfg.hosted = true; cfg.idb = target.kind === 'web' || target.kind === 'app'; }
     const boot = '(function(){var pf=window.__pf||{};var cfg=pf.cfg||{};(' + pfAssets.toString() + ')(cfg,pf.urls||{});' +
-      (this.input.mode === 'preview' ? '(' + pfBridge.toString() + ')(cfg);' + PROBE_JS : '') + '})();';
+      (this.input.mode === 'preview' ? 'var post=function(m){try{m.__pf="' + BRIDGE_MARK + '";window.parent.postMessage(m,"*")}catch(e){}};var saved=(' + pfStandins.toString() + ')(cfg,window,post);' +
+        (cfg.idb ? '(' + pfIdb.toString() + ')(window,saved,post);' : '') + '(' + pfBridge.toString() + ')(cfg);' + PROBE_JS : '') + '})();';
     this.out['@rt/boot.js'] = { text: boot, type: 'text/javascript' };
     const prefix = (this.input.mode === 'preview' ? '<base href="' + PREVIEW_ROOT + dirOf(page) + '">' : '') +
       '<script src="' + ph('@rt/boot.js') + '"><\/script>' +

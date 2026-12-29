@@ -3,6 +3,7 @@ import { ARTIFACT, vendorBase } from '@/lib/core/env';
 import { pyodideFiles } from '@/lib/preview/pyfiles';
 import { useEffect, useRef, useState } from 'react';
 import { marked } from 'marked';
+import './PreviewTools.css';
 import { Icon } from './icons';
 import { PlaytestPanel } from './PlaytestPanel';
 import { SafetyPanel } from './SafetyPanel';
@@ -69,6 +70,7 @@ export function PreviewPane() {
   const consoleOpen = useS((s) => s.consoleOpen);
   const [full, setFull] = useState(false);
   const [notice, setNotice] = useState('');
+  const [outside, setOutside] = useState('');
   const [testing, setTesting] = useState(false);
   const [checking, setChecking] = useState('');
   const [waiting, setWaiting] = useState<{ text: string; cover: boolean } | null>(null);
@@ -78,7 +80,8 @@ export function PreviewPane() {
       onLog: pushLog,
       onStatus: (s) => set({ status: buildFailed && s.startsWith('Running') ? 'Build failed' : s }),
       onSaveFile: (name, blob) => { void import('@/lib/import/archive').then((m) => m.download(blob, name)); },
-      onKv: (kv) => { const p = get().project; if (p) { p.kv = { ...kv }; markDirty(); } },
+      onKv: (kv) => { const p = get().project; if (!p) return; const same = alreadyRan(); p.kv = { ...kv }; markDirty(); if (same) ran.rev = get().rev; },   // a page saving its own data is not an edit: it must not start itself again
+      onExternal: setOutside,
       onNav: (href) => {
         const p = get().project; if (!p) return;
         const cur = host?.result?.page || '';
@@ -157,6 +160,7 @@ export function PreviewPane() {
       </div>
       {target?.kind === 'emulator' && project ? (target.path === 'rom.json' ? <ForgeBar onPort={exportHtml} /> : <EmuBar path={target.path} onRun={() => runNow()} onPort={exportHtml} onCheck={() => { setTesting(false); setChecking(target.path); }} />) : null}
       {notice ? <p className="note">{notice}<button type="button" className="link" onClick={() => setNotice('')}>Dismiss</button></p> : null}
+      {outside ? <p className="note">The page wants to open <span className="pv-href">{outside.length > 90 ? outside.slice(0, 90) + '…' : outside}</span> <a className="link" href={outside} target="_blank" rel="noopener noreferrer" onClick={() => setOutside('')}>Open in a new tab</a><button type="button" className="link" onClick={() => setOutside('')}>Dismiss</button></p> : null}
       <div className={'stage device-' + device}>
         {waiting && project ? <div className={'stage-wait' + (waiting.cover ? ' cover' : '')} role="status"><span className="spin" aria-hidden="true" /><span>{waiting.text}</span></div> : null}
         <div className="device">
@@ -215,7 +219,7 @@ export function PreviewPane() {
     clearLogs();
     let files = p.files, extra = new Map<string, Blob>(), emuHtml: string | undefined;
     const s = get(), target = detectTarget(files, s.page || undefined);
-    setNotice('');
+    setNotice(''); setOutside('');
     let game = target.path;
     const built = new Map<string, Blob>();
     if (target.kind === 'emulator' && game === 'rom.json') {
