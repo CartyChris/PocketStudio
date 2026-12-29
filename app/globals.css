@@ -25,6 +25,10 @@
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
 body { font: 400 var(--ui-fs)/1.5 var(--sans); -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
+/* Safari on iPhone zooms in when a field with smaller text gets the focus, and stays zoomed in. */
+@media (pointer: coarse) {
+  :root input, :root select, :root textarea { font-size: max(16px, 1em) !important; }
+}
 /* Placeholders: the browser default is ~#757575, which fails 4.5:1 on dark panels. --faint is raised to AA on every surface by themes.ts. */
 ::placeholder { color: var(--faint); opacity: 1; }
 button { cursor: pointer; }

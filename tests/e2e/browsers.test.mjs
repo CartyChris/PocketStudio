@@ -158,6 +158,7 @@ r.onsuccess = function () { var t = r.result.transaction('s', 'readwrite'), s = 
   });
 
   it('command palette by keyboard', 60000, async (page) => {
+    await go(page, 'AI'); const small = await page.evaluate(() => (matchMedia('(pointer: coarse)').matches ? [...document.querySelectorAll('input, select, textarea')].filter((e) => !['checkbox', 'file', 'range', 'color', 'radio'].includes(e.type) && parseFloat(getComputedStyle(e).fontSize) < 16).map((e) => e.outerHTML.slice(0, 90)) : [])); assert.deepEqual(small, [], 'fields an iPhone would zoom into'); await go(page, 'Projects');
     await page.keyboard.press('Control+k'); await page.waitForSelector('.palette'); assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Search commands');
     await page.fill('.palette input', 'dashbo'); await page.waitForSelector('.pal-item.on:has-text("Responsive dashboard")'); await page.keyboard.press('Enter');
     await page.waitForSelector('.brand-name:has-text("Responsive dashboard")'); assert.equal(await page.locator('.palette').count(), 0);
