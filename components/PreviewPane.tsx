@@ -109,7 +109,7 @@ export function PreviewPane() {
         const cur = host?.result?.page || '';
         const base = cur.includes('/') ? cur.slice(0, cur.lastIndexOf('/') + 1) : '';
         const path = (href.startsWith('/') ? href.slice(1) : base + href).replace(/[?#].*$/, '').replace(/^\.\//, '');
-        if (p.files[path] !== undefined) { set({ page: path }); runNow(); }
+        if (Object.hasOwn(p.files, path)) { set({ page: path }); runNow(); }
         else { const hint = didYouMean(path, Object.keys(p.files)); pushLog({ level: 'warn', text: 'Link to ' + href + ' — no such file in the project.' + (hint ? ' Did you mean ' + hint + '?' : ''), loc: null, at: Date.now() }); }
       },
       onFirstError: (e) => { if (e.loc) set({ rtErr: { path: e.loc.file, line: e.loc.line, col: e.loc.col, message: e.text.split('\n')[0].slice(0, 300) } }); },
@@ -145,7 +145,7 @@ export function PreviewPane() {
   }, []);
 
   // Another project's game must not stay on screen, or audible, while this one is opened.
-  useEffect(() => { if (shown && shown !== project?.id) { shown = ''; latestRun++; host?.stop(); setWaiting(null); } }, [project?.id]);
+  useEffect(() => { if (shown && shown !== project?.id) { shown = ''; latestRun++; host?.stop(); setWaiting(null); setRecording(0); setOutside(''); setNotice(''); } }, [project?.id]);
 
   useEffect(() => { host?.perf(perf && !liveUrl); }, [perf, liveUrl]);
   useEffect(() => {
@@ -191,7 +191,7 @@ export function PreviewPane() {
           { label: 'Save a picture', icon: 'image', run: savePicture, disabled: !project || !!liveUrl },
           canRecord && !liveUrl ? { label: recording ? 'Stop recording' : 'Record a clip', icon: recording ? 'stop' : 'play', run: () => host?.record(!recording), disabled: !project } : null,
           { label: perf ? 'Hide performance' : 'Show performance', icon: 'history', run: () => setPrefs({ perf: !perf }) },
-          { label: 'Stop', icon: 'stop', run: () => { host?.stop(); set({ liveUrl: '' }); } }
+          { label: 'Stop', icon: 'stop', run: () => { latestRun++; host?.stop(); setWaiting(null); setRecording(0); set({ liveUrl: '' }); } }
         ]} />
         {full ? <IconBtn icon="x" label="Exit full screen" onClick={() => setFull(false)} /> : null}
       </div>
