@@ -1,15 +1,21 @@
 'use client';
 import { ARTIFACT, vendorBase } from '@/lib/core/env';
 import { pyodideFiles } from '@/lib/preview/pyfiles';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { marked } from 'marked';
 import './PreviewTools.css';
+import { PreviewConsole } from './PreviewConsole';
+import { PerfStrip, RecordingPill, ScreenBar, saveBlob } from './PreviewBars';
+import { addNet, addPerf, clearFeed } from '@/lib/preview/feed';
+import { didYouMean } from '@/lib/preview/logs';
+import { deviceSize, fitScale } from '@/lib/preview/devices';
+import { makeThumb, saveThumb } from '@/lib/preview/thumbs';
 import { Icon } from './icons';
 import { PlaytestPanel } from './PlaytestPanel';
 import { SafetyPanel } from './SafetyPanel';
-import { IconBtn, Menu, Seg } from './ui';
+import { IconBtn, Menu } from './ui';
 import { bus, get, set, useS } from '@/lib/studio/state';
-import { clearLogs, markDirty, pushLog, replaceFiles, reveal, setPrefs, setView, toast, flushSave, safeName } from '@/lib/studio/actions';
+import { clearLogs, markDirty, pushLog, pushLogs, replaceFiles, setPrefs, toast, flushSave, safeName } from '@/lib/studio/actions';
 import { PreviewHost } from '@/lib/preview/host';
 import { detectTarget, messagePage } from '@/lib/preview/runtimes';
 import { extOf, isBin, sortPaths, type FileMap } from '@/lib/core/paths';
@@ -61,23 +67,34 @@ export function PreviewPane() {
   const status = useS((s) => s.status);
   const page = useS((s) => s.page);
   const patch = useS((s) => s.patch);
-  const device = useS((s) => s.prefs.device);
+  const prefs = useS((s) => s.prefs);
   const autoRun = useS((s) => s.prefs.autoRun);
   const errors = useS((s) => s.errorsSinceRun);
-  const logsN = useS((s) => s.logs.length);
   const picking = useS((s) => s.picking);
   const liveUrl = useS((s) => s.liveUrl);
   const consoleOpen = useS((s) => s.consoleOpen);
   const [full, setFull] = useState(false);
   const [notice, setNotice] = useState('');
   const [outside, setOutside] = useState('');
+  const [canRecord, setCanRecord] = useState(false);
+  const [recording, setRecording] = useState(0);         // when it started, or 0
+  const [sizes, setSizes] = useState(false);              // phones show the screen-size bar on request
+  const [actual, setActual] = useState(false);            // a chosen screen at its real size, scrolled, instead of shrunk to fit
+  const [space, setSpace] = useState({ w: 0, h: 0 });
+  const stage = useRef<HTMLDivElement>(null);
+  const perf = useS((s) => s.prefs.perf);
   const [testing, setTesting] = useState(false);
   const [checking, setChecking] = useState('');
   const [waiting, setWaiting] = useState<{ text: string; cover: boolean } | null>(null);
 
   useEffect(() => {
     host = new PreviewHost(frame.current!, {
-      onLog: pushLog,
+      onLog: pushLog, onLogs: pushLogs, onClearLogs: clearLogs, onNet: addNet, onPerf: addPerf,
+      onRecord: (r) => {
+        if (r.state === 'on') { setRecording(Date.now()); if (!r.sound) toast('Recording the picture. The page is not playing sound that can be recorded.'); return; }
+        setRecording(0);
+        if (r.state === 'done') void saveBlob(r.blob, fileName(r.blob.type.endsWith('mp4') ? 'mp4' : 'webm')); else toast(r.why, 'bad');
+      },
       onStatus: (s) => set({ status: buildFailed && s.startsWith('Running') ? 'Build failed' : s }),
       onSaveFile: (name, blob) => { void import('@/lib/import/archive').then((m) => m.download(blob, name)); },
       onKv: (kv) => { const p = get().project; if (!p) return; const same = alreadyRan(); p.kv = { ...kv }; markDirty(); if (same) ran.rev = get().rev; },   // a page saving its own data is not an edit: it must not start itself again
@@ -88,17 +105,17 @@ export function PreviewPane() {
         const base = cur.includes('/') ? cur.slice(0, cur.lastIndexOf('/') + 1) : '';
         const path = (href.startsWith('/') ? href.slice(1) : base + href).replace(/[?#].*$/, '').replace(/^\.\//, '');
         if (p.files[path] !== undefined) { set({ page: path }); runNow(); }
-        else pushLog({ level: 'warn', text: 'Link to ' + href + ' — no such file in the project.', loc: null, at: Date.now() });
+        else { const hint = didYouMean(path, Object.keys(p.files)); pushLog({ level: 'warn', text: 'Link to ' + href + ' — no such file in the project.' + (hint ? ' Did you mean ' + hint + '?' : ''), loc: null, at: Date.now() }); }
       },
       onFirstError: (e) => { if (e.loc) set({ rtErr: { path: e.loc.file, line: e.loc.line, col: e.loc.col, message: e.text.split('\n')[0].slice(0, 300) } }); },
-      onReady: () => {},
+      onReady: (i) => { setCanRecord(i.rec); setRecording(0); picture(latestRun); },
       onEmuSave: async ({ kind, game, data }) => {
         // A safety check must never touch your saves: the changed game is not trusted yet.
         const p = get().project; if (!p || safetyRunning) return;
-        const path = 'saves/' + game + (kind === 'state' ? '.state' : '.srm'), id = uid();
+        const same = alreadyRan(), path = 'saves/' + game + (kind === 'state' ? '.state' : '.srm'), id = uid();
         await Store.putBlob(id, new Blob([data as BlobPart]));
         p.files = { ...p.files, [path]: { bin: true, id, size: data.length, mime: 'application/octet-stream' } };
-        set({ project: { ...p } }); markDirty();
+        set({ project: { ...p } }); markDirty(); if (same) ran.rev = get().rev;
         toast((kind === 'state' ? 'Save state' : 'In-game save') + ' stored in ' + path + '.', 'ok');
       },
       onPick: (p) => {
@@ -122,11 +139,19 @@ export function PreviewPane() {
   // Another project's game must not stay on screen, or audible, while this one is opened.
   useEffect(() => { if (shown && shown !== project?.id) { shown = ''; latestRun++; host?.stop(); setWaiting(null); } }, [project?.id]);
 
+  useEffect(() => { host?.perf(perf && !liveUrl); }, [perf, liveUrl]);
+  useEffect(() => {
+    const el = stage.current; if (!el) return;
+    const ro = new ResizeObserver(() => { const w = el.clientWidth, h = el.clientHeight; if (w && h) setSpace((s) => (s.w === w && s.h === h ? s : { w, h })); });
+    ro.observe(el); return () => ro.disconnect();
+  }, []);
+  const size = deviceSize(prefs), scale = size && space.w && !actual ? fitScale(size, space) : 1;
+
   // Auto-run after edits (debounced) when enabled.
   const rev = useS((s) => s.rev);
   useEffect(() => {
     if (!autoRun || !get().project) return;
-    const t = setTimeout(() => { if (!safetyRunning && !alreadyRan()) runNow(); }, 900);
+    const t = setTimeout(() => { if (safetyRunning || alreadyRan()) return; const p = get().project; if (p && ran.id === p.id && !buildFailed && host?.swapCss(p.files)) ran.rev = get().rev; else runNow(); }, 900);
     return () => clearTimeout(t);
   }, [rev, autoRun]);
 
@@ -154,6 +179,10 @@ export function PreviewPane() {
           { label: 'Full screen', icon: 'expand', run: () => { const el = frame.current?.parentElement; if (el?.requestFullscreen) el.requestFullscreen().catch(() => setFull(true)); else setFull(true); } },
           { label: target?.kind === 'emulator' ? 'Port to one HTML file' : 'Download as one HTML file', icon: 'download', run: exportHtml, disabled: !project },
           { label: autoRun ? 'Turn off run on edit' : 'Run on every edit', icon: 'refresh', run: () => setPrefs({ autoRun: !autoRun }) },
+          { label: 'Screen size', icon: 'phone', run: () => { setSizes(true); setTimeout(() => document.querySelector<HTMLSelectElement>('.sz-pick')?.focus(), 50); } },
+          { label: 'Save a picture', icon: 'image', run: savePicture, disabled: !project || !!liveUrl },
+          canRecord && !liveUrl ? { label: recording ? 'Stop recording' : 'Record a clip', icon: recording ? 'stop' : 'play', run: () => host?.record(!recording), disabled: !project } : null,
+          { label: perf ? 'Hide performance' : 'Show performance', icon: 'history', run: () => setPrefs({ perf: !perf }) },
           { label: 'Stop', icon: 'stop', run: () => { host?.stop(); set({ liveUrl: '' }); } }
         ]} />
         {full ? <IconBtn icon="x" label="Exit full screen" onClick={() => setFull(false)} /> : null}
@@ -161,23 +190,46 @@ export function PreviewPane() {
       {target?.kind === 'emulator' && project ? (target.path === 'rom.json' ? <ForgeBar onPort={exportHtml} /> : <EmuBar path={target.path} onRun={() => runNow()} onPort={exportHtml} onCheck={() => { setTesting(false); setChecking(target.path); }} />) : null}
       {notice ? <p className="note">{notice}<button type="button" className="link" onClick={() => setNotice('')}>Dismiss</button></p> : null}
       {outside ? <p className="note">The page wants to open <span className="pv-href">{outside.length > 90 ? outside.slice(0, 90) + '…' : outside}</span> <a className="link" href={outside} target="_blank" rel="noopener noreferrer" onClick={() => setOutside('')}>Open in a new tab</a><button type="button" className="link" onClick={() => setOutside('')}>Dismiss</button></p> : null}
-      <div className={'stage device-' + device}>
+      {perf && project && !liveUrl ? <PerfStrip /> : null}
+      <div className={'stage' + (size ? ' sized' : '') + (size && actual ? ' actual' : '')} ref={stage}>
         {waiting && project ? <div className={'stage-wait' + (waiting.cover ? ' cover' : '')} role="status"><span className="spin" aria-hidden="true" /><span>{waiting.text}</span></div> : null}
-        <div className="device">
+        <div className="device" style={size ? { width: size.w, height: size.h, '--k': scale } as CSSProperties : undefined}>
           <iframe ref={frame} title="App preview" className="frame" hidden={!!liveUrl} />
           {liveUrl ? <iframe src={liveUrl} title="Sandbox dev server" className="frame" {...({ credentialless: '' } as object)} allow="clipboard-write; fullscreen" /> : null}
         </div>
+        {recording ? <RecordingPill since={recording} onStop={() => host?.record(false)} /> : null}
       </div>
-      <div className="devbar">
-        <Seg label="Device size" value={device} onChange={(d) => setPrefs({ device: d })} options={[['full', 'Fit'], ['phone', 'Phone'], ['tablet', 'Tablet'], ['desktop', 'Desktop']]} />
+      <ScreenBar asked={sizes} onClose={() => setSizes(false)} scale={scale} actual={actual} onActual={setActual}>
         {liveUrl ? <button type="button" className="btn small" onClick={() => set({ liveUrl: '' })}>Back to project preview</button> : null}
-      </div>
+      </ScreenBar>
       {testing ? <PlaytestPanel host={previewHost} run={runNow} frame={() => frame.current} onClose={() => setTesting(false)} /> : null}
       {checking && target?.path === checking ? <SafetyPanel key={checking} path={checking} host={previewHost} run={(over) => runNow(over)} onBusy={(b) => { safetyRunning = b; }} onClose={() => { setChecking(''); safetyRunning = false; runNow(); }}
         onRollback={findMod(files, checking) ? () => { const f = get().project!.files, mod = findMod(f, checking)!; replaceFiles({ ...f, [mod]: withChanges(f[mod] as string, (m) => { m.enabled = false; }) }); setChecking(''); runNow(); toast('Mod turned off. The game is the original again.', 'ok'); } : undefined} /> : null}
-      {consoleOpen && !testing && !checking ? <Console count={logsN} /> : null}
+      {consoleOpen && !testing && !checking ? <PreviewConsole /> : null}
     </section>
   );
+
+  function fileName(ext: string) { return safeName(get().project?.name || 'preview') + '.' + ext; }
+  async function savePicture() {
+    try {
+      const shot = await host!.shot(1280); if (!shot.url) { toast('The app is still starting. Try again in a moment.'); return; }
+      const raw = atob(shot.url.slice(shot.url.indexOf(',') + 1)), bytes = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      await saveBlob(new Blob([bytes], { type: 'image/png' }), fileName('png'));
+      if (shot.kind === 'approximate') toast('Saved. This browser cannot copy the page exactly, so small details may differ.');
+    } catch (e) { toast((e as Error).message, 'bad'); }
+  }
+  /** Keeps a small picture of a run that went well, for the Projects screen (lib/preview/thumbs.ts). */
+  function picture(run: number, tries = 0) {
+    const id = get().project?.id;
+    setTimeout(async () => {
+      const s = get();
+      if (!host || !id || run !== latestRun || s.project?.id !== id || s.liveUrl || s.errorsSinceRun || buildFailed || safetyRunning || document.hidden) return;
+      try {
+        const shot = await host.shot(640, true); if (!shot.url) { if (tries < 3) picture(run, tries + 1); return; }
+        const small = await makeThumb(shot.url); if (small && run === latestRun) await saveThumb(id, small, get().projects.map((p) => p.id));
+      } catch { /* a page that cannot be pictured keeps its old one */ }
+    }, 2500);
+  }
 
   async function exportHtml() {
     const p = get().project; if (!p) return;
@@ -216,7 +268,7 @@ export function PreviewPane() {
   async function prepareAndRun(p: Project, old: () => boolean, over?: EmuSettings) {
     if (!host) return;
     set({ liveUrl: '', rtErr: null, picking: false });
-    clearLogs();
+    clearLogs(); clearFeed(); setRecording(0);
     let files = p.files, extra = new Map<string, Blob>(), emuHtml: string | undefined;
     const s = get(), target = detectTarget(files, s.page || undefined);
     setNotice(''); setOutside('');
@@ -273,7 +325,7 @@ export function PreviewPane() {
       files, target, kv: p.kv, vendor: vendorBase(), emuHtml, guard: get().prefs.loopGuard,
       getBlob: (id) => (extra.has(id) ? Promise.resolve(extra.get(id)!) : Store.getBlob(id)),
       renderMarkdown: (m) => marked.parse(m) as string, decompress
-    });
+    }, p.id);
   }
 }
 
@@ -292,40 +344,6 @@ function ForgeBar({ onPort }: { onPort(): void }) {
       <div className="grow" />
       <button type="button" className="btn small" onClick={onPort}><Icon name="code" size={16} />HTML</button>
       <button type="button" className="btn small accent" onClick={save}><Icon name="download" size={16} />Download ROM</button>
-    </div>
-  );
-}
-
-function Console({ count }: { count: number }) {
-  const logs = useS((s) => s.logs);
-  const errors = useS((s) => s.errorsSinceRun);
-  const [cmd, setCmd] = useState('');
-  const [hist, setHist] = useState<string[]>([]);
-  const [hi, setHi] = useState(-1);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => { const el = box.current; if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 80) el.scrollTop = el.scrollHeight; }, [count]);
-  return (
-    <div className="console" role="region" aria-label="Console">
-      <div className="console-head">
-        <strong>Console</strong>
-        {errors ? <button type="button" className="btn small accent" onClick={() => { setView('ai'); import('@/lib/studio/agent').then((m) => m.askAI('', { fix: true })); }}><Icon name="spark" size={16} />Fix {errors} error{errors > 1 ? 's' : ''} with AI</button> : null}
-        <div className="grow" />
-        <button type="button" className="link" onClick={clearLogs}>Clear</button>
-      </div>
-      <div className="logs" ref={box}>
-        {!logs.length ? <p className="muted small">Output from console.log, errors and warnings appears here.</p> : null}
-        {logs.map((l, i) => (
-          <div key={i} className={'log ' + l.level}>
-            <span className="log-text">{l.level === 'result' ? '← ' : ''}{l.text}</span>
-            {l.loc ? <button type="button" className="loc" onClick={() => reveal(l.loc!.file, l.loc!.line, l.loc!.col, l.level === 'error' ? l.text.split('\n')[0] : undefined)}>{l.loc.file}:{l.loc.line}</button> : null}
-          </div>
-        ))}
-      </div>
-      <form className="repl" onSubmit={(e) => { e.preventDefault(); if (!cmd.trim()) return; pushLog({ level: 'log', text: '› ' + cmd, loc: null, at: Date.now() }); bus.emit('eval', { code: cmd }); setHist((h) => [cmd, ...h].slice(0, 50)); setHi(-1); setCmd(''); }}>
-        <span aria-hidden="true">›</span>
-        <input value={cmd} onChange={(e) => setCmd(e.target.value)} placeholder="Run JavaScript in the preview" aria-label="JavaScript to run in the preview" autoCapitalize="off" autoCorrect="off" spellCheck={false}
-          onKeyDown={(e) => { if (e.key === 'ArrowUp' && hist.length) { e.preventDefault(); const n = Math.min(hi + 1, hist.length - 1); setHi(n); setCmd(hist[n]); } else if (e.key === 'ArrowDown') { e.preventDefault(); const n = hi - 1; setHi(n); setCmd(n >= 0 ? hist[n] : ''); } }} />
-      </form>
     </div>
   );
 }

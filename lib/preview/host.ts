@@ -126,8 +126,8 @@ export class PreviewHost {
     });
   }
   /** A picture of what the preview shows right now. Validated: it comes from untrusted page code. */
-  async shot(max = 768): Promise<Shot> {
-    const d = (await this.probe('shot', { max })) as Partial<Shot>;
+  async shot(max = 768, /** Never moves a game along to get a better picture. */ still = false): Promise<Shot> {
+    const d = (await this.probe('shot', { max, still })) as Partial<Shot>;
     const url = typeof d?.url === 'string' && d.url.length < 8_000_000 && /^data:image\/png;base64,[A-Za-z0-9+/=]*$/.test(d.url) ? d.url : '';
     const kind = d?.kind === 'emulator' || d?.kind === 'dom' || d?.kind === 'approximate' ? d.kind : 'starting';
     if (!url && kind !== 'starting') throw new Error('The preview returned no picture.');

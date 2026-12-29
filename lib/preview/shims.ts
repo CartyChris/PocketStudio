@@ -166,7 +166,7 @@ export function pfIdb(w: any, saved: Record<string, string>, post: (msg: any) =>
   var isArr = Array.isArray;
   function fail(name: string, text: string) { return w.DOMException ? new w.DOMException(text, name) : Object.assign(new Error(text), { name: name }); }
   function warn(k: string, text: string) { if (!warned[k]) { warned[k] = true; post({ type: 'warn', text: text }); } }
-  function clone(v: any) { return w.structuredClone(v); }
+  function clone(v: any) { return w.structuredClone ? w.structuredClone(v) : unpack(pack(v, [])); }
 
   /* keys: number < date < text < bytes < list */
   function bytesOf(v: any): Uint8Array | null { return v instanceof ArrayBuffer ? new Uint8Array(v) : ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : null; }

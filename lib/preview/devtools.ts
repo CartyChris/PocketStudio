@@ -215,7 +215,7 @@ export function pfTools(w: any, cfg: any, post: (msg: any) => void) {
     if (rec) return;
     var best: any = null, area = 0; Array.prototype.forEach.call(doc.querySelectorAll('canvas'), function (c: any) { var r = c.getBoundingClientRect(), a = r.width * r.height; if (c.width && c.height && a > area) { area = a; best = c; } });
     if (!best) { post({ type: 'rec', state: 'failed', why: 'There is no canvas on this page to record. Save a picture instead.' }); return; }
-    var stream, type = '', chunks: any[] = [];
+    var stream: any, type = '', chunks: any[] = [];
     try {
       stream = best.captureStream(60);
       taps = []; outs.forEach(function (o) { var n = o.ref.deref(); if (n && n.context.state !== 'closed') listen(n, o.port); });
