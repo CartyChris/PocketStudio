@@ -163,7 +163,7 @@ test('shortcuts: the list, views, console; symbols and colours in the editor', {
   const { page, ctx, errors } = await open(LAPTOP); await project(page, PAGE, FILES);
   await page.locator('.cm-content').click(); await page.keyboard.type('?'); assert.equal(await page.locator('.keys-groups').count(), 0, 'typing is typing');
   await page.focus('.nav-btn >> nth=0'); await page.keyboard.press('Shift+?'); await page.waitForSelector('.keys-groups:has-text("Search in all files")'); assert.deepEqual(await cutOff(page), []); await page.keyboard.press('Escape');
-  await page.keyboard.press('Control+4'); await page.waitForSelector('.app[data-view="ai"]'); await page.keyboard.press('Control+2'); await page.waitForFunction(() => document.activeElement?.closest('.cm-editor'));
+  await page.keyboard.press('Alt+4'); await page.waitForSelector('.app[data-view="ai"]'); await page.keyboard.press('Alt+2'); await page.waitForFunction(() => document.activeElement?.closest('.cm-editor'));
   await page.keyboard.press('Control+Backquote'); await page.waitForSelector('.pane-preview .console'); await page.keyboard.press('Control+Backquote'); await page.waitForSelector('.pane-preview .console', { state: 'detached' });
   await page.click('.ftab[data-tab="src/hero.js"]'); await page.keyboard.press('Control+Shift+O'); await page.fill('[aria-label="Symbol or line"]', 'lan'); assert.match(await page.locator('.syms li.on').innerText(), /land/); await page.keyboard.press('Enter'); await page.waitForSelector('.status:has-text("Ln 3")');
   await page.click('.ftab[data-tab="css/site.css"]'); await page.waitForSelector('.cm-color input');

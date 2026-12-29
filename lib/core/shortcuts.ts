@@ -10,11 +10,11 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'run', keys: 'Mod+Enter', label: 'Run the project', group: 'Everywhere' },
   { id: 'save', keys: 'Mod+S', label: 'Save now', group: 'Everywhere' },
   { id: 'ask', keys: 'Mod+I', label: 'Write to the AI', group: 'Everywhere' },
-  { id: 'view-projects', keys: 'Mod+1', label: 'Projects', group: 'Everywhere' },
-  { id: 'view-code', keys: 'Mod+2', label: 'Code', group: 'Everywhere' },
-  { id: 'view-preview', keys: 'Mod+3', label: 'Preview', group: 'Everywhere' },
-  { id: 'view-ai', keys: 'Mod+4', label: 'AI', group: 'Everywhere' },
-  { id: 'view-terminal', keys: 'Mod+5', label: 'Terminal', group: 'Everywhere' },
+  { id: 'view-projects', keys: 'Alt+1', label: 'Projects', group: 'Everywhere' },
+  { id: 'view-code', keys: 'Alt+2', label: 'Code', group: 'Everywhere' },
+  { id: 'view-preview', keys: 'Alt+3', label: 'Preview', group: 'Everywhere' },
+  { id: 'view-ai', keys: 'Alt+4', label: 'AI', group: 'Everywhere' },
+  { id: 'view-terminal', keys: 'Alt+5', label: 'Terminal', group: 'Everywhere' },
   { id: 'console', keys: 'Ctrl+`', label: 'Show or hide the console', group: 'Everywhere' },
   { id: 'files', keys: 'Mod+P', label: 'Go to a file', group: 'Files' },
   { id: 'search', keys: 'Mod+Shift+F', label: 'Search in all files', group: 'Files' },
@@ -51,4 +51,6 @@ export function hits(e: Keys, keys: string, mac: boolean): boolean {
   if (e.ctrlKey !== (has('Ctrl') || (has('Mod') && !mac)) || e.metaKey !== (has('Mod') && mac) || e.shiftKey !== has('Shift') || e.altKey !== has('Alt')) return false;
   return CODE[key] ? e.code === CODE[key] || (!e.code && e.key === key) : e.key.toLowerCase() === key.toLowerCase();
 }
+/** Option with a digit writes a sign that code needs on some Apple keyboards: # on a British one, [ on a German one. In a text field that sign wins. */
+export const writes = (e: Keys): boolean => e.altKey && /^[#@[\]{}|\\~]$/.test(e.key);
 export const find = (e: Keys, mac: boolean): Shortcut | undefined => SHORTCUTS.find((s) => s.id && hits(e, s.keys, mac));
