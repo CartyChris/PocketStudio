@@ -297,6 +297,14 @@ function solve(l, limit = 250000) {
 }
 for (const { f, text } of packed) test(f + ' can be finished, starting from its start', { timeout: 120000 }, () => { const path = solve(L.parseLevel(text)); assert.ok(path, 'no way to the door'); console.log(`# ${f}: door in ${(path.length * 7 / 60).toFixed(1)} s at best`); });
 
+test('the guide for the AI is right: its example loads and can be finished, and its tile numbers match', () => {
+  const doc = readFileSync(join(root, 'kb', 'level-format.md'), 'utf8'), l = L.parseLevel(/```json\n([\s\S]*?)```/.exec(doc)[1]);
+  assert.ok(solve(l)); assert.deepEqual(l.kinds, L.builtinKinds()); assert.deepEqual(l.sheet, L.builtinSheet('meadow'));
+  for (const [n, name] of [[17, 'stone'], [20, 'crate'], [24, 'small platform'], [26, 'rope'], [28, 'ceiling spikes'], [32, 'lava'], [34, 'gem'], [40, 'bush'], [48, 'star']]) assert.equal(L.tileNo(name), n);
+  for (const [n, m] of [[15, 14], [16, 15], [7, 6], [13, 12], [12, 11], [6, 5], [1, 0]]) assert.equal(n, 1 + m);
+  assert.deepEqual([L.RIGHT | L.DOWN | L.LEFT, L.RIGHT | L.DOWN, L.DOWN | L.LEFT, L.UP | L.RIGHT | L.LEFT, L.UP | L.DOWN], [14, 6, 12, 11, 5]);
+});
+
 test('a new game from a level holds the kit, the level, its sheet and nothing of the old levels', () => {
   const files = { 'index.html': readFileSync(join(tpl, 'index.html'), 'utf8'), 'game.js': '1', 'levels/level-kit.js': '2', 'levels/index.json': '{}', 'levels/one.level.json': 'old', 'levels/tiles-cave.png': { b64: 'old' } };
   const g = L.newGameFiles(files, 'Fish & <Chips> $&', { file: 'levels/mine.level.json', text: '{}' }, { path: 'levels/mine.png', b64: 'AA==' });
