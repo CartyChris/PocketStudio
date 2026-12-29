@@ -7,6 +7,7 @@ import { Icon } from './icons';
 import { useS } from '@/lib/studio/state';
 import { importInto, toast } from '@/lib/studio/actions';
 import { download } from '@/lib/import/archive';
+import { makeAudio, wakeAudio } from '@/lib/audio/context';
 import { BOUNDS, PRESETS, PRESET_LABEL, duration, encodeWav, mutate, preset, safeName, synth, type Preset, type SfxParams, type Wave } from '@/lib/audio/sfx';
 
 const SR = 44100;
@@ -27,8 +28,8 @@ const SLIDERS: { k: keyof typeof BOUNDS; label: string; fmt: (v: number) => stri
 let ctx: AudioContext | null = null;
 function audio(): AudioContext | null {
   try {
-    if (!ctx) ctx = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
-    if (ctx.state === 'suspended') void ctx.resume();
+    if (!ctx) ctx = makeAudio();
+    wakeAudio(ctx);
     return ctx;
   } catch { return null; }
 }

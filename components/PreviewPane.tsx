@@ -19,6 +19,7 @@ import { clearLogs, markDirty, pushLog, pushLogs, replaceFiles, setPrefs, toast,
 import { PreviewHost } from '@/lib/preview/host';
 import { detectTarget, messagePage } from '@/lib/preview/runtimes';
 import { extOf, isBin, sortPaths, type FileMap } from '@/lib/core/paths';
+import { canFrameOthers } from '@/lib/core/browser';
 import { Store, uid, type Project } from '@/lib/core/store';
 import { engine as patchEngine, engineName } from '@/lib/wasm/patch';
 import { PATCH_EXT, SYSTEMS, byId, isGameFile, systemForPath } from '@/lib/emu/systems';
@@ -75,7 +76,7 @@ export function PreviewPane() {
   const autoRun = useS((s) => s.prefs.autoRun);
   const errors = useS((s) => s.errorsSinceRun);
   const picking = useS((s) => s.picking);
-  const liveUrl = useS((s) => s.liveUrl);
+  const liveUrl = useS((s) => s.liveUrl), framed = useS((s) => !s.liveUrl || canFrameOthers(s.isolated, HTMLIFrameElement.prototype));
   const consoleOpen = useS((s) => s.consoleOpen);
   const [full, setFull] = useState(false);
   const [notice, setNotice] = useState('');
@@ -194,6 +195,7 @@ export function PreviewPane() {
       </div>
       {target?.kind === 'emulator' && project ? (target.path === 'rom.json' ? <ForgeBar onPort={exportHtml} /> : <EmuBar path={target.path} onRun={() => runNow()} onPort={exportHtml} onCheck={() => { setTesting(false); setChecking(target.path); }} />) : null}
       {notice ? <p className="note">{notice}<button type="button" className="link" onClick={() => setNotice('')}>Dismiss</button></p> : null}
+      {liveUrl && !framed ? <p className="note">This browser cannot show a server&apos;s page inside PocketStudio. <a className="link" href={liveUrl} target="_blank" rel="noopener noreferrer">Open it in a new tab</a></p> : null}
       {outside ? <p className="note">The page wants to open <span className="pv-href">{outside.length > 90 ? outside.slice(0, 90) + '…' : outside}</span> <a className="link" href={outside} target="_blank" rel="noopener noreferrer" onClick={() => setOutside('')}>Open in a new tab</a><button type="button" className="link" onClick={() => setOutside('')}>Dismiss</button></p> : null}
       {project?.shared ? <p className="note">This project came from a link. It starts when you press Run.</p> : null}
       {perf && project && !liveUrl ? <PerfStrip /> : null}
@@ -201,7 +203,7 @@ export function PreviewPane() {
         {waiting && project ? <div className={'stage-wait' + (waiting.cover ? ' cover' : '')} role="status"><span className="spin" aria-hidden="true" /><span>{waiting.text}</span></div> : null}
         <div className="device" style={size ? { width: size.w, height: size.h, '--k': scale } as CSSProperties : undefined}>
           <iframe ref={frame} title="App preview" className="frame" hidden={!!liveUrl} />
-          {liveUrl ? <iframe src={liveUrl} title="Sandbox dev server" className="frame" {...({ credentialless: '' } as object)} allow="clipboard-write; fullscreen" /> : null}
+          {liveUrl && framed ? <iframe src={liveUrl} title="Sandbox dev server" className="frame" {...({ credentialless: '' } as object)} allow="clipboard-write; fullscreen" /> : null}
         </div>
         {recording ? <RecordingPill since={recording} onStop={() => host?.record(false)} /> : null}
       </div>
@@ -360,6 +362,7 @@ function EmuBar({ path, onRun, onCheck, onPort }: { path: string; onRun(): void;
   const project = useS((s) => s.project);
   useS((s) => s.rev);
   const patch = useS((s) => s.patch);
+  const isolated = useS((s) => s.isolated);
   const [cores, setCores] = useState<string[]>([]);        // the artifact offers only the emulators it carries
   useEffect(() => { if (ARTIFACT) void localCores(vendorBase()).then(setCores); }, []);
   if (!project) return null;
@@ -380,7 +383,7 @@ function EmuBar({ path, onRun, onCheck, onPort }: { path: string; onRun(): void;
     catch (e) { toast((e as Error).message, 'bad'); }
   };
   const hasState = isBin(project.files['saves/' + path.split('/').pop()!.replace(/\.[^.]+$/, '') + '.state']);
-  return (
+  return (<>
     <div className="subbar emubar">
       <Icon name="rom" size={16} />
       <select aria-label="System" value={st.system || ''} onChange={(e) => save({ system: e.target.value || undefined, core: undefined })}>
@@ -407,5 +410,7 @@ function EmuBar({ path, onRun, onCheck, onPort }: { path: string; onRun(): void;
       <button type="button" className="btn small" onClick={onPort}><Icon name="code" size={16} />HTML</button>
       <button type="button" className="btn small accent" onClick={() => set({ sheet: 'romlab', romlab: path })}><Icon name="wand" size={16} />ROM Lab</button>
     </div>
-  );
+    {/* Safari has no credentialless isolation, so no threads: without this line these games would only show an error in the console. */}
+    {sys?.threads && !isolated ? <p className="note warn">{sys.name} games need threads, which are off here. They run on the PocketStudio site in Chrome, Edge or Firefox on a computer.</p> : null}
+  </>);
 }

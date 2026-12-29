@@ -45,6 +45,15 @@ export function explain(e: unknown): string {
 /** An error in words, that still says whether storage is full. */
 export class StorageError extends Error { full: boolean; constructor(e: unknown) { super(explain(e)); this.name = 'StorageError'; this.full = (e as { name?: string })?.name === 'QuotaExceededError' || (e as { full?: boolean })?.full === true; } }
 
+function shelve(d: IDBDatabase): void {
+  if (!d.objectStoreNames.contains('projects')) d.createObjectStore('projects', { keyPath: 'id' });
+  if (!d.objectStoreNames.contains('blobs')) d.createObjectStore('blobs');
+  if (!d.objectStoreNames.contains('snapshots')) d.createObjectStore('snapshots', { keyPath: 'id' }).createIndex('projectId', 'projectId');
+}
+/** The connection is gone, not the data. Safari ends it while a phone sleeps, sometimes without a close event:
+    the next use then says InvalidStateError, or "Connection to Indexed Database server lost". */
+const lost = (e: unknown): boolean => { const x = e as { name?: string; message?: string } | null; return x?.name === 'InvalidStateError' || /connection to indexed database server lost/i.test(x?.message || ''); };
+
 export class StoreImpl {
   mode: StoreMode = 'checking';
   lastError = '';
@@ -71,12 +80,7 @@ export class StoreImpl {
       let req: IDBOpenDBRequest;
       try { req = indexedDB.open(DB_NAME, DB_VERSION); }
       catch (e) { this.mode = 'memory'; this.lastError = 'Could not open local storage: ' + explain(e); return resolve(this.mode); }
-      req.onupgradeneeded = () => {
-        const d = req.result;
-        if (!d.objectStoreNames.contains('projects')) d.createObjectStore('projects', { keyPath: 'id' });
-        if (!d.objectStoreNames.contains('blobs')) d.createObjectStore('blobs');
-        if (!d.objectStoreNames.contains('snapshots')) d.createObjectStore('snapshots', { keyPath: 'id' }).createIndex('projectId', 'projectId');
-      };
+      req.onupgradeneeded = () => shelve(req.result);
       let settled = false, wait: ReturnType<typeof setTimeout> | undefined;
       req.onsuccess = () => {
         clearTimeout(wait);
@@ -101,23 +105,35 @@ export class StoreImpl {
   private reopen(): Promise<void> {
     return new Promise((resolve, reject) => {
       const req = indexedDB.open(DB_NAME);
+      // Runs only when the browser cleared the site's data meanwhile. An empty database without shelves would refuse every save from now on, even after a reload.
+      req.onupgradeneeded = () => shelve(req.result);
       req.onsuccess = () => { this.adopt(req.result); resolve(); };
       req.onerror = () => reject(new StorageError(req.error));
     });
   }
   private tell(m: TabMessage): void { if (this.mode === 'idb') this.tabs?.tell(m); }
 
-  private tx<T>(stores: string[], write: boolean, fn: (t: IDBTransaction) => IDBRequest | void): Promise<T> {
-    if (this.closed) return Promise.reject(new Error(this.closed));
-    if (!this.db) return this.reopen().then(() => this.tx<T>(stores, write, fn));
+  private async tx<T>(stores: string[], write: boolean, fn: (t: IDBTransaction) => IDBRequest | void, again = true): Promise<T> {
+    if (this.closed) throw new Error(this.closed);
+    if (!this.db) await this.reopen();
+    const db = this.db!;
+    try { return await this.attempt<T>(db, stores, write, fn); }
+    catch (e) {
+      if (!again || this.closed || !lost(e)) throw new StorageError(e);
+      // A transaction that did not complete changed nothing, so it can be done once more on a new connection.
+      if (this.db === db) { this.db = null; try { db.close(); } catch { /* it is gone already */ } }
+      return this.tx<T>(stores, write, fn, false);
+    }
+  }
+  /** One transaction. Fails with the browser's own error. */
+  private attempt<T>(db: IDBDatabase, stores: string[], write: boolean, fn: (t: IDBTransaction) => IDBRequest | void): Promise<T> {
     return new Promise((resolve, reject) => {
-      let t: IDBTransaction; let req: IDBRequest | void;
-      try { t = this.db!.transaction(stores, write ? 'readwrite' : 'readonly'); }
-      catch (e) { return reject(new StorageError(e)); }
-      try { req = fn(t); } catch (e) { try { t.abort(); } catch { /* aborted */ } return reject(new StorageError(e)); }
+      let req: IDBRequest | void;
+      const t = db.transaction(stores, write ? 'readwrite' : 'readonly');      // what this throws rejects the promise
+      try { req = fn(t); } catch (e) { try { t.abort(); } catch { /* aborted */ } return reject(e); }
       t.oncomplete = () => resolve(req ? (req.result as T) : (undefined as T));
-      t.onerror = () => reject(new StorageError(t.error || (req && req.error)));
-      t.onabort = () => reject(new StorageError(t.error));
+      t.onerror = () => reject(t.error || (req && req.error));
+      t.onabort = () => reject(t.error);
     });
   }
   /** Reads one project and stores what `next` makes of it, in one transaction, so no other tab can write in between. */
@@ -287,6 +303,7 @@ export class StoreImpl {
     try { if (navigator.storage?.estimate) { const e = await navigator.storage.estimate(); return { usage: e.usage || 0, quota: e.quota || 0 }; } } catch { /* unsupported */ }
     return null;
   }
+  async persisted(): Promise<boolean> { return (await navigator.storage?.persisted?.()) ?? false; }
   async persist(): Promise<boolean> {
     try { if (navigator.storage?.persist) return await navigator.storage.persist(); } catch { /* unsupported */ }
     return false;
