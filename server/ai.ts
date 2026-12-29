@@ -39,10 +39,10 @@ export function upstreamHeaders(t: Target, origin: string): Record<string, strin
 
 /** The one address a chat request may go to: the provider's fixed base plus its fixed path. */
 export const upstreamChat = (t: Target): string => t.p.base + (t.p.wire === 'anthropic' ? '/messages' : '/chat/completions');
-/** Tells the browser how long to wait. Only these headers of the provider's answer are passed on. */
+/** Tells the browser how long to wait. Only these two headers of the provider's answer are passed on. */
 export function waitHeaders(up: Headers): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const k of ['retry-after', 'retry-after-ms', 'x-ratelimit-reset-requests', 'x-ratelimit-reset-tokens', 'x-should-retry']) { const v = up.get(k); if (v && v.length < 60) out[k] = v; }
+  for (const k of ['retry-after', 'retry-after-ms']) { const v = up.get(k); if (v && v.length < 60) out[k] = v; }
   return out;
 }
 
