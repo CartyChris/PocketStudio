@@ -95,7 +95,7 @@ test('runtime error -> console -> jump to line, and the error bar', async () => 
   await page.click('.ibtn[aria-label="Console"]');
   const loc = page.locator('.console .loc', { hasText: '.js:' }).first();
   await loc.waitFor();
-  const where = await loc.innerText();
+  const where = await loc.textContent();      // innerText is empty while the row is scrolled out of sight (content-visibility)
   assert.match(where, /^js\/.+\.js:\d+$/);
   await loc.click();
   await page.waitForSelector('.rtbar');

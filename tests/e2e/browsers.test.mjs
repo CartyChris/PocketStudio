@@ -70,7 +70,7 @@ async function moves(f, what) {
 }
 
 for (const [size, viewport] of SIZES) {
-  const it = (name, timeout, f) => test(`${ENGINE}, ${size}: ${name}`, { timeout }, async () => { const ctx = await context(viewport); try { await f(await open(ctx), ctx); } finally { await ctx.close(); } });
+  const it = (name, timeout, f) => test(`${ENGINE}, ${size}: ${name}`, { timeout }, async () => { const ctx = await context(viewport); try { await f(await open(ctx), ctx); } finally { await soon(ctx.close(), 30000); } });
 
   it('starts without errors, keeps a project over a reload, and shows an edit', 120000, async (page) => {
     await blank(page); await run(page); await frame(page).locator('#tap').click(); await says(frame(page).locator('#out'), 'Tapped 1 time');
@@ -95,11 +95,11 @@ for (const [size, viewport] of SIZES) {
   it('console games: NES and SNES compile and play, and one becomes an HTML file that plays', 400000, async (page, ctx) => {
     for (const [chip, system] of [['NES', 'nes'], ['SNES', 'snes']]) {
       await go(page, 'Projects'); await page.click('.st-open'); await page.click(`.st-tabs .chip:text-is("${chip}")`); await page.waitForSelector(`.st-tabs .chip.on:text-is("${chip}")`); await page.locator('.st-card').first().click();
-      await moves(await player(page, system), chip);
+      const f = await player(page, system); console.log(ENGINE, size, chip, 'runs'); await moves(f, chip); console.log(ENGINE, size, chip, 'moves');
     }
-    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 90000 }), page.click('.emubar button:has-text("HTML")')]), file = join(out, size + '.html'); await dl.saveAs(file);
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 90000 }), page.click('.emubar button:has-text("HTML")')]), file = join(out, size + '.html'); await soon(dl.saveAs(file), 60000); console.log(ENGINE, size, 'HTML file saved');
     const alone = await ctx.newPage(); await alone.goto(pathToFileURL(file).href);
-    await alone.waitForFunction(() => document.getElementById('pp-play')?.textContent === 'Play', null, { timeout: 60000 }); await alone.click('#pp-play'); await alone.waitForFunction(() => window.PocketPlayer?.running);
+    await alone.waitForFunction(() => document.getElementById('pp-play')?.textContent === 'Play', null, { timeout: 60000 }); await alone.click('#pp-play'); await alone.waitForFunction(() => window.PocketPlayer?.running); console.log(ENGINE, size, 'HTML file runs');
     await moves(alone, 'the HTML file'); assert.deepEqual(page.errors, []);
   });
 
@@ -114,11 +114,11 @@ while (true) {}
 }, 50);
 </script></body></html>`);
     await page.click('.ibtn[aria-label="Console"]'); const con = page.locator('.console'), row = (t) => con.locator('.log', { hasText: t }).first();
-    await row('no more lives').waitFor(); assert.match(await row('plain words').locator('.loc').innerText(), /^index\.html:3$/, 'the line of a log is found in this engine\'s stack'); assert.match(await row('no more lives').locator('.loc').innerText(), /^index\.html:4$/);
+    await row('no more lives').waitFor(); assert.match(await row('plain words').locator('.loc').textContent(), /^index\.html:3$/, 'the line of a log is found in this engine\'s stack'); assert.match(await row('no more lives').locator('.loc').textContent(), /^index\.html:4$/);
     await page.fill('.repl input', 'Promise.resolve(6 * 7)'); await page.keyboard.press('Enter'); await con.locator('.log.result', { hasText: '42' }).waitFor();
     await con.getByRole('button', { name: /^Network/ }).click(); await con.locator('.cv-net li.bad', { hasText: 'This file is not in the project.' }).waitFor(); await con.locator('.cv-net li', { hasText: 'Project file' }).first().waitFor();
     await con.getByRole('button', { name: /^Console/ }).click(); await frame(page).locator('#go').click();
-    const loop = page.locator('.log.error', { hasText: 'This loop ran for 4 seconds without stopping' }); await loop.waitFor({ timeout: 30000 }); assert.equal(await loop.locator('.loc').innerText(), 'index.html:7'); assert.equal(await frame(page).locator('#up').innerText(), 'up');
+    const loop = page.locator('.log.error', { hasText: 'This loop ran for 4 seconds without stopping' }); await loop.waitFor({ timeout: 30000 }); assert.equal(await loop.locator('.loc').textContent(), 'index.html:7'); assert.equal(await frame(page).locator('#up').innerText(), 'up');
   });
 
   it('a page with sessionStorage, cookies and IndexedDB', 60000, async (page) => {

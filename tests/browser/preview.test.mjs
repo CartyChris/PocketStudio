@@ -169,9 +169,9 @@ await safe('React with another version, and React with another package, come fro
   const r = await page.evaluate((f) => window.H.run(f), app({ react: '19.0.0', 'react-dom': '19.0.0' }));
   check('import map pins npm packages to esm.sh with shared deps', r && r.imports['react-dom/client'] === 'https://esm.sh/react-dom@19.0.0/client?deps=react@19.0.0', JSON.stringify(r && r.imports));
   check('a pinned version from esm.sh works', await waitFor(async () => (await frame().textContent('#b')) === 'Count 1', 15000));
-  const asked = page.waitForRequest('https://esm.sh/left-pad', { timeout: 15000 }).catch(() => null), two = await page.evaluate((f) => window.H.run(f), app({}, "import 'left-pad';\n"));
+  const asked = Promise.all(['react', 'react/jsx-runtime', 'react-dom/client', 'left-pad'].map((p) => page.waitForRequest('https://esm.sh/' + p, { timeout: 15000 }).catch(() => null))), two = await page.evaluate((f) => window.H.run(f), app({}, "import 'left-pad';\n"));
   check('one other package moves React to esm.sh as well', two && Object.values(two.imports).filter((u) => !/^__PFURL__/.test(u)).length === 4 && /^https:\/\/esm\.sh\/react$/.test(two.imports.react), JSON.stringify(two && two.imports));
-  await asked; await waitFor(async () => (await frame().textContent('#b')) === 'Count 1', 15000);      // or its requests would be counted in the next test
+  await asked;      // or its requests would be counted in the next test
 });
 
 await safe('React without the internet: hooks, state and an exported file, with no request to anyone else', async () => {
