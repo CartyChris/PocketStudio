@@ -302,6 +302,7 @@ export class StoreImpl {
     try { if (navigator.storage?.estimate) { const e = await navigator.storage.estimate(); return { usage: e.usage || 0, quota: e.quota || 0 }; } } catch { /* unsupported */ }
     return null;
   }
+  async persisted(): Promise<boolean> { return (await navigator.storage?.persisted?.()) ?? false; }
   async persist(): Promise<boolean> {
     try { if (navigator.storage?.persist) return await navigator.storage.persist(); } catch { /* unsupported */ }
     return false;

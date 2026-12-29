@@ -4,6 +4,8 @@ import { revOf, type ConflictError, type ConflictWhy } from '../core/safekeeping
 import type { TabMessage } from '../core/tabs';
 import { ENTRY, LIMITS, cleanPath, isBin, projectBytes, sortPaths, mimeOf, type FileMap } from '../core/paths';
 import { loadPrefs, savePrefs, type Prefs } from '../core/prefs';
+import { ARTIFACT } from '../core/env';
+import { keepProjects } from '../core/browser';
 import { applyTheme, themeById } from '../core/themes';
 import { detectTarget } from '../preview/runtimes';
 import { addLogs, type LogEntry } from '../preview/logs';
@@ -105,6 +107,7 @@ export async function init(): Promise<void> {
   if (last) await openProject(last.id, oauth?.ok ? 'ai' : 'code');
   else if (oauth?.ok) set({ view: 'ai' });
   set({ boot: 'ready' });
+  if (get().projects.length) protect();
   addEventListener('pagehide', () => { flushSave(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); else void catchUp(); });
   addEventListener('beforeunload', (e) => { if (get().prefs.warnLeave && (get().save !== 'saved' || get().ai.busy)) e.preventDefault(); });
@@ -117,6 +120,19 @@ function metaOf(p: Project): Meta {
 export async function refreshList(): Promise<void> {
   try { const { live, trash } = await Store.shelves(); set({ projects: live.map(metaOf), trash: trash.map(metaOf) }); }
   catch (e) { toast('Could not read projects: ' + explain(e), 'bad'); }
+}
+const TOLD = 'pforge.weekclear.told';
+let asked = false;
+/** Once a visit, when there is something to lose: asks the browser to keep it (lib/core/browser.ts). */
+function protect(): void {
+  if (asked || ARTIFACT || get().storeMode !== 'idb') return;
+  asked = true;
+  let told = false; try { told = localStorage.getItem(TOLD) === '1'; } catch { /* storage blocked */ }
+  void keepProjects({
+    ua: navigator.userAgent, told, installed: matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true,
+    persisted: () => Store.persisted(), persist: () => Store.persist(),
+    tell: () => { try { localStorage.setItem(TOLD, '1'); } catch { /* it says so again next time */ } toast('This browser can clear your projects when you have not been here for a week. A backup keeps them safe.', '', { label: 'Back up', run: () => setView('settings') }); }
+  });
 }
 /** The stored revision this tab's copy of a project started from. A save is refused when the stored one is newer. */
 const base = new Map<string, number>();
@@ -165,6 +181,7 @@ export async function createProject(name: string, files: FileMap, template: stri
   try { await Store.put(p, null); } catch (e) { toast('Could not create the project: ' + explain(e), 'bad'); return null; }
   await refreshList();
   await openProject(p.id, view);
+  protect();
   return p;
 }
 export async function templateFiles(t: TemplateDef): Promise<FileMap> {

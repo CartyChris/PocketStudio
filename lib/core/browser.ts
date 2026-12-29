@@ -9,3 +9,15 @@ export function keyboardRoom(v: { height: number; offsetTop: number; scale: numb
   const up = touch && tall - v.height * v.scale > 140;
   return { up, pin: up && v.scale < 1.02 ? { top: Math.round(v.offsetTop), height: Math.floor(v.height) } : null };
 }
+
+/** The engine, for the few differences that cannot be asked about. Every browser on iPhone and iPad is WebKit. */
+export function engineOf(ua: string): 'gecko' | 'webkit' | 'blink' { return /Firefox\//.test(ua) ? 'gecko' : /AppleWebKit\//.test(ua) && !/Chrome\/|Chromium\//.test(ua) ? 'webkit' : 'blink'; }
+
+/** Asks the browser not to clear the projects when it needs room. Chromium and Safari decide without a question; Firefox shows
+    one, so there only the button in Settings asks. WebKit also clears a site's data after seven days of use without a visit
+    to it, unless it said yes or the site is an installed app: `tell` says so, once. */
+export async function keepProjects(o: { ua: string; installed: boolean; told: boolean; persisted(): Promise<boolean>; persist(): Promise<boolean>; tell(): void }): Promise<void> {
+  const engine = engineOf(o.ua); if (engine === 'gecko') return;
+  if (await o.persisted().catch(() => false)) return;
+  if (!(await o.persist().catch(() => false)) && engine === 'webkit' && !o.installed && !o.told) o.tell();
+}
