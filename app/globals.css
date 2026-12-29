@@ -303,10 +303,6 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 @keyframes turn { to { transform: rotate(1turn); } }
 .device { position: relative; flex: 1; display: flex; background: #fff; }
 .frame { flex: 1; width: 100%; height: 100%; border: 0; background: #fff; }
-.stage.device-phone, .stage.device-tablet, .stage.device-desktop { padding: 16px; }
-.stage.device-phone .device { flex: none; width: 390px; max-width: 100%; height: min(844px, 100%); border-radius: 28px; overflow: hidden; border: 8px solid #1f2430; box-shadow: var(--shadow); margin: auto; }
-.stage.device-tablet .device { flex: none; width: 820px; max-width: 100%; height: min(1100px, 100%); border-radius: 22px; overflow: hidden; border: 8px solid #1f2430; margin: auto; }
-.stage.device-desktop .device { flex: none; width: 1280px; max-width: 100%; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); }
 .devbar { display: none; align-items: center; gap: 10px; padding: 6px 8px; background: var(--panel); border-top: 1px solid var(--border); flex: none; flex-wrap: wrap; }
 @media (min-width: 700px) { .devbar { display: flex; } }
 .pane-preview.full { position: fixed; inset: 0; z-index: 50; }

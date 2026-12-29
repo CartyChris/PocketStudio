@@ -6,7 +6,7 @@ import { ENTRY, LIMITS, cleanPath, isBin, projectBytes, sortPaths, mimeOf, type 
 import { loadPrefs, savePrefs, type Prefs } from '../core/prefs';
 import { applyTheme, themeById } from '../core/themes';
 import { detectTarget } from '../preview/runtimes';
-import type { LogEntry } from '../preview/host';
+import { addLogs, type LogEntry } from '../preview/logs';
 import { loadCore } from '../wasm/patch';
 import { finishOAuth } from '../ai/openrouter';
 import { houseInfo, modelsFor, liveDefault } from '../ai/client';
@@ -485,9 +485,10 @@ export async function restoreSnapshot(id: string): Promise<void> {
 }
 
 /* ----- preview logs ----- */
-export function pushLog(e: LogEntry): void {
-  set((s) => ({ logs: s.logs.length >= 500 ? [...s.logs.slice(-400), e] : [...s.logs, e], errorsSinceRun: s.errorsSinceRun + (e.level === 'error' ? 1 : 0) }));
+export function pushLogs(list: LogEntry[]): void {
+  if (list.length) set((s) => ({ logs: addLogs(s.logs, list), errorsSinceRun: s.errorsSinceRun + list.reduce((n, e) => n + (e.level === 'error' ? e.n || 1 : 0), 0) }));
 }
+export const pushLog = (e: LogEntry): void => pushLogs([e]);
 export function clearLogs(): void { set({ logs: [], errorsSinceRun: 0 }); }
 export function run(): void { flushSave(); bus.emit('run', { reason: 'user' }); }
 export function reveal(path: string, line: number, col: number, message?: string): void {

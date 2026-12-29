@@ -83,6 +83,7 @@ export function SettingsPane() {
 
         <h2 className="h2">Preview and AI</h2>
         <Switch checked={p.autoRun} onChange={(v) => setPrefs({ autoRun: v })} label="Run on every edit" />
+        <Switch checked={p.loopGuard} onChange={(v) => setPrefs({ loopGuard: v })} label="Stop endless loops" hint="A loop that keeps the preview busy for 4 seconds is ended with an error that names its line" />
         <Switch checked={p.aiAgent} onChange={(v) => setPrefs({ aiAgent: v })} label="AI agent" hint="Works in steps: builds, plays and looks at the result before it says it is done" />
         <Switch checked={p.aiAutoApply} onChange={(v) => setPrefs({ aiAutoApply: v })} label="Apply AI changes without review" hint="A checkpoint is still saved first" />
         <Switch checked={p.aiAutoSwitch} onChange={(v) => setPrefs({ aiAutoSwitch: v })} label="Change AI provider when one runs out" hint="Goes on by itself with another connected provider that has a free tier, never with a paid one" />

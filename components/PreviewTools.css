@@ -1,0 +1,87 @@
+/* The preview's debugging tools: console, network list, performance strip, capture and screen sizes. */
+.pv-href { overflow-wrap: anywhere; font-family: var(--mono); font-size: .85em; }
+
+/* ----- console and network ----- */
+.pane-preview .menu { max-height: calc(100dvh - 130px); overflow-y: auto; }
+.console:not(.playtest) { max-height: 60%; container-type: inline-size; }
+@media (max-width: 640px) { .console:not(.playtest) { height: min(52dvh, 440px); } }
+@media (max-height: 520px) { .console:not(.playtest) { height: 68%; max-height: none; } }
+.console .console-head { flex-wrap: wrap; padding: 4px 8px; }
+.cv-tabs { display: flex; gap: 2px; }
+.cv-tabs button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 0; border-radius: 9px; background: none; color: var(--muted); font-weight: 600; }
+.cv-tabs button[aria-pressed='true'] { background: var(--panel-3); color: var(--text); }
+.cv-count { font-size: .76rem; font-weight: 600; color: inherit; font-variant-numeric: tabular-nums; }
+.cv-count.bad { color: var(--danger); }
+.cv-bar { display: flex; align-items: center; gap: 4px; padding: 3px 8px; border-bottom: 1px solid var(--border); flex: none; min-width: 0; }
+.cv-filters { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; flex: 0 1 auto; min-width: 0; }
+.cv-filter, .cv-act { display: inline-flex; align-items: center; gap: 5px; flex: none; min-height: 34px; padding: 0 9px; border: 1px solid transparent; border-radius: 9px; background: none; color: var(--muted); font-size: .84rem; white-space: nowrap; }
+.cv-filter[aria-pressed='true'] { border-color: var(--border); background: var(--panel-3); color: var(--text); }
+.cv-act { color: var(--accent-text); }
+.cv-act:disabled { color: var(--muted); }
+.cv-find { flex: 1 1 90px; min-width: 70px; max-width: 260px; margin-left: auto; min-height: 34px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg); color: var(--text); font-size: 16px; }
+.cv-wrap { position: relative; flex: 1; min-height: 0; display: flex; }
+.cv-wrap .logs { min-width: 0; overscroll-behavior: contain; }
+.cv-new { position: absolute; right: 14px; bottom: 10px; box-shadow: var(--shadow); }
+.cv-wrap .log { content-visibility: auto; contain-intrinsic-size: auto 28px; }
+.cv-wrap .log-text { min-width: 0; }
+.log.debug { color: var(--muted); }
+.log.is-group .log-text { font-weight: 700; }
+.log-n { flex: none; min-width: 20px; padding: 0 6px; border-radius: 99px; background: var(--panel-3); color: var(--text); font-size: 11px; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.cv-p, .cv-f { color: var(--accent-text); }
+.cv-c { color: var(--muted); }
+.cv-x { color: var(--accent-text); }
+.cv-key { color: var(--muted); }
+.log.error .cv, .log.warn .cv, .log.error .cv-key, .log.warn .cv-key { color: inherit; }
+.cv-btn { display: inline; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; white-space: pre-wrap; word-break: break-word; }
+.cv-btn svg { display: inline-block; vertical-align: -1px; margin-right: 3px; }
+.cv-btn[aria-expanded='true'] > svg { transform: rotate(90deg); }
+.cv-tree.open { display: block; }
+.cv-kids { display: block; margin-left: 5px; padding-left: 11px; border-left: 1px solid var(--border); }
+.cv-kids > .cv { display: block; }
+.cv-scroll { display: block; max-width: 100%; overflow-x: auto; }
+.cv-table { border-collapse: collapse; }
+.cv-table th, .cv-table td { padding: 3px 10px; border: 1px solid var(--border); text-align: left; white-space: nowrap; }
+.cv-table th { background: var(--panel-2); color: var(--text); }
+.cv-net { list-style: none; margin: 0; padding: 0; }
+.cv-net li { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 2px 10px; padding: 6px 12px; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
+.cv-net li.bad { color: var(--danger); background: var(--danger-soft); }
+.cv-method { color: var(--muted); }
+.cv-net .bad .cv-method, .cv-net .bad .cv-facts { color: inherit; }
+.cv-url { overflow-wrap: anywhere; }
+.cv-url small { display: block; margin-top: 2px; font-family: var(--sans, inherit); font-size: 12.5px; line-height: 1.45; }
+.cv-facts { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@container (max-width: 640px) {
+  .cv-bar { flex-wrap: wrap; }
+  .cv-find { order: 5; flex: 1 1 100%; max-width: none; margin-left: 0; }
+  .cv-filters { flex: 1 1 0; }
+  .cv-net li { grid-template-columns: 46px minmax(0, 1fr); }
+  .cv-facts { grid-column: 2; }
+}
+@media (pointer: coarse) {
+  .cv-tabs button, .cv-filter, .cv-act, .cv-find { min-height: 40px; }
+  .cv-wrap .loc { min-height: 40px; margin: -6px 0; padding: 0 2px; }
+  .cv-wrap .cv-btn { display: inline-block; min-height: 40px; padding: 8px 0; }
+  .console .repl input { font-size: 16px; }
+}
+
+/* ----- performance and recording ----- */
+.perf { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 16px; flex: none; min-height: 32px; padding: 3px 12px; background: var(--panel-2); border-bottom: 1px solid var(--border); color: var(--muted); font-size: .8rem; }
+.perf b { color: var(--text); font-variant-numeric: tabular-nums; }
+.perf .slow b { color: var(--warn); }
+.perf svg { color: var(--accent-text); }
+.rec-pill { position: absolute; z-index: 5; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border: 1px solid var(--border); border-radius: 99px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); font-size: .88rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rec-pill .btn.small { border-radius: 99px; min-height: 40px; }
+.rec-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: rec-blink 1.4s infinite; }
+@keyframes rec-blink { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .rec-dot { animation: none; } }
+
+/* ----- screen sizes: the page has its real size and is drawn smaller, so its own layout rules see the chosen width ----- */
+.stage.sized { overflow: hidden; }
+.stage.sized .device { position: absolute; left: 50%; top: 50%; flex: none; transform: translate(-50%, -50%) scale(var(--k, 1)); border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 1px var(--border), var(--shadow); }
+.stage.sized.actual { display: block; overflow: auto; }
+.stage.sized.actual .device { position: relative; left: 0; top: 0; margin: 12px auto; transform: none; }
+.devbar.open, .app .pane-preview .devbar.asked { display: flex; }
+.sz-pick, .sz-side { min-height: 40px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); font-size: 16px; }
+.sz-pick { max-width: 100%; }
+.sz-own { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.sz-side { width: 72px; text-align: center; }
