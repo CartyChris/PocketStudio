@@ -1,5 +1,7 @@
 'use client';
 import { InstallCard } from './InstallCard';
+import { BackupCard } from './BackupCard';
+import { TrashRow } from './Safekeeping';
 import { useEffect, useState } from 'react';
 import { engineName } from '@/lib/wasm/patch';
 import { Icon } from './icons';
@@ -102,6 +104,9 @@ export function SettingsPane() {
           <button type="button" className="btn small" onClick={async () => { const n = await Store.gcBlobs(); toast(n < 0 ? 'Nothing was removed: PocketStudio may be open in another tab. Close it and try again.' : n ? 'Freed ' + n + ' unused file' + (n > 1 ? 's' : '') + '.' : 'Nothing to clean up.'); Store.usage().then(setUsage); }}>Clean up unused files</button>
           <button type="button" className="btn small danger" onClick={async () => { await deleteEverything(); Store.usage().then(setUsage); }}>Delete all data</button>
         </div>
+        <TrashRow />
+        <h3 className="h3">Backup</h3>
+        <BackupCard />
 
         {ARTIFACT ? (
           <>

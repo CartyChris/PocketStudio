@@ -89,6 +89,7 @@ export async function init(): Promise<void> {
   applyTheme(themeById(prefs.theme), prefs.accent);
   applyRootPrefs(prefs);
   set({ prefs, isolated: typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated });
+  void import('./backup').then((m) => m.loadBackupTimes()).catch(() => {});
   Store.onOther = heard;
   Store.holds = () => { const p = get().project; return p ? [p.files] : []; };
   const mode = await Store.init();

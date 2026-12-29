@@ -2,6 +2,7 @@
 import { InstallCard } from './InstallCard';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
+import { BackupNudge } from './BackupCard';
 import { TrashRow } from './Safekeeping';
 import { Menu, Sheet, Switch, ago, Empty } from './ui';
 import { set, useS } from '@/lib/studio/state';
@@ -147,6 +148,7 @@ export function ProjectsPane() {
             {projects.length > 5 ? <input className="search" type="search" placeholder="Filter" aria-label="Filter projects" value={q} onChange={(e) => setQ(e.target.value)} /> : null}
           </div>
           {storeNote ? <p className="note warn">{storeNote}</p> : null}
+          <BackupNudge />
           {!projects.length ? (
             <Empty icon="projects" title="No projects yet">
               <p className="muted">Describe an app above, pick a template, or import a repo. Everything is saved in this browser.</p>

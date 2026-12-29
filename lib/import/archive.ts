@@ -91,12 +91,14 @@ export async function zipProject(files: FileMap, getBlob: (id: string) => Promis
   });
 }
 
-export function download(blob: Blob, name: string): void {
-  if (ARTIFACT) { void saveViaClaude(blob, name); return; }
+/** Hands a file to the person. False when it surely was not saved (only Claude's viewer can tell). */
+export async function download(blob: Blob, name: string): Promise<boolean> {
+  if (ARTIFACT) return saveViaClaude(blob, name);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  return true;
 }
 
 /** "owner/a, owner/b" or one per line -> list of repo specs. */
@@ -106,11 +108,11 @@ export function repoList(input: string): string[] {
 export const repoFolder = (repo: string) => (repo.split('/').pop() || 'repo').replace(/\.git$/, '');
 
 /** Inside a Claude artifact, plain download links do nothing; the runtime's downloads capability asks the viewer to save. */
-async function saveViaClaude(blob: Blob, name: string): Promise<void> {
+async function saveViaClaude(blob: Blob, name: string): Promise<boolean> {
   const c = (globalThis as { claude?: { use(n: string): Promise<unknown> } }).claude;
   const d = (await c?.use('downloads').catch(() => null)) as { save(r: { filename: string; data: Blob }): Promise<unknown> } | null;
   const say = (m: string) => dispatchEvent(new CustomEvent('pf-toast', { detail: m }));
-  if (!d) { say('Downloads are not available in this view.'); return; }
-  try { await d.save({ filename: name, data: blob }); }
-  catch (e) { const code = (e as { code?: string })?.code; if (code && code !== 'cancelled' && code !== 'declined') say('Download failed (' + code + ').'); }
+  if (!d) { say('Downloads are not available in this view.'); return false; }
+  try { await d.save({ filename: name, data: blob }); return true; }
+  catch (e) { const code = (e as { code?: string })?.code; if (code && code !== 'cancelled' && code !== 'declined') say('Download failed (' + code + ').'); return false; }
 }

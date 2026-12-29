@@ -43,6 +43,7 @@ export interface State {
   saveErr: { text: string; full: boolean } | null;   // stays until a save works again
   conflict: ConflictWhy | null;          // another tab changed or deleted the open project, and this tab has changes too
   trash: Meta[];                         // Recently deleted
+  backupAt: number; backupLater: number; // when the last backup was made, and when the reminder was dismissed
   logs: LogEntry[]; errorsSinceRun: number;
   status: string; page: string; patch: string;
   rtErr: RtErr | null;
@@ -66,7 +67,7 @@ export const AI_IDLE: AIState = { busy: false, stream: '', reasoning: '', error:
 
 let state: State = {
   boot: 'loading', storeMode: 'checking', storeNote: '', prefs: { ...DEFAULTS }, view: 'projects',
-  projects: [], project: null, rev: 0, file: null, save: 'saved', saveErr: null, conflict: null, trash: [],
+  projects: [], project: null, rev: 0, file: null, save: 'saved', saveErr: null, conflict: null, trash: [], backupAt: 0, backupLater: 0,
   logs: [], errorsSinceRun: 0, status: 'Idle', page: '', patch: '', rtErr: null, picked: null, picking: false,
   toasts: [], dialog: null, sheet: null, aiConnected: false, aiReady: [], houseOn: false, ai: AI_IDLE, engine: 'typescript', isolated: false, liveUrl: '', consoleOpen: false, romlab: ''
 };
