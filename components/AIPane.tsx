@@ -64,6 +64,9 @@ function Chat() {
   }, []);
   const box = useRef<HTMLDivElement>(null);
   const imgIn = useRef<HTMLInputElement>(null);
+  // The message box grows with its text through CSS (field-sizing). Firefox and older Safari do not know that yet and would show one line of a long message.
+  const msgBox = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { const e = msgBox.current; if (!e || CSS.supports('field-sizing', 'content')) return; e.style.height = 'auto'; e.style.height = e.scrollHeight ? e.scrollHeight + 'px' : ''; }, [text]);
   const chat = project?.chat || [], total = usageText(project?.usage);
   useEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; }, [chat.length, ai.stream.length > 0, ai.proposal, ai.offer]);
   useEffect(() => { const el = box.current; if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) el.scrollTop = el.scrollHeight; }, [ai.stream, ai.notice, ai.queue, ai.agent]);
@@ -135,7 +138,7 @@ function Chat() {
           <button type="button" className={'agent-toggle' + (agentOn ? ' on' : '')} aria-pressed={agentOn} disabled={ai.busy} title={agentOn ? 'Agent: works in steps, builds, plays and checks' : 'Chat: answers once, you review the changes'} onClick={() => setPrefs({ aiAgent: !agentOn })}>{agentOn ? 'Agent' : 'Chat'}</button>
           {steer ? null : <IconBtn icon="image" label="Attach a screenshot or sketch" onClick={() => imgIn.current?.click()} />}
           <input ref={imgIn} type="file" accept="image/*" multiple hidden onChange={(e) => { addImages(e.target.files); e.target.value = ''; }} />
-          <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder={steer ? 'Tell the AI something…' : picked ? 'What should change about this element?' : project ? 'Ask for a change…' : 'Describe an app…'} aria-label="Message the AI"
+          <textarea ref={msgBox} rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder={steer ? 'Tell the AI something…' : picked ? 'What should change about this element?' : project ? 'Ask for a change…' : 'Describe an app…'} aria-label="Message the AI"
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); go(); } }}
             onPaste={(e) => { const f = Array.from(e.clipboardData.files).filter((x) => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); const dt = new DataTransfer(); f.forEach((x) => dt.items.add(x)); addImages(dt.files); } }} />
           {ai.busy ? <IconBtn icon="stop" label="Stop" onClick={() => { stop(); stopAgent(); }} tone="danger" /> : null}
