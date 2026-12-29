@@ -9,10 +9,11 @@ import { checkpoint, createFromTemplate, exportZip, flushSave, newFile, openFile
 import { rank } from '@/lib/core/fuzzy';
 import { keysOf } from '@/lib/core/shortcuts';
 import { THEMES } from '@/lib/core/themes';
-import { TEMPLATES } from '@/lib/templates/bundle.generated';
+import { TEMPLATE_LIST } from '@/lib/templates/list.generated';
 import { isBin } from '@/lib/core/paths';
 import { systemForPath } from '@/lib/emu/systems';
 import { isTune, openTune } from '@/lib/tune/studio';
+import { AIPane, once } from './parts';
 
 interface Cmd { id: string; group: string; label: string; keywords?: string; hint?: string; icon: string; run(): void }
 const RECENT = 'pf.palette.recent';
@@ -51,7 +52,7 @@ function commands(query: string): Cmd[] {
     if (rom) out.push({ id: 'romlab', group: 'Actions', label: 'Open ROM Lab', keywords: 'mod rom hex palette text cheats', hint: rom, icon: 'rom', run: () => set({ view: 'preview', sheet: 'romlab', romlab: rom }) });
   }
   out.push({ id: 'shortcuts', group: 'Actions', label: 'Keyboard shortcuts', keywords: 'keys hotkeys help', hint: '?', icon: 'key', run: () => set({ sheet: 'shortcuts' }) });
-  out.push({ id: 'ask-ai', group: 'AI', label: query.trim() ? 'Ask the AI: “' + query.trim().slice(0, 60) + '”' : 'Ask the AI…', keywords: 'ai chat prompt build change mod', hint: MOD + 'I', icon: 'spark', run: () => { setView('ai'); setTimeout(() => window.dispatchEvent(new CustomEvent('pf-ai-draft', { detail: query.trim() })), 40); } });
+  out.push({ id: 'ask-ai', group: 'AI', label: query.trim() ? 'Ask the AI: “' + query.trim().slice(0, 60) + '”' : 'Ask the AI…', keywords: 'ai chat prompt build change mod', hint: MOD + 'I', icon: 'spark', run: () => { setView('ai'); once(AIPane, () => window.dispatchEvent(new CustomEvent('pf-ai-draft', { detail: query.trim() }))); } });
   out.push({ id: 'surprise', group: 'Create', label: 'Surprise me with an idea', keywords: 'random idea inspiration dice roll prompt', icon: 'dice', run: () => { setView('projects'); setTimeout(() => window.dispatchEvent(new CustomEvent('pf-idea', { detail: rollIdea() })), 40); } });
   out.push({ id: 'console-game', group: 'Create', label: 'New console game', keywords: 'snes genesis nes gba playstation n64 game boy rom homebrew example starter', icon: 'rom', run: () => set({ sheet: 'starters' }) });
   out.push({ id: 'port-html', group: 'Create', label: 'Game to HTML file', keywords: 'port rom export single file emulator offline convert', icon: 'download', run: () => set({ sheet: 'port' }) });
@@ -71,7 +72,7 @@ function commands(query: string): Cmd[] {
     out.push({ id: 'file:' + f, group: 'Files', label: f, keywords: '', hint: f === s.file ? 'open' : isBin(p.files[f]) ? 'binary' : '', icon: isBin(p.files[f]) ? (systemForPath(f) ? 'rom' : 'image') : 'code', run: () => (isTune(f) ? openTune(f) : openFile(f, 'code')) });
   }
   for (const m of s.projects.slice(0, 30)) if (m.id !== p?.id) out.push({ id: 'project:' + m.id, group: 'Projects', label: m.name, keywords: 'open switch project', icon: 'projects', run: () => { openProject(m.id, 'code'); } });
-  for (const t of TEMPLATES) out.push({ id: 'tpl:' + t.id, group: 'New from template', label: t.name, keywords: (t.tags || []).join(' ') + ' new create template', icon: 'plus', run: () => { createFromTemplate(t.id); } });
+  for (const t of TEMPLATE_LIST) out.push({ id: 'tpl:' + t.id, group: 'New from template', label: t.name, keywords: (t.tags || []).join(' ') + ' new create template', icon: 'plus', run: () => { createFromTemplate(t.id); } });
   for (const t of THEMES) out.push({ id: 'theme:' + t.id, group: 'Theme', label: 'Theme: ' + t.name, keywords: t.scheme + ' colour color look', hint: s.prefs.theme === t.id ? 'current' : '', icon: 'sun', run: () => setPrefs({ theme: t.id }) });
   return out;
 }

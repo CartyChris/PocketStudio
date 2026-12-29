@@ -117,7 +117,7 @@ export const isEmpty = (t: Tune): boolean => t.patterns.every((p) => p.tracks.ev
 export const patternName = (i: number): string => (i < 26 ? String.fromCharCode(65 + i) : 'P' + (i + 1));
 
 /* ----- files ----- */
-export const TUNE_FILE = /\.tune\.json$/i;
+export { TUNE_FILE } from './file';
 export const saveTune = (t: Tune): string => {
   // One line a channel keeps the file short and its changes readable in History.
   const p = t.patterns.map((x) => `    {"len":${x.len},"tracks":[\n${x.tracks.map((n) => '      ' + JSON.stringify(n.map((k) => [k.s, k.n, k.l, k.v]))).join(',\n')}\n    ]}`).join(',\n');

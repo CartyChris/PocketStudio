@@ -17,3 +17,6 @@ jobs:
       - run: npm run build
         env: { PF_INSTALL_RUST: '0' }
       - run: npm test
+      # What the first screen loads. Reports only until PF_FIRST_KB is set to a number of kilobytes.
+      - run: node tests/audit/size.mjs
+        env: { PF_FIRST_KB: '${{ vars.PF_FIRST_KB || 0 }}' }

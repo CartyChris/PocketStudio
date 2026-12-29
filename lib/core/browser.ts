@@ -22,6 +22,12 @@ export async function keepProjects(o: { ua: string; installed: boolean; told: bo
   if (!(await o.persist().catch(() => false)) && engine === 'webkit' && !o.installed && !o.told) o.tell();
 }
 
+/** Whether to leave out downloads nobody asked for yet: the person saves data, or the connection is slow. Only Chromium tells. */
+export function thrifty(nav: object = navigator): boolean {
+  const c = (nav as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  return !!c && (c.saveData === true || /^(slow-2g|2g|3g)$/.test(c.effectiveType || ''));
+}
+
 /** Whether the preview can show the page of another server (a dev server in the cloud computer). The studio is cross-origin
     isolated, and then a browser refuses such pages unless its frames can load "credentialless"; Firefox has no such frames.
     `frame` is HTMLIFrameElement.prototype. */

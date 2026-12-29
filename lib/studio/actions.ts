@@ -11,14 +11,19 @@ import { detectTarget } from '../preview/runtimes';
 import { addLogs, type LogEntry } from '../preview/logs';
 import { loadCore } from '../wasm/patch';
 import { finishOAuth } from '../ai/openrouter';
-import { houseInfo, modelsFor, liveDefault } from '../ai/client';
+import { houseInfo } from '../ai/house';
 import { readyProviders } from '../ai/keys';
 import { kindOf } from '../core/home';
 import { providerById, type ProviderId } from '../ai/providers';
-import { TEMPLATES, type TemplateDef } from '../templates/bundle.generated';
+import type { TemplateDef } from '../templates/bundle.generated';
 import { addFiles, download, fetchRepo, readZip, repoFolder, zipProject, type Incoming } from '../import/archive';
 import { bus, get, set, type DialogReq, type Meta, type View } from './state';
 import { forgetProjects } from './workspace';
+import { loadBackupTimes } from './backup-times';
+
+/* Fetched when first used. Every caller goes through these, so what was fetched once is also there without a connection. */
+export const loadAgent = () => import('./agent');
+export const loadTemplates = () => import('../templates/bundle.generated');
 
 /* ----- toasts and dialogs ----- */
 let toastId = 0;
@@ -43,14 +48,15 @@ export async function confirm(title: string, message: string, ok = 'OK', danger 
 /* ----- prefs, theme, view ----- */
 /** A sensible first model for a provider: the built-in AI prefers a strong free coding model. */
 export async function defaultModel(id: ProviderId): Promise<string> {
+  if (id !== 'house' && id !== 'anthropic' && id !== 'openai') return providerById(id)?.defaultModel || DEFAULT_MODEL;
+  const { modelsFor, liveDefault } = await import('../ai/client');
   if (id === 'house') {
     const h = await houseInfo();
     if (h.models[0]) return h.models[0];
     const free = (await modelsFor('house').catch(() => [])).map((m) => m.id).filter((m) => m.endsWith(':free'));
     return free.find((m) => /qwen.*coder|gpt-oss-120b|deepseek|kimi|glm|llama-3\.3-70b/i.test(m)) || free[0] || 'cognitivecomputations/dolphin-mistral-24b-venice-edition:free';
   }
-  if (id === 'anthropic' || id === 'openai') return liveDefault(id);
-  return providerById(id)?.defaultModel || DEFAULT_MODEL;
+  return liveDefault(id);
 }
 const DEFAULT_MODEL = '~anthropic/claude-sonnet-latest';
 
@@ -94,7 +100,7 @@ export async function init(): Promise<void> {
   applyTheme(themeById(prefs.theme), prefs.accent);
   applyRootPrefs(prefs);
   set({ prefs, isolated: typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated });
-  void import('./backup').then((m) => m.loadBackupTimes()).catch(() => {});
+  loadBackupTimes();
   Store.onOther = heard;
   Store.holds = () => { const p = get().project; return p ? [p.files] : []; };
   const mode = await Store.init();
@@ -197,8 +203,13 @@ export async function templateFiles(t: TemplateDef): Promise<FileMap> {
   }
   return files;
 }
+let opening = false;
 export async function createFromTemplate(id: string, name?: string): Promise<void> {
-  const t = TEMPLATES.find((x) => x.id === id);
+  if (opening) return;                                       // a second tap while the files are on their way
+  opening = true; const slow = setTimeout(() => toast('Getting the template…'), 500), all = await loadTemplates().catch(() => null);
+  opening = false; clearTimeout(slow);
+  if (!all) { toast('The templates could not be loaded. Check the connection and try again.', 'bad'); return; }
+  const t = all.TEMPLATES.find((x) => x.id === id);
   if (!t) return;
   const files = await templateFiles(t).catch((e) => { toast('Could not create the project: ' + explain(e), 'bad'); return null; });
   const p = files && await createProject(name || t.name, files, t.name, id === 'blank' ? 'code' : 'preview');

@@ -1,8 +1,6 @@
 'use client';
 import { ARTIFACT, vendorBase } from '@/lib/core/env';
-import { pyodideFiles } from '@/lib/preview/pyfiles';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { marked } from 'marked';
 import './PreviewTools.css';
 import { PreviewConsole } from './PreviewConsole';
 import { PerfStrip, RecordingPill, ScreenBar, saveBlob } from './PreviewBars';
@@ -11,12 +9,11 @@ import { didYouMean } from '@/lib/preview/logs';
 import { deviceSize, fitScale } from '@/lib/preview/devices';
 import { makeThumb, saveThumb } from '@/lib/preview/thumbs';
 import { Icon } from './icons';
-import { PlaytestPanel } from './PlaytestPanel';
-import { SafetyPanel } from './SafetyPanel';
+import { PlaytestPanel, SafetyPanel } from './parts';
 import { IconBtn, Menu } from './ui';
 import { bus, get, set, useS } from '@/lib/studio/state';
 import { clearLogs, markDirty, pushLog, pushLogs, replaceFiles, setPrefs, toast, flushSave, safeName } from '@/lib/studio/actions';
-import { PreviewHost } from '@/lib/preview/host';
+import { PreviewHost, loadAssemble } from '@/lib/preview/host';
 import { detectTarget, messagePage } from '@/lib/preview/runtimes';
 import { extOf, isBin, sortPaths, type FileMap } from '@/lib/core/paths';
 import { canFrameOthers } from '@/lib/core/browser';
@@ -24,10 +21,13 @@ import { Store, uid, type Project } from '@/lib/core/store';
 import { engine as patchEngine, engineName } from '@/lib/wasm/patch';
 import { PATCH_EXT, SYSTEMS, byId, isGameFile, systemForPath } from '@/lib/emu/systems';
 import { POCKET, localCores, pocketFor, prepareGame, type EmuSettings } from '@/lib/emu/prepare';
-import { emulatorHtml } from '@/lib/emu/page';
 import { findMod, withChanges } from '@/lib/emu/mods';
-import { locatePicked } from '@/lib/ai/protocol';
 import { COMPILER_MB, compilerMB, systemName } from '@/lib/studio/starters';
+
+/* Fetched for the first run. `loadPreview` gets it all ahead of time, for a studio without a connection. */
+const loadMarkdown = () => import('marked'), loadEmulatorPage = () => import('@/lib/emu/page');
+const LOST = 'A part of the studio could not be loaded. Check the connection and press Run again.';
+export const loadPreview = () => Promise.all([loadAssemble(), loadMarkdown(), loadEmulatorPage()]);
 
 let brotli: Promise<(b: Uint8Array) => Uint8Array> | null = null;
 async function decompress(bytes: Uint8Array, kind: 'br' | 'gz'): Promise<Uint8Array> {
@@ -123,10 +123,11 @@ export function PreviewPane() {
         set({ project: { ...p } }); markDirty(); if (same) ran.rev = get().rev;
         toast((kind === 'state' ? 'Save state' : 'In-game save') + ' stored in ' + path + '.', 'ok');
       },
-      onPick: (p) => {
+      onPick: async (p) => {
         set({ picking: false });
         if (!p) return;
-        const at = locatePicked(get().project?.files || {}, p);
+        const id = get().project?.id, at = await import('@/lib/ai/protocol').then((m) => m.locatePicked(get().project?.files || {}, p), () => ({}));
+        if (get().project?.id !== id) return;
         set({ picked: { ...p, ...at }, view: 'ai' });
         toast('Element selected. Describe the change.', 'ok');
       }
@@ -252,7 +253,7 @@ export function PreviewPane() {
         download(new Blob([out.html], { type: 'text/html' }), safeName(p.name) + '.html');
         toast(out.note, 'ok'); return;
       }
-      const { assemble } = await import('@/lib/preview/assemble');
+      const [{ assemble }, { marked }] = await Promise.all([loadAssemble(), loadMarkdown()]);
       const { buildExport } = await import('@/lib/preview/exporter');
       const r = await assemble({ files: p.files, page: get().page || undefined, mode: 'export', vendor: vendorBase(), getBlob: (id) => Store.getBlob(id), renderMarkdown: (m) => marked.parse(m) as string, decompress });
       const out = await buildExport(r, p.name);
@@ -321,19 +322,21 @@ export function PreviewPane() {
           emuHtml = out!.html; files = {}; info('Playing on PocketCore (' + out!.system.name + ').');
         } catch (e) { emuHtml = messagePage('The game did not start', (e as Error).message); pushLog({ level: 'error', text: (e as Error).message, loc: null, at: Date.now() }); }
       }
-      else { files = prep.files; extra = new Map([...built, ...prep.blobs]); emuHtml = emulatorHtml(prep.page!); }
+      else { files = prep.files; extra = new Map([...built, ...prep.blobs]); const page = prep.page!; emuHtml = await loadEmulatorPage().then((m) => m.emulatorHtml(page), () => messagePage('The game did not start', LOST)); if (old()) return; }
     }
     if (ARTIFACT && target.kind === 'python') {
+      const { pyodideFiles } = await import('@/lib/preview/pyfiles');
       const py = await pyodideFiles(vendorBase());
       files = { ...files, ...py.files };
       py.blobs.forEach((b, id) => extra.set(id, b));
     }
-    if (old()) return;
+    const md = await loadMarkdown().catch(() => null); if (old()) return;
+    if (!md) { buildFailed = true; pushLog({ level: 'error', text: LOST, loc: null, at: Date.now() }); set({ status: 'Build failed', consoleOpen: true }); return; }
     if (target.kind === 'server') setNotice('This project needs a server. Start it from the Terminal tab ("Run dev server").');
     await host.run({
       files, target, kv: p.kv, vendor: vendorBase(), emuHtml, guard: get().prefs.loopGuard,
       getBlob: (id) => (extra.has(id) ? Promise.resolve(extra.get(id)!) : Store.getBlob(id)),
-      renderMarkdown: (m) => marked.parse(m) as string, decompress
+      renderMarkdown: (m) => md.marked.parse(m) as string, decompress
     }, p.id);
   }
 }
@@ -408,7 +411,7 @@ function EmuBar({ path, onRun, onCheck, onPort }: { path: string; onRun(): void;
       {mod || patch ? <button type="button" className="btn small" onClick={onCheck}><Icon name="check" size={16} />Safety check</button> : null}
       {hasState ? <label className="inline check"><input type="checkbox" checked={st.resume !== false} onChange={(e) => save({ resume: e.target.checked })} />Resume</label> : null}
       <button type="button" className="btn small" onClick={onPort}><Icon name="code" size={16} />HTML</button>
-      <button type="button" className="btn small accent" onClick={() => set({ sheet: 'romlab', romlab: path })}><Icon name="wand" size={16} />ROM Lab</button>
+      <button type="button" className="btn small accent" data-later="rom" onClick={() => set({ sheet: 'romlab', romlab: path })}><Icon name="wand" size={16} />ROM Lab</button>
     </div>
     {/* Safari has no credentialless isolation, so no threads: without this line these games would only show an error in the console. */}
     {sys?.threads && !isolated ? <p className="note warn">{sys.name} games need threads, which are off here. They run on the PocketStudio site in Chrome, Edge or Firefox on a computer.</p> : null}

@@ -4,7 +4,7 @@
 
    Like frame.ts, both functions are serialised with toString(): no imports, nothing from module scope. */
 
-export const IDB_PREFIX = '@idb/';
+export { IDB_PREFIX } from './marks';
 
 /** @param w the page's window (a fake one in the unit tests) @param post sends a message to the studio */
 export function pfStandins(cfg: any, w: any, post: (msg: any) => void): Record<string, string> {

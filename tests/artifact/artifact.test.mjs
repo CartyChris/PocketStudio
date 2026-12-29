@@ -68,7 +68,7 @@ test('boots under the artifact rules, fills the screen, self-check passes, termi
   // The viewer does not open an artifact's own files in a tab: licence texts are shown in the page.
   await page.click('.pane-settings a:text-is("mgba")'); assert.match(await page.locator('.licence pre').innerText(), /Mozilla Public License/); await page.click('.licence button'); assert.equal(await page.locator('.licence').count(), 0);
   assert.equal(await page.locator('.forge-mic').count(), 0, 'no microphone button where the microphone is never allowed');
-  await page.click('.nav-btn:has-text("Terminal")');
+  await page.click('.nav-btn:has-text("Terminal")'); await page.waitForSelector('.pane-terminal h2');
   assert.match(await page.locator('.pane-terminal').innerText(), /not part of the Claude artifact version/);
   assert.deepEqual(errors, []);
   await page.context().close();

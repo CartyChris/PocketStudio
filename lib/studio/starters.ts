@@ -2,7 +2,7 @@
 // People start from them in the gallery; the AI agent lists, reads and copies them.
 import { ARTIFACT, vendorBase } from '../core/env';
 import { packedFetch } from '../forge/kit-host';
-import { FORGE_SYSTEMS } from '../forge/index';
+import { FORGE_SYSTEMS } from '../forge/systems';
 
 export interface StarterGame { id: string; title: string; about: string; /** One plain sentence for people. */ blurb?: string; mechanics: string[]; techniques: string[]; shot?: string; fileCount?: number }
 export interface StarterSystem { system: string; games: StarterGame[] }

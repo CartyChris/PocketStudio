@@ -32,7 +32,7 @@ export function packLink(name: string, files: Item[], deflate: Deflate): string 
   return 's=1.' + b64(out).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-export const isShareHash = (hash: string): boolean => /^#?s=\d+\./.test(hash);
+export { isShareHash } from './hash';
 
 const DAMAGED = 'This link is damaged or was cut short. Ask for it again, or for a ZIP file.';
 const NOT_OURS = 'This link does not hold a project PocketStudio can open.';

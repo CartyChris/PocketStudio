@@ -10,10 +10,9 @@ import { DetailsSheet, MakeSection, ProjectCard, TemplateSection, Welcome, type 
 import { TrashRow } from './Safekeeping';
 import { Sheet, Switch } from './ui';
 import { set, useS } from '@/lib/studio/state';
-import { safeToLeave, importRepos, importZipFile, newProjectFromIncoming, toast } from '@/lib/studio/actions';
+import { safeToLeave, importRepos, importZipFile, loadAgent, newProjectFromIncoming, toast } from '@/lib/studio/actions';
 import { FIRST, HOME_KEY, SORTS, TOOLS_FROM, arrange, cleanHome, kindName, kindsIn, togglePin, type HomePrefs, type Kind, type Sort } from '@/lib/core/home';
 import { fromFileList, repoList } from '@/lib/import/archive';
-import { askAI } from '@/lib/studio/agent';
 import { rollIdea } from '@/lib/core/ideas';
 import { ARTIFACT } from '@/lib/core/env';
 
@@ -44,7 +43,7 @@ export function ProjectsPane() {
   const [rolling, setRolling] = useState(false);
   const [listening, setListening] = useState(false);
   const [canTalk, setCanTalk] = useState(false);
-  const rec = useRef<Rec | null>(null);
+  const rec = useRef<Rec | null>(null), asking = useRef(false);
   useEffect(() => { setCanTalk(!ARTIFACT && !!speechCtor()); }, []);           // Claude's viewer never allows the microphone
   // The idea box grows with its text (rolled ideas and dictation are often three lines), up to a cap.
   useEffect(() => { const t = ideaBox.current; if (!t) return; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 220) + 'px'; }, [idea, some]);
@@ -77,12 +76,14 @@ export function ProjectsPane() {
 
   async function forge() {
     const text = idea.trim();
-    if (!text) return;
+    if (!text || asking.current) return;
     if (!connected) { set({ view: 'ai' }); toast('Pick an AI first (free options included). Your idea is kept in the box.'); return; }
+    asking.current = true; const ai = await loadAgent().catch(() => null); asking.current = false;      // a second tap while it loads starts nothing twice
+    if (!ai) { toast('The AI part of the studio could not be loaded. Check the connection and try again.', 'bad'); return; }
     if (!(await safeToLeave())) return;
     set({ project: null, file: null, view: 'ai' });
     setIdea('');
-    await askAI(text);
+    await ai.askAI(text);
   }
   async function fromFiles(fl: FileList | null) {
     if (!fl?.length) return;

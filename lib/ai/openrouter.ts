@@ -3,8 +3,8 @@
    fallback for networks that block openrouter.ai from the browser. */
 import type { Model } from './models';
 import { getKey as keyOf, setKey as storeKey } from './keys';
-import { chat, modelsFor, AIError, type Msg, type Part, type StreamHandlers } from './client';
-export { AIError, type Msg, type Part, type StreamHandlers };
+import type { Msg, Part, StreamHandlers } from './client';
+export type { Msg, Part, StreamHandlers };
 
 const PKCE = 'pforge.or.pkce';
 const API = 'https://openrouter.ai/api/v1';
@@ -47,9 +47,9 @@ export async function finishOAuth(): Promise<{ ok: boolean; error?: string } | n
 }
 
 /** Back-compat wrappers: OpenRouter through the shared multi-provider client. */
-export const listModels = (): Promise<Model[]> => modelsFor('openrouter');
-export function streamChat(model: string, messages: Msg[], h: StreamHandlers, signal: AbortSignal, opts: { maxTokens?: number } = {}): Promise<string> {
-  return chat('openrouter', model, messages, h, signal, opts);
+export const listModels = async (): Promise<Model[]> => (await import('./client')).modelsFor('openrouter');
+export async function streamChat(model: string, messages: Msg[], h: StreamHandlers, signal: AbortSignal, opts: { maxTokens?: number } = {}): Promise<string> {
+  return (await import('./client')).chat('openrouter', model, messages, h, signal, opts);
 }
 
 /** Key status: credits and limits (shown in Settings). */

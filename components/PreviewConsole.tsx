@@ -4,7 +4,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSPr
 import { Icon } from './icons';
 import { ARTIFACT } from '@/lib/core/env';
 import { bus, useS } from '@/lib/studio/state';
-import { clearLogs, pushLog, reveal, setView, toast } from '@/lib/studio/actions';
+import { clearLogs, loadAgent, pushLog, reveal, setView, toast } from '@/lib/studio/actions';
 import { copyLogs, countLogs, nodeText, shownLogs, sizeText, timeText, type Filter, type LogEntry, type LogNode, type NetEntry } from '@/lib/preview/logs';
 import { useFeed } from '@/lib/preview/feed';
 
@@ -54,7 +54,7 @@ export function PreviewConsole() {
           <button type="button" aria-pressed={tab === 'net'} onClick={() => setTab('net')}>Network{netN ? <span className={'cv-count' + (netBad ? ' bad' : '')}>{netBad ? netBad + ' failed' : netN}</span> : null}</button>
         </div>
         <div className="grow" />
-        {errors ? <button type="button" className="btn small accent" onClick={() => { setView('ai'); import('@/lib/studio/agent').then((m) => m.askAI('', { fix: true })); }}><Icon name="spark" size={16} />Fix {errors} error{errors > 1 ? 's' : ''} with AI</button> : null}
+        {errors ? <button type="button" className="btn small accent" onClick={() => { setView('ai'); loadAgent().then((m) => m.askAI('', { fix: true })); }}><Icon name="spark" size={16} />Fix {errors} error{errors > 1 ? 's' : ''} with AI</button> : null}
       </div>
       {tab === 'console' ? <Logs /> : <Net />}
     </div>

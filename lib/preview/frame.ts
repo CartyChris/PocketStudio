@@ -11,8 +11,7 @@
    These functions are serialised with Function.prototype.toString, so they
    must be self-contained: no imports, no closures over module scope. */
 
-export const BRIDGE_MARK = 'pf-bridge-v3';
-export const LOADER_MARK = 'pf-loader-v3';
+export { BRIDGE_MARK, LOADER_MARK } from './marks';
 
 /** The loader document assigned to iframe.srcdoc. */
 export function loaderHtml(): string {

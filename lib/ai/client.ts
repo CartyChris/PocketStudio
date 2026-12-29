@@ -9,8 +9,10 @@ import { sseLines, thinkSplitter } from './stream';
 import { priced, readUsage, type Usage } from './usage';
 import { getBase, getKey } from './keys';
 import { slim } from './models';
+import { houseInfo } from './house';
 import { ARTIFACT } from '../core/env';
 
+export { houseInfo, type HouseInfo } from './house';
 export type Part = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
 export interface Msg { role: 'system' | 'user' | 'assistant'; content: string | Part[]; /** The conversation up to here stays the same in later requests, so it may be cached. */ cache?: boolean }
 export interface StreamHandlers { onText(t: string): void; onReasoning?(t: string): void; onMeta?(m: { model?: string; usage?: Usage; finish?: string }): void }
@@ -231,16 +233,6 @@ async function claudeChat(model: string, messages: Msg[], h: StreamHandlers, sig
     if (err?.code === 'cancelled' || signal.aborted) throw new DOMException('Stopped', 'AbortError');
     throw new AIError(SAMPLE_ERRORS[err?.code || ''] || 'Claude could not answer (' + (err?.code || err?.message || 'unknown error') + ').', err?.code === 'rate_limited' ? 429 : /^(upstream_error|queue_overflow|empty_completion)$/.test(err?.code || '') ? 500 : -1, err?.code === 'refused' ? { code: 'refused' } : {});
   }
-}
-
-export interface HouseInfo { enabled: boolean; provider: ProviderId; models: string[]; anyFree: boolean; needsCode: boolean; label: string; limit: number }
-let house: Promise<HouseInfo> | null = null;
-/** The site's built-in AI, if the deployer turned it on (PF_FREE_AI_KEY). */
-export function houseInfo(): Promise<HouseInfo> {
-  if (ARTIFACT) return Promise.resolve({ enabled: false, provider: 'openrouter' as ProviderId, models: [], anyFree: false, needsCode: false, label: '', limit: 0 });
-  house ||= fetch('/api/ai/house').then((r) => (r.ok ? r.json() : { enabled: false })).catch(() => ({ enabled: false }))
-    .then((j: Partial<HouseInfo>) => ({ enabled: !!j.enabled, provider: (j.provider || 'openrouter') as ProviderId, models: Array.isArray(j.models) ? j.models : [], anyFree: !!j.anyFree, needsCode: !!j.needsCode, label: j.label || '', limit: Number(j.limit) || 0 }));
-  return house;
 }
 
 const cache = new Map<string, ModelInfo[]>();
