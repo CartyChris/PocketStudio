@@ -48,7 +48,7 @@ async function runWeb(page) {
   await nav(page, 'Preview');
   const boom = frame(page).locator('#boom');
   if (!await boom.isVisible()) await page.click('.pane-preview .run');   // still running from an earlier step otherwise
-  await boom.waitFor({ timeout: 20000 });
+  await frame(page).locator('#status:has-text("Showing")').waitFor({ timeout: 20000 });      // the button is in the page before its script is
 }
 /** Opens a sheet from its card on the projects screen and takes its picture once `inside` shows. */
 const sheet = (card, title, inside) => async (page, snap) => {
@@ -143,7 +143,7 @@ const SCREENS = [
   }],
   ['trash', async (page, snap) => {
     await create(page, 'Blank page'); await nav(page, 'Projects');
-    await page.click('.plist [aria-label^="Actions for Blank page"]'); await page.click('.menu button:has-text("Delete")');
+    await page.click('.pcard [aria-label^="Actions for Blank page"]'); await page.click('.menu button:has-text("Delete")');
     await page.click('.safe-row'); await page.waitForSelector('.sheet[aria-label="Recently deleted"]'); await snap();
   }],
   ['preview-tools', async (page, snap) => {
@@ -202,7 +202,7 @@ function measure({ w, h, touch }) {
     for (let top = document.elementFromPoint(x, y); top && !top.contains(el) && !el.contains(top); top = top.parentElement) if (getComputedStyle(top).position === 'fixed') { add('covered', el, 'by ' + say(top)); break; }
   }
   // Two controls on top of each other (one inside the other is fine: a button in a chip).
-  seen.forEach(([a, p], i) => { for (const [b, q] of seen.slice(i + 1)) if (!a.contains(b) && !b.contains(a) && Math.min(p.right, q.right) - Math.max(p.left, q.left) > 3 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 3) add('overlap', a, 'with ' + say(b)); });
+  seen.forEach(([a, p], i) => { for (const [b, q] of seen.slice(i + 1)) if (!(a.matches('.prow') && a.parentElement === b.closest('.pcard')) /* a project card is one big button; its text keeps clear of the menu in its corner */ && !a.contains(b) && !b.contains(a) && Math.min(p.right, q.right) - Math.max(p.left, q.left) > 3 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 3) add('overlap', a, 'with ' + say(b)); });
   for (const el of scope.querySelectorAll('*')) {
     if (el.scrollWidth <= el.clientWidth + 1 || !el.clientWidth || el.matches('input, textarea, select')) continue;
     if (!el.matches('button') && ![...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) continue;

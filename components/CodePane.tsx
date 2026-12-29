@@ -70,9 +70,9 @@ export function CodePane() {
     (async () => {
       try {
         const h = want === 'monaco'
-          ? await (await import('@/lib/editor/monaco')).MonacoHost.create(host.current!, get().prefs, events)
+          ? await (await import('@/lib/editor/monaco')).MonacoHost.create(host.current!, get().prefs, events, () => !dead)
           : new (await import('@/lib/editor/codemirror')).CodeMirrorHost(host.current!, get().prefs, events);
-        if (dead) { h.dispose(); return; }
+        if (dead || !h) { h?.dispose(); return; }
         ed.current = h; setKind(want); setLoadErr('');
         const s = get(); if (s.file && typeof s.project?.files[s.file] === 'string') present(s.file, s.project!.files[s.file] as string);
         const to = early.current; early.current = null; if (to && to.path === s.file) setTimeout(() => ed.current?.reveal(to.line, to.col, to.len), 60);

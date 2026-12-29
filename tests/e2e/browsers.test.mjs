@@ -31,7 +31,8 @@ async function context(viewport, prefs = { aiAgent: false, warnLeave: false }) {
 async function open(ctx) {
   const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_|net::|NetworkError/.test(m.text())) page.errors.push(m.text()); });
+  // Safari's engine lists the viewport keys it does not know as errors; interactive-widget is for Chrome and Firefox on Android, others ignore it.
+  page.on('console', (m) => { if (m.type() === 'error' && !(ENGINE === 'webkit' && m.text() === 'Viewport argument key "interactive-widget" not recognized and ignored.') && !/Failed to load resource|ERR_|net::|NetworkError/.test(m.text())) page.errors.push(m.text()); });
   await page.goto(URL0); await page.waitForSelector('.forge-label', { state: 'attached' }); await page.waitForSelector('.splash', { state: 'detached' });
   return page;
 }
@@ -54,11 +55,15 @@ async function player(page, system, seconds = 120) {
   }
   assert.fail(system + ' never started: ' + await page.locator('.pane-preview').innerText().catch(() => ''));
 }
-/** Watches the picture of a running game until it has changed, and asks for more than a blank screen. */
+/** Watches the picture of a running game until it has changed, and asks for more than a blank screen. A title screen that
+    stands still is left with Start (Enter), as a person would. */
 async function moves(f, what) {
   const look = () => f.evaluate(() => { const p = window.PocketPlayer.machine.picture(), px = new Uint32Array(p.data.buffer, p.data.byteOffset, p.w * p.h); let h = 0; for (const v of px) h = (Math.imul(h, 31) + v) | 0; return { h, colours: new Set(px).size, frames: window.PocketPlayer.machine.frames }; });
   const first = await look(), seen = new Set([first.h]); let most = first.colours, last = first;
-  for (let i = 0; i < 80 && (seen.size < 2 || most < 3); i++) { await f.waitForTimeout(250); last = await look(); seen.add(last.h); most = Math.max(most, last.colours); }
+  for (let i = 0; i < 80 && (seen.size < 2 || most < 3); i++) {
+    await f.waitForTimeout(250); if (i % 16 === 8 && seen.size < 2) await f.evaluate(async () => { const key = (t) => dispatchEvent(new KeyboardEvent(t, { code: 'Enter', key: 'Enter', bubbles: true })); key('keydown'); await new Promise((r) => setTimeout(r, 300)); key('keyup'); });
+    last = await look(); seen.add(last.h); most = Math.max(most, last.colours);
+  }
   assert.ok(last.frames > first.frames, what + ' goes on: frame ' + last.frames); assert.ok(most >= 3, what + ' draws ' + most + ' colours'); assert.ok(seen.size > 1, what + ' draws a picture that changes');
 }
 

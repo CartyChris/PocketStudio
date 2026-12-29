@@ -5,13 +5,14 @@
 .splitter { display: none; }
 @media (min-width: 1000px) {
   .splitter { display: block; position: relative; z-index: 5; grid-column: 2; background: var(--border); cursor: col-resize; touch-action: none; outline: none; }
-  .split-third { grid-column: 4; }
+  .split-third { display: none; grid-column: 4; }
   .splitter::before { content: ''; position: absolute; inset: 0 -5px; }                       /* the part you can grab */
   .splitter::after { content: ''; position: absolute; top: 50%; left: 50%; width: 5px; height: 44px; margin: -22px 0 0 -2.5px; border-radius: 9px; background: var(--faint); opacity: 0; transition: opacity .12s; }
   .splitter:hover::after, .splitter.on::after, .splitter:focus-visible::after { opacity: 1; }
   .splitter.on, .splitter:focus-visible { background: var(--accent); }
   .splitter.on::after, .splitter:focus-visible::after { background: var(--accent); }
 }
+@media (min-width: 1700px) { .split-third { display: block; } }                               /* only where three panes fit, also in the moment a window shrinks */
 @media (min-width: 1000px) and (pointer: coarse) { .splitter::before { inset: 0 -14px; } .splitter::after { opacity: 1; } }
 html[data-drag] { cursor: col-resize; user-select: none; -webkit-user-select: none; }
 html[data-drag] iframe { pointer-events: none; }

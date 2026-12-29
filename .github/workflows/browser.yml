@@ -59,6 +59,9 @@ jobs:
         run: npx playwright install --with-deps ${{ matrix.browsers }}
       - if: matrix.setup
         run: ${{ matrix.setup }}
+      - if: matrix.name == 'firefox' || matrix.name == 'webkit'
+        run: node tests/probe.tmp.mjs
+        env: { BROWSER: '${{ matrix.browsers }}' }
       - run: ${{ matrix.run }}
         env: { BROWSER: '${{ matrix.browsers }}' }
       - if: always()

@@ -84,8 +84,8 @@ export function ProjectsPane() {
     setIdea('');
     await askAI(text);
   }
-  async function fromFiles(fl: FileList | null) {
-    if (!fl?.length) return;
+  async function fromFiles(list: FileList | null) {
+    const fl = Array.from(list || []); if (!fl.length) return;      // copy first: clearing the input empties its live FileList
     const incoming = await fromFileList(fl);
     await newProjectFromIncoming(fl.length === 1 ? fl[0].name.replace(/\.[^.]+$/, '') : 'Uploaded files', incoming, 'Upload');
   }

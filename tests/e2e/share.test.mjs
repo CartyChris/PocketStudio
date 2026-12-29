@@ -32,6 +32,7 @@ async function open(viewport, { url = URL0, prefs = { aiAgent: false } } = {}) {
 const blank = async (page) => { await page.click('.tpl:has-text("Blank page")'); await page.waitForSelector('.brand-name:has-text("Blank page")'); await page.click('.nav-btn:has-text("Code")'); await page.waitForSelector('.save-dot.saved'); };
 const share = async (page) => { await page.click('.top [aria-label="Share project"]'); await page.waitForSelector('[role="dialog"][aria-label="Share project"]'); };
 const fits = async (page, what) => {
+  await page.evaluate(() => Promise.all(document.querySelector('.sheet').getAnimations().map((a) => a.finished)));      // it slides in from below
   const r = await page.evaluate(() => { const s = document.querySelector('.sheet'), b = s.getBoundingClientRect(), y = s.querySelector('.sheet-body'); return { left: b.left, right: innerWidth - b.right, bottom: innerHeight - b.bottom, over: y.scrollWidth - y.clientWidth, page: document.documentElement.scrollWidth - innerWidth }; });
   assert.ok(r.left >= 0 && r.right >= 0 && r.bottom >= -1 && r.over <= 0 && r.page <= 0, what + ' fits: ' + JSON.stringify(r));
 };

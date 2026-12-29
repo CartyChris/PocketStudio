@@ -88,6 +88,7 @@ test('template -> preview runs -> edit in code -> persists across reload', async
 test('runtime error -> console -> jump to line, and the error bar', async () => {
   const { page, ctx } = await newPage();
   await page.click('.tpl:has-text("Multi-file site")');
+  await frame(page).locator('#status:has-text("Showing")').waitFor();      // the button is in the page before its script is
   await frame(page).locator('#boom').click();
   await page.click('.ibtn[aria-label="Console"]');
   const loc = page.locator('.console .loc').first();

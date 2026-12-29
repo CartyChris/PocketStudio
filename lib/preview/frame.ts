@@ -249,7 +249,7 @@ export function pfBridge(cfg: any, con: any, tools: any) {
     if (!a) return;
     var href = a.getAttribute('href') || '';
     if (/^javascript:/i.test(href)) return;
-    if (reverse[href]) return;                                   // blob link (downloads)
+    if (reverse[href] || a.hasAttribute('download') && /^(blob|data):/i.test(href)) return;   // a file of the project, or one the page made: saved, not opened
     e.preventDefault();
     if (href.charAt(0) === '#') {
       var id = decodeURIComponent(href.slice(1)), el = id ? (document.getElementById(id) || document.getElementsByName(id)[0]) : null;

@@ -148,8 +148,8 @@ export default function EngineLab() {
   const files: FileMap = project ? project.files : {};
   const info = useMemo(() => (project ? detectEngine(files, page || undefined) : null), [project, files, page]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function incoming(list: FileList | null) {
-    if (!list || !list.length) return;
+  async function incoming(picked: FileList | null) {
+    const list = Array.from(picked || []); if (!list.length) return;      // copy first: clearing the input empties its live FileList
     const inc = await fromFileList(list, true);
     await newProjectFromIncoming(list.length === 1 ? list[0].name.replace(/\.[^.]+$/, '') : 'Game build', inc, 'Upload');
   }

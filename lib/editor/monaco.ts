@@ -50,9 +50,9 @@ export class MonacoHost implements EditorHost {
   private hover: any = null;
   private quiet = false;
 
-  static async create(parent: HTMLElement, prefs: Prefs, ev: EditorEvents): Promise<MonacoHost> {
+  static async create(parent: HTMLElement, prefs: Prefs, ev: EditorEvents, /** Asked after the download: another editor may have taken the place by then. */ wanted: () => boolean): Promise<MonacoHost | null> {
     const monaco = await loadMonaco();
-    return new MonacoHost(monaco, parent, prefs, ev);
+    return wanted() ? new MonacoHost(monaco, parent, prefs, ev) : null;
   }
   private constructor(private m: any, parent: HTMLElement, private prefs: Prefs, private ev: EditorEvents) {
     this.refreshTheme();

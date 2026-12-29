@@ -47,7 +47,8 @@ const cutOff = (page) => page.evaluate(() => {
     let scrolls = false; for (let p = el.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowX) && p.scrollWidth > p.clientWidth + 1 && !p.classList.contains('scroll')) { scrolls = true; break; }
     if (scrolls) continue;
     if (r.left < -1 || r.right > innerWidth + 1) bad.push((el.getAttribute('aria-label') || el.className || el.tagName) + ' ' + Math.round(r.left) + '..' + Math.round(r.right));
-    const pane = el.closest('.pane')?.getBoundingClientRect(); if (pane && (r.right > pane.right + 1 || r.left < pane.left - 1)) bad.push('outside its pane: ' + (el.getAttribute('aria-label') || el.className));
+    const pane = el.closest('.scrim') ? null : el.closest('.pane')?.getBoundingClientRect();      // a sheet lies over the whole window, whichever pane opened it
+    if (pane && (r.right > pane.right + 1 || r.left < pane.left - 1)) bad.push('outside its pane: ' + (el.getAttribute('aria-label') || el.className));
   }
   return bad;
 });

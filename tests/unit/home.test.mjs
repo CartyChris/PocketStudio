@@ -69,8 +69,9 @@ test('covers repeat for the same project, differ between projects, and are mirro
 
 test('every template has a group, and the ready ideas open ones that need no download', () => {
   const by = Object.groupBy(templates, (id) => groupOf(tpl(id).tags));
-  assert.deepEqual(by.games, ['arcade', 'breakout', 'leveled', 'platformer']); assert.deepEqual(by.apps, ['blank', 'dashboard', 'react', 'react-native', 'todo']); assert.deepEqual(by.learn, ['modules', 'python', 'three', 'wasi']);
-  assert.equal(by.console.length, templates.length - 13); assert.equal(groupOf([]), 'apps');
+  assert.deepEqual(by.games, ['arcade', 'breakout', 'leveled', 'platformer', 'racer', 'roguelike', 'towers']); assert.deepEqual(by.apps, ['blank', 'budget', 'dashboard', 'react', 'react-native', 'slides', 'synth', 'todo']); assert.deepEqual(by.learn, ['modules', 'python', 'three', 'wasi']);
+  assert.equal(by.console.length, templates.length - 19); assert.equal(groupOf([]), 'apps');
+  const art = readFileSync(join(root, 'components', 'HomeArt.tsx'), 'utf8'); for (const id of templates) assert.ok(new RegExp("^  .*?'?\\b" + id + "'?: (<|machine)", 'm').test(art), id + ' has its own scene');
   for (const [idea, id] of [...READY, ['play a game', 'breakout']]) { assert.ok(templates.includes(id), idea); assert.ok(!/https?:\/\/(?!www\.w3\.org)|esm\.sh/.test(Object.values(filesOf(id)).filter((x) => typeof x === 'string').join('\n').replace(/README[\s\S]*/, '')), id + ' works offline'); }
 });
 
