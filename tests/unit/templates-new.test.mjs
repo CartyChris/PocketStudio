@@ -14,7 +14,7 @@ async function load(id, files) {
   await build({ stdin: { contents: files.map((f) => `export * from './templates/${id}/js/${f}.js';`).join('\n'), resolveDir: root, loader: 'js' }, bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'error' });
   return import(out);
 }
-const NEW = ['roguelike', 'budget', 'racer'];
+const NEW = ['roguelike', 'budget', 'racer', 'towers'];
 
 test('each new template is complete: card, page, files that exist, no outside address', () => {
   for (const id of NEW) {
@@ -187,4 +187,40 @@ test('Night Circuit: the ghost drives your best lap again', () => {
 test('Night Circuit: the light goes from day to night without a jump', () => {
   const sum = (t) => C.lightAt(t).sky[0].match(/\d+/g).reduce((a, b) => a + +b, 0); let last = sum(0); assert.ok(sum(0) > 300 && sum(1) < 60);
   for (let t = 0; t <= 1; t += .02) { assert.ok(Math.abs(sum(t) - last) < 40); last = sum(t); } assert.equal(C.lightAt(1).dark, .8); assert.equal(C.lightAt(9).dark, .8);
+});
+
+/* ----- Hold the Hill ----- */
+const H = await load('towers', ['config', 'game', 'view']);
+/** Follows a shopping list, "up" improves the weakest tower, and puts every tower on the free square that sees most of the path. */
+function hold(plan) {
+  const g = H.newGame(), sees = (x, y, r) => { let n = 0; for (let d = 0; d < H.PATH_LENGTH; d += .25) { const p = H.along(d); if ((p.x - x) ** 2 + (p.y - y) ** 2 <= r * r) n++; } return n; }; let i = 0;
+  const squares = []; for (let y = 0; y < H.GRID.h; y++) for (let x = 0; x < H.GRID.w; x++) if (!H.isPath(x, y)) squares.push([x, y]);
+  const best = Object.fromEntries(Object.keys(H.TOWERS).map((k) => [k, squares.map((s) => [...s, sees(...s, H.TOWERS[k].levels[0].range)]).sort((a, b) => b[2] - a[2])]));
+  const shop = () => { for (; plan.length && i < 400; i++) { const want = plan[i % plan.length]; if (want === 'up') { const t = g.towers.filter((o) => H.upgradePrice(o) !== null).sort((a, b) => a.level - b.level || H.upgradePrice(a) - H.upgradePrice(b))[0]; if (t && !H.upgrade(g, t)) return; } else { const s = best[want].find(([x, y]) => H.canBuild(g, x, y)); if (!s || !H.build(g, want, s[0], s[1])) return; } } };
+  while (g.phase === 'build') { shop(); H.startWave(g); for (let n = 0; g.phase === 'wave' && n < 60 * 400; n++) { H.step(g, 1 / 60); if (n % 60 === 0) shop(); } }
+  return g;
+}
+
+test('Hold the Hill: a mixed plan wins all ten waves; one kind of tower, or none, does not', () => {
+  const good = hold(['sling', 'sling', 'mortar', 'up', 'frost', 'up', 'lens', 'up', 'mortar', 'up', 'up', 'sling', 'up', 'lens', 'up', 'up']);
+  assert.equal(good.phase, 'won'); assert.equal(good.wave, H.WAVES.length); assert.ok(good.lives >= 5, good.lives + ' lives left');
+  for (const kind of Object.keys(H.TOWERS)) { const g = hold([kind]); assert.equal(g.phase, 'lost', 'only ' + kind); assert.ok(g.wave >= 5, 'only ' + kind + ' still holds a while'); }
+  assert.ok(hold([]).wave <= 3);
+});
+
+test('Hold the Hill: the path in the list is a real path, and every table entry works', () => {
+  H.PATH.slice(1).forEach(([x, y], i) => assert.ok(x === H.PATH[i][0] || y === H.PATH[i][1], 'corner ' + (i + 1) + ' is in line with the one before'));
+  assert.deepEqual([H.along(0).x, H.along(0).y], H.PATH[0]); assert.deepEqual([H.along(999).x, H.along(999).y], H.PATH.at(-1));
+  let last = H.along(0); for (let d = .1; d < H.PATH_LENGTH; d += .1) { const p = H.along(d); assert.ok(Math.hypot(p.x - last.x, p.y - last.y) < .15); last = p; }
+  for (const wave of H.WAVES) for (const [kind, n, gap, wait] of wave) assert.ok(H.FOES[kind] && n > 0 && gap > 0 && wait >= 0, kind);
+  for (const [k, t] of Object.entries(H.TOWERS)) { assert.equal(t.levels.length, 3); t.levels.slice(1).forEach((l, i) => assert.ok(l.damage > t.levels[i].damage && l.range > t.levels[i].range, k)); }
+});
+
+test('Hold the Hill: money, selling, and what each tower does', () => {
+  const g = H.newGame(); assert.equal(H.build(g, 'sling', 3, 1), null, 'not on the path'); assert.equal(H.build(g, 'lens', 4, 4) !== null, true); assert.equal(g.gold, H.START.gold - 120); assert.equal(H.build(g, 'lens', 3, 4), null, 'too dear'); assert.equal(H.build(g, 'sling', 4, 4), null, 'taken');
+  H.sell(g, g.towers[0]); assert.equal(g.gold, H.START.gold - 120 + 84); assert.equal(g.towers.length, 0);
+  const against = (kind, foe, level = 0) => { const q = H.newGame(); q.gold = 9999; const t = H.build(q, kind, 3, 2); while (t.level < level) H.upgrade(q, t); q.phase = 'wave'; q.wave = 1; q.foes = [0, .3].map((d, i) => ({ id: 500 + i, kind: foe, d: 3.5 + d, hp: 1000, max: 1000, slow: 0, ...H.along(3.5 + d) })); q.queue = [{ kind: 'walker', at: 1e9 }]; for (let i = 0; i < 90; i++) H.step(q, 1 / 60); return q.foes.map((f) => ({ lost: 1000 - f.hp, d: f.d })); };
+  const sling = against('sling', 'walker'), shell = against('sling', 'shell'); assert.ok(sling[1].lost > 0 && sling[0].lost === 0, 'the first one is the target'); assert.ok(shell[1].lost < sling[1].lost / 2, 'armour stops small stones');
+  const mortar = against('mortar', 'walker', 0); assert.ok(mortar[0].lost > 0 && mortar[1].lost > 0, 'the mortar hits both'); assert.ok(against('frost', 'walker')[0].d < sling[0].d - .3, 'frost slows'); assert.ok(against('lens', 'shell')[1].lost > shell[1].lost * 2, 'the lens melts armour');
+  assert.ok(H.strength(20) > H.strength(11) && H.strength(11) > H.strength(10)); assert.equal(H.waveList(11), H.WAVES[0]);
 });
