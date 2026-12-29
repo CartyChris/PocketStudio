@@ -119,7 +119,7 @@ export async function init(): Promise<void> {
   set({ boot: 'ready' });
   if (get().projects.length) protect();
   addEventListener('pagehide', () => {
-    const { project: p, save, conflict } = get(); if (!p || save === 'saved' || conflict) return;
+    const { project: p, save, conflict } = get(); if (!p || (save === 'saved' && !saving) || conflict) return;
     const was = p.updatedAt, busy = saving; void flushSave(); if (busy) p.updatedAt = Date.now();
     Store.leave(p, base.get(p.id) ?? 0, was);
   });

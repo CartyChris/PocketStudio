@@ -183,8 +183,9 @@ Faults found by tests:
 - Player: Shift+Tab got stuck in the menu, and without a graphics chip the game crawled. Level Studio, Sound Lab, Pixel Studio and the bars ran off the side at some widths.
 - IndexedDB connections that Safari drops were not opened again.
 - Going to another view while a template was on its way was undone when the project opened (since the faster start). tests/artifact failed on it in one of two runs.
+- A reload within seconds of the last edits could still lose them all: the browser can call off a closing page's writes to IndexedDB. The unsaved version now also goes to localStorage, which takes it in at once (up to 2 MB of text).
 
-State of the tests on GitHub at commit 7a3db2e: every job passes. Unit 472, and one more since (9 skipped in `check` for want of the Rust fixtures, none in `preview`), Firefox 26 of 26, WebKit 26 of 26, and the faster start's two browser tests. The React Native web test skips itself there, because react-native-web is not installed.
+State of the tests on GitHub at commit 7a3db2e: every job passes. Unit 472, and two more since (9 skipped in `check` for want of the Rust fixtures, none in `preview`), Firefox 26 of 26, WebKit 26 of 26, and the faster start's two browser tests. The React Native web test skips itself there, because react-native-web is not installed.
 
 Not verified:
 - The faster start in Firefox and Safari with a failed download or without a connection: tests/e2e/faststart.test.mjs runs in Chromium only.

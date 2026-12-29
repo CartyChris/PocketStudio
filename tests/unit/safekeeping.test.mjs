@@ -58,6 +58,22 @@ test('a page that closed before its save finished: its work comes back, and neve
   await t.put(edit(now, 'from another tab', 20), 5); t.leave(edit(now, 'mine', 19), 5, 13); await t.pickUp('a'); assert.equal((await t.get('a')).files['index.html'], 'from another tab');
   const kept = await t.snapshots('a'); assert.deepEqual(kept.map((s) => [s.label, s.files['index.html'], s.left]), [['Unsaved when the page closed', 'mine', undefined]]); assert.equal(left(), false); await t.pickUp('a'); await t.pickUp('nothing'); b.end();
 });
+test('a page that closes: its unsaved version is kept also when the browser calls off the write to the database', async () => {
+  const keep = new Map(), was = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { get length() { return keep.size; }, key: (i) => [...keep.keys()][i] ?? null, getItem: (k) => keep.get(k) ?? null, setItem: (k, v) => { keep.set(k, String(v)); }, removeItem: (k) => { keep.delete(k); } } });
+  const b = await browser(), t = await b.tab(), edit = (p, text, at) => ({ ...p, files: { 'index.html': text }, updatedAt: at }), calledOff = async () => { const { rows } = b.idb.stores.get('snapshots'); await until(() => rows.has('left-a')); rows.delete('left-a'); }, text = async () => (await t.get('a')).files['index.html'];
+  try {
+    const one = await t.put(proj('a'), null);
+    t.leave(edit(one, 'last words', 5), 1, 1); await calledOff(); await t.pickUp('a'); assert.equal(await text(), 'last words'); assert.equal(keep.size, 0);
+    await t.put(edit(one, 'from another tab', 9), 2); t.leave(edit(one, 'mine', 8), 2, 5); await calledOff(); await t.pickUp('a'); assert.equal(await text(), 'from another tab');
+    assert.deepEqual((await t.snapshots('a')).map((s) => [s.label, s.files['index.html'], s.left]), [['Unsaved when the page closed', 'mine', undefined]]); assert.equal(keep.size, 0);
+    await t.putBlob('pic', new Blob(['abc'])); t.leave({ ...edit(one, 'with a picture', 10), files: { 'index.html': 'with a picture', 'p.png': bin('pic') } }, 3, 9); await calledOff(); t.quit();
+    const next = await b.tab(); await next.gcBlobs(); assert.ok(await next.getBlob('pic'), 'clean-up at the start waits for it'); await next.pickUp('a'); assert.equal(await text(), 'with a picture');
+    t.leave(edit(one, 'x'.repeat(3e6), 12), 4, 10); assert.equal(keep.size, 0, 'too large for the small store'); await t.pickUp('a'); assert.equal((await text()).length, 3e6);
+    t.leave(edit(one, 'gone', 15), 5, 12); await t.purge(['a'], true); assert.equal(keep.size, 0, 'deleted for good means everywhere');
+    t.leave(proj('b'), 0, 0); assert.equal(keep.size, 1); await t.clearAll(); assert.equal(keep.size, 0);
+  } finally { b.end(); if (was) Object.defineProperty(globalThis, 'localStorage', was); else delete globalThis.localStorage; }
+});
 
 test('changes are saved after a pause, and at the latest after five seconds when they never pause', () => {
   assert.equal(S.saveIn(NOW, NOW), 600); assert.equal(S.saveIn(NOW, NOW + 4700), 300); assert.equal(S.saveIn(NOW, NOW + 9000), 0);

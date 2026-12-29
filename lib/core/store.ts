@@ -54,6 +54,14 @@ function shelve(d: IDBDatabase): void {
     the next use then says InvalidStateError, or "Connection to Indexed Database server lost". */
 const lost = (e: unknown): boolean => { const x = e as { name?: string; message?: string } | null; return x?.name === 'InvalidStateError' || /connection to indexed database server lost/i.test(x?.message || ''); };
 
+/** What a closing page could not save, by project. localStorage takes it in at once; a browser may call off a closing page's write to IndexedDB. */
+interface Left { p: Project; base: number; was: number }
+const LEFT = 'pforge.left.', LEFT_LABEL = 'Unsaved when the page closed';
+const readLeft = (id: string): Left | null => { try { const l = JSON.parse(localStorage.getItem(LEFT + id) || 'null') as Left | null; return l?.p?.id === id ? l : null; } catch { return null; } };
+/** The projects that have one. */
+const leftIds = (): string[] => { try { return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) || '').filter((k) => k.startsWith(LEFT)).map((k) => k.slice(LEFT.length)); } catch { return []; } };
+const dropLeft = (id: string): void => { try { localStorage.removeItem(LEFT + id); } catch { /* storage off */ } };
+
 export class StoreImpl {
   mode: StoreMode = 'checking';
   lastError = '';
@@ -183,27 +191,32 @@ export class StoreImpl {
       never finish. This only writes, next to the checkpoints, and nothing is overwritten; `pickUp` sorts it out when the project is opened again.
       `was` is the time of the version these changes were made on. */
   leave(p: Project, base: number, was: number): void {
-    if (this.mode !== 'idb' || !this.db || this.closed) return;
-    try { const t = this.db.transaction(['snapshots'], 'readwrite'); t.objectStore('snapshots').put({ id: 'left-' + p.id, projectId: p.id, at: p.updatedAt, label: 'Unsaved when the page closed', files: p.files, left: { p, base, was } }); t.commit?.(); }
+    if (this.mode !== 'idb' || this.closed) return;
+    const left: Left = { p, base, was };
+    try { const text = JSON.stringify(left); if (text.length < 2e6) localStorage.setItem(LEFT + p.id, text); } catch { /* full or off: the database may still make it */ }
+    if (!this.db) return;
+    try { const t = this.db.transaction(['snapshots'], 'readwrite'); t.objectStore('snapshots').put({ id: 'left-' + p.id, projectId: p.id, at: p.updatedAt, label: LEFT_LABEL, files: p.files, left }); t.commit?.(); }
     catch { /* the normal save is still trying */ }
   }
   /** Puts back what `leave` kept: into the project when nobody saved it since, else as a checkpoint in its History. */
   async pickUp(id: string): Promise<void> {
     if (this.mode !== 'idb') return;
+    const quick = readLeft(id);
     await this.tx(['projects', 'snapshots'], true, (t) => {
       const projects = t.objectStore('projects'), snaps = t.objectStore('snapshots'), key = 'left-' + id;
       snaps.get(key).onsuccess = (e) => {
-        const s = (e.target as IDBRequest<(Snapshot & { left: { p: Project; base: number; was: number } }) | undefined>).result; if (!s) return;
+        const s = (e.target as IDBRequest<(Snapshot & { left: Left }) | undefined>).result?.left, left = quick && (!s || quick.p.updatedAt >= s.p.updatedAt) ? quick : s; if (!left) return;
         projects.get(id).onsuccess = (e2) => {
-          const now = (e2.target as IDBRequest<Project | undefined>).result, { left, ...plain } = s;
+          const now = (e2.target as IDBRequest<Project | undefined>).result;
           if (now && now.updatedAt !== left.p.updatedAt) {                        // equal: the normal save made it after all
             if (!now.deletedAt && (revOf(now) === left.base || now.updatedAt === left.was)) projects.put({ ...left.p, rev: revOf(now) + 1 });
-            else snaps.put({ ...plain, id: uid() });
+            else snaps.put({ id: uid(), projectId: id, at: left.p.updatedAt, label: LEFT_LABEL, files: left.p.files });
           }
           snaps.delete(key);
         };
       };
     });
+    dropLeft(id);
   }
   /** Moves a project to Recently deleted. Its files and checkpoints stay. */
   async del(id: string, now = Date.now()): Promise<void> {
@@ -231,6 +244,7 @@ export class StoreImpl {
         if (p && (p.deletedAt || force)) { gone = p; this.mem.projects.delete(id); snaps.forEach((x) => this.mem.snapshots.delete(x.id)); }
       }
       if (!gone) continue;
+      dropLeft(id);
       // These files were saved with the project, so they no longer need the protection of files not saved yet.
       for (const files of [(gone as Project).files, ...snaps.map((x) => x.files)]) for (const e of Object.values(files)) if (isBin(e)) this.sessionBlobs.delete(e.id);
       this.tell({ type: 'purged', id, rev: revOf(gone) });
@@ -246,6 +260,7 @@ export class StoreImpl {
     if (this.mode === 'idb') await this.tx(['projects', 'blobs', 'snapshots'], true, (t) => { t.objectStore('projects').clear(); t.objectStore('blobs').clear(); t.objectStore('snapshots').clear(); });
     else { this.mem.projects.clear(); this.mem.blobs.clear(); this.mem.snapshots.clear(); }
     this.blobCache.clear();
+    leftIds().forEach(dropLeft);
     this.tell({ type: 'cleared' });
   }
 
@@ -290,7 +305,7 @@ export class StoreImpl {
     }
     // One transaction, so a save cannot slip in between looking and deleting.
     const sweep = (until: number) => this.tx<void>(['projects', 'snapshots', 'blobs'], true, (t) => {
-      const maps: FileMap[] = [], blobs = t.objectStore('blobs');
+      const maps: FileMap[] = leftIds().map((id) => readLeft(id)?.p.files || {}), blobs = t.objectStore('blobs');
       t.objectStore('projects').getAll().onsuccess = (e) => {
         ((e.target as IDBRequest<Project[]>).result || []).forEach((p) => maps.push(p.files));
         t.objectStore('snapshots').getAll().onsuccess = (e2) => {
