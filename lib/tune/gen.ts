@@ -48,7 +48,7 @@ interface Key { key: number; scale: ScaleId }
 function melody(r: Rand, k: Key, prog: number[], density: 0 | 1 | 2, up: number, home: boolean): Note[] {
   const full = chordScale(k.scale), out: Note[] = [], a = pick(r, RHYTHM[density]), b = pick(r, RHYTHM[density]), arch = pick(r, [[0, 2, 1, 0], [0, 1, 3, 1], [2, 3, 1, 0]]);
   const inChord = (d: number, c: number) => [0, 2, 4].includes((((d - c) % 7) + 7) % 7);
-  let pos = up + pick(r, [0, 2, 4]), first: number[] = [];
+  let pos = up + pick(r, [0, 2, 4]), first: number[] = [], same = 0;
   prog.forEach((c, bar) => {
     const last = bar === prog.length - 1, rhythm = last ? (home ? pick(r, [[4, 4, 8], [2, 2, 4, 8], [4, 12]]) : pick(r, [[4, 4, 8], [6, 2, 4, -4], [4, 4, 4, 4]])) : bar % 2 ? b : a;
     let at = 0; const shape: number[] = [], start = pos;
@@ -60,6 +60,9 @@ function melody(r: Rand, k: Key, prog: number[], density: 0 | 1 | 2, up: number,
         const centre = up + 2 + arch[bar % arch.length];
         if (Math.abs(want - centre) > 4) want += want > centre ? -2 : 2;
         if (strong) { const dir = r() < 0.5 ? 1 : -1; for (const o of [0, dir, -dir, 2 * dir]) if (inChord(want + o, c)) { want += o; break; } }
+        // Saying a note twice is fine; a third time, or often a second, it moves on, back towards the middle.
+        if (want === pos && (same > 0 || r() < 0.55)) { const way = pos > centre || (pos === centre && r() < 0.5) ? -1 : 1; want = pos + way; if (strong) while (!inChord(want, c)) want += way; }
+        same = want === pos ? same + 1 : 0;
         if (last && home && i === rhythm.length - 1) want = 7 * Math.round((want - 0.01) / 7);
         pos = Math.max(-3, Math.min(up + 9, want)); shape.push(pos - start);
         out.push({ s: bar * 16 + at, n: snap(fold(degree(pos, k.key, full, 62), 55, 91), k.key, k.scale), l: Math.max(1, l === 8 && r() < 0.3 ? 6 : l), v: at === 0 ? 14 : strong ? 12 : 10 });

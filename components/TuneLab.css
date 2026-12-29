@@ -1,5 +1,5 @@
 /* Tune Lab sheet (components/TuneLab.tsx, TuneRoll.tsx). One column on a phone, the editor beside its panel from 1000px. */
-.sheet:has(.tl) { max-width: 1440px; max-height: 94dvh; }
+.scrim .sheet:has(.tl) { max-width: 1440px; max-height: 94dvh; }
 .tl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .tl .btn.small, .tl .seg button { min-height: 40px; }
 .tl .btn { padding: 0 13px; }
@@ -19,8 +19,8 @@
 .tl-chans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .tl-chan { min-width: 0; border-radius: var(--r-2); border: 1px solid var(--border); background: var(--panel-2); overflow: clip; }
 .tl-chan.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.tl-chan-name { display: grid; gap: 5px; width: 100%; min-height: 44px; padding: 7px 6px 5px; border: 0; background: none; font-weight: 650; font-size: .86rem; overflow: hidden; text-overflow: ellipsis; }
-.tl-meter { display: block; height: 4px; border-radius: 2px; background: var(--panel-3); overflow: hidden; }
+.tl-chan-name { display: grid; gap: 5px; width: 100%; min-height: 44px; padding: 7px 2px 5px; border: 0; background: none; font-weight: 650; font-size: .86rem; overflow: hidden; }
+.tl-meter { display: block; margin: 0 5px; height: 4px; border-radius: 2px; background: var(--panel-3); overflow: hidden; }
 .tl-meter > span { display: block; height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; }
 .tl-ms { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--border); }
 .tl-ms button { min-height: 40px; border: 0; background: none; color: var(--muted); font-weight: 700; }
@@ -86,10 +86,13 @@
   .tl-keys { grid-column: auto; order: 0; }
   .tl-octave.more { display: flex; }
   .tl-white { height: 84px; } .tl-black { height: 50px; }
-  .tl-chans { gap: 8px; }
-  .tl-chan { display: grid; grid-template-columns: minmax(0, 1fr) 84px; }
-  .tl-ms { border-top: 0; border-left: 1px solid var(--border); }
 }
 @media (min-width: 1000px) {
   .tl-main { grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; }
 }
+@media (min-width: 1280px) {
+  .tl-chans { gap: 8px; }
+  .tl-chan { display: grid; grid-template-columns: minmax(0, 1fr) 84px; }
+  .tl-ms { border-top: 0; border-left: 1px solid var(--border); }
+}
+@media (max-width: 360px) { .tl-chan-name { font-size: .78rem; } }
