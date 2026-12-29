@@ -14,7 +14,7 @@ async function load(id, files) {
   await build({ stdin: { contents: files.map((f) => `export * from './templates/${id}/js/${f}.js';`).join('\n'), resolveDir: root, loader: 'js' }, bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'error' });
   return import(out);
 }
-const NEW = ['roguelike', 'budget', 'racer', 'towers'];
+const NEW = ['roguelike', 'budget', 'racer', 'towers', 'synth'];
 
 test('each new template is complete: card, page, files that exist, no outside address', () => {
   for (const id of NEW) {
@@ -223,4 +223,31 @@ test('Hold the Hill: money, selling, and what each tower does', () => {
   const sling = against('sling', 'walker'), shell = against('sling', 'shell'); assert.ok(sling[1].lost > 0 && sling[0].lost === 0, 'the first one is the target'); assert.ok(shell[1].lost < sling[1].lost / 2, 'armour stops small stones');
   const mortar = against('mortar', 'walker', 0); assert.ok(mortar[0].lost > 0 && mortar[1].lost > 0, 'the mortar hits both'); assert.ok(against('frost', 'walker')[0].d < sling[0].d - .3, 'frost slows'); assert.ok(against('lens', 'shell')[1].lost > shell[1].lost * 2, 'the lens melts armour');
   assert.ok(H.strength(20) > H.strength(11) && H.strength(11) > H.strength(10)); assert.equal(H.waveList(11), H.WAVES[0]);
+});
+
+/* ----- Pocket Synth ----- */
+const M = await load('synth', ['config', 'music', 'engine']);
+
+test('Pocket Synth: notes, names and the patterns that come with it', () => {
+  assert.equal(M.noteName(60), 'C4'); assert.equal(M.noteNumber('A4'), 69); assert.equal(Math.round(M.frequency(69)), 440); assert.equal(Math.round(M.frequency(57)), 220); for (let n = 12; n < 109; n++) assert.equal(M.noteNumber(M.noteName(n)), n); assert.equal(M.noteNumber('-'), null);
+  for (const p of M.START) { const r = M.readPattern(p); for (const d of M.DRUMS) { assert.equal(r[d.id].length, 16); assert.ok(!p[d.id] || p[d.id].length === 16, d.id); } assert.equal(r.tune.length, 16); if (p.tune) assert.equal(p.tune.split(' ').length, 16); }
+  assert.equal(M.readPattern(M.START[0]).kick.join(''), '2000200020002000');
+});
+
+test('Pocket Synth: steps, swing and the row of patterns', () => {
+  assert.equal(M.stepTime(4, 120, 0), .5); assert.equal(M.barLength(120), 2); assert.ok(M.stepTime(1, 120, 50) > M.stepTime(1, 120, 0)); assert.equal(M.stepTime(2, 120, 50), M.stepTime(2, 120, 0));
+  for (const swing of [0, 30, 60]) for (let i = 1; i < 16; i++) assert.ok(M.stepTime(i, 90, swing) > M.stepTime(i - 1, 90, swing)); assert.ok(M.stepTime(15, 90, 60) < M.barLength(90));
+  const all = M.clean(null).patterns; assert.equal(M.nextSlot(all, 0, false), 0); assert.deepEqual([0, 1, 2].map((n) => M.nextSlot(all, n, true)), [1, 2, 0], 'the empty one is left out'); assert.equal(M.nextSlot([all[3], all[3], all[3], all[3]], 2, true), 2);
+});
+
+test('Pocket Synth: damaged saves become a working state, good ones stay', () => {
+  for (const bad of [null, 5, 'x', {}, { patterns: 7 }, { patterns: [{ bpm: 'fast', kick: 'no', tune: [999, -4, 1.5] }], slot: 99, octave: -3, sound: { wave: 'laser', tone: 4000 } }]) { const s = M.clean(bad); assert.equal(s.patterns.length, 4); for (const p of s.patterns) { assert.ok(p.bpm >= 50 && p.bpm <= 200 && p.tune.length === 16); assert.ok(p.tune.every((n) => n === null || Number.isInteger(n))); } assert.ok(s.slot <= 3 && s.octave >= 1 && s.sound.tone <= 100); }
+  const mine = M.clean(null); mine.patterns[3].tune[5] = 64; mine.patterns[3].hat[2] = 1; mine.sound.space = 77; mine.slot = 3; assert.deepEqual(M.clean(JSON.parse(JSON.stringify(mine))), mine);
+  for (const f of Object.values(M.knob)) { let last = -1; for (let v = 0; v <= 100; v += 10) { const x = f(v); assert.ok(Number.isFinite(x) && x > last); last = x; } } assert.ok(M.knob.cutoff(100) < 20000);
+});
+
+test('Pocket Synth: the WAV file is a real one, and loud parts do not break', () => {
+  const left = M.joined([Float32Array.from([0, .5]), Float32Array.from([-.5, 3])]), right = Float32Array.from([0, 0, 1, -3]), b = M.wav([left, right], 48000), v = new DataView(b.buffer), str = (o, n) => String.fromCharCode(...b.slice(o, o + n));
+  assert.equal(str(0, 4) + str(8, 8) + str(36, 4), 'RIFFWAVEfmt data'); assert.equal(b.length, 44 + 16); assert.equal(v.getUint32(4, true), b.length - 8); assert.equal(v.getUint16(22, true), 2); assert.equal(v.getUint32(24, true), 48000); assert.equal(v.getUint32(28, true), 192000); assert.equal(v.getUint32(40, true), 16);
+  const at = (i, c) => v.getInt16(44 + i * 4 + c * 2, true); assert.equal(at(0, 0), 0); assert.ok(Math.abs(at(1, 0) - 16384) < 2); assert.ok(Math.abs(at(2, 0) + 16384) < 2); assert.ok(at(3, 0) > 32000 && at(3, 0) <= 32767); assert.ok(at(3, 1) < -32000); assert.equal(M.clock(65.4), '1:05');
 });

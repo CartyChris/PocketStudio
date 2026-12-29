@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Pocket Synth</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="synth">
+    <header class="top">
+      <h1>Pocket Synth</h1>
+      <button type="button" id="play" class="main" aria-pressed="false">Play</button>
+      <button type="button" id="rec" class="rec" aria-pressed="false">Record</button>
+      <button type="button" id="loop">Save loop</button>
+    </header>
+    <p id="say" class="say" role="status">Press Play, then play along on the keys.</p>
+    <section class="panel" aria-label="Sound"><div class="sounds" id="sounds" role="group" aria-label="Sound"></div><div class="knobs" id="knobs"></div></section>
+    <section class="panel" aria-label="Pattern">
+      <div class="bar">
+        <div class="slots" id="slots" role="group" aria-label="Pattern"></div>
+        <button type="button" id="chain" aria-pressed="false">All in a row</button>
+        <button type="button" id="clear">Clear</button>
+      </div>
+      <div class="bar"><label>Tempo <output id="bpmText"></output><input type="range" id="bpm" min="50" max="200" step="1"></label><label>Swing <output id="swingText"></output><input type="range" id="swing" min="0" max="60" step="1"></label></div>
+      <div id="lanes" class="lanes"></div>
+    </section>
+  </main>
+  <section class="board" aria-label="Keyboard">
+    <div class="bar"><button type="button" id="down" aria-label="Octave down">−</button><span id="octave"></span><button type="button" id="up" aria-label="Octave up">+</button><button type="button" id="write" aria-pressed="false">Write into tune</button></div>
+    <div class="keys" id="keys"></div>
+  </section>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
