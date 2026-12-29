@@ -4,6 +4,7 @@ import { BackupCard } from './BackupCard';
 import { TrashRow } from './Safekeeping';
 import { useEffect, useState } from 'react';
 import { engineName } from '@/lib/wasm/patch';
+import { SettingsJump } from './SettingsJump';
 import { Icon } from './icons';
 import { Seg, Switch } from './ui';
 import { set, useS } from '@/lib/studio/state';
@@ -46,7 +47,7 @@ export function SettingsPane() {
   }, [visible, ready.join()]);
   return (
     <section className="pane pane-settings" aria-label="Settings">
-      <div className="scroll"><div className="settings">
+      <div className="scroll"><SettingsJump /><div className="settings">
         <h2 className="h2">Look</h2>
         <div className="themes" role="radiogroup" aria-label="Theme">
           {THEMES.map((raw) => themeById(raw.id)).map((t) => (

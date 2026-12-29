@@ -15,6 +15,7 @@ import { providerById, type ProviderId } from '../ai/providers';
 import { TEMPLATES, type TemplateDef } from '../templates/bundle.generated';
 import { addFiles, download, fetchRepo, readZip, repoFolder, zipProject, type Incoming } from '../import/archive';
 import { bus, get, set, type DialogReq, type Meta, type View } from './state';
+import { forgetProjects, moveInSpace } from './workspace';
 
 /* ----- toasts and dialogs ----- */
 let toastId = 0;
@@ -249,7 +250,7 @@ export async function emptyTrash(only?: string): Promise<void> {
 export async function deleteEverything(): Promise<void> {
   if (!(await confirm('Delete everything?', 'All projects, files and history in this browser will be removed, Recently deleted too. This cannot be undone.', 'Delete everything', true, true))) return;
   try { await Store.clearAll(); } catch (e) { toast('Could not delete: ' + explain(e), 'bad'); return; }
-  set(CLOSED); await refreshList(); toast('All local data deleted.');
+  forgetProjects(); set(CLOSED); await refreshList(); toast('All local data deleted.');
 }
 
 /* ----- saving ----- */

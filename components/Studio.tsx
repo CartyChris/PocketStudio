@@ -1,6 +1,6 @@
 'use client';
 import { ARTIFACT, asset } from '@/lib/core/env';
-import { useEffect } from 'react';
+import { useEffect, type CSSProperties } from 'react';
 import { Icon, type IconName } from './icons';
 import { DialogHost, Toasts } from './ui';
 import { ProjectsPane } from './ProjectsPane';
@@ -19,6 +19,9 @@ import PixelStudio from './PixelStudio';
 import LevelStudio from './LevelStudio';
 import EngineLab from './EngineLab';
 import { MOD, Palette, togglePalette } from './Palette';
+import { PaneDividers, PaneToggles, useThree } from './PaneToggles';
+import { showOnly, space, useSpace, useWide } from '@/lib/studio/workspace';
+import { FILES_FROM, WIDE } from '@/lib/core/workspace';
 import { SaveBar, Safekeeping } from './Safekeeping';
 import { get, set, useS, type View } from '@/lib/studio/state';
 import { flushSave, init, openFile, replaceFiles, run, setView, toast } from '@/lib/studio/actions';
@@ -34,6 +37,9 @@ export default function Studio() {
   const aiBusy = useS((s) => s.ai.busy);
   const errors = useS((s) => s.errorsSinceRun);
   const proposal = useS((s) => !!s.ai.proposal);
+  const split = useSpace((w) => w.split), third = useSpace((w) => w.third), files = useSpace((w) => w.files), only = useSpace((w) => w.only);
+  const wide = useWide(WIDE), room = useWide(FILES_FROM), paired = view === 'code' || view === 'ai', three = useThree() && paired;
+  const alone = wide && paired && !three && only[view] !== 'both' ? only[view] : undefined;
 
   useEffect(() => {
     init().catch((e) => { console.error(e); set({ boot: 'ready' }); });
@@ -51,7 +57,7 @@ export default function Studio() {
       const key = e.key.toLowerCase();
       if (key === 'enter') { e.preventDefault(); run(); }
       else if (key === 's') { e.preventDefault(); flushSave(); }
-      else if (key === 'i' && !e.shiftKey) { e.preventDefault(); setView('ai'); setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(), 30); }
+      else if (key === 'i' && !e.shiftKey) { e.preventDefault(); setView('ai'); if (space().only.ai === 'preview') showOnly('both'); setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(), 30); }
       else if (key === 'p' && get().project) { e.preventDefault(); set({ view: get().view === 'preview' ? 'code' : get().view, sheet: 'files' }); }
     };
     addEventListener('keydown', k);
@@ -84,7 +90,7 @@ export default function Studio() {
   }, []);
 
   return (
-    <div className="app" data-view={view}>
+    <div className="app" data-view={view} data-only={alone} data-three={three ? '' : undefined} data-files={room && files ? '' : undefined}>
       <h1 className="sr-only">PocketStudio</h1>
       <header className={'top' + (unsafe ? ' has-savebar' : '')}>
         <button type="button" className="brand" onClick={() => setView('projects')} aria-label="PocketStudio projects">
@@ -95,6 +101,7 @@ export default function Studio() {
           </span>
         </button>
         <div className="grow" />
+        <PaneToggles />
         <button type="button" className="ibtn" aria-label={'Search and commands (' + MOD + 'K)'} title={'Search and commands (' + MOD + 'K)'} onClick={() => togglePalette()}><Icon name="search" /></button>
         {name ? <button type="button" className="btn primary run top-run" onClick={() => { run(); if (innerWidth < 1000 && get().view !== 'preview') setView('preview'); }}><Icon name="play" size={16} />Run</button> : null}
         <button type="button" className={'ibtn' + (view === 'settings' ? ' on' : '')} aria-label="Settings" title="Settings" onClick={() => setView(view === 'settings' ? (get().project ? 'code' : 'projects') : 'settings')}><Icon name="settings" /></button>
@@ -112,9 +119,10 @@ export default function Studio() {
         ))}
         <button type="button" className={'nav-btn rail-only' + (view === 'settings' ? ' on' : '')} onClick={() => setView('settings')}><span className="nav-ico"><Icon name="settings" size={22} /></span><span className="nav-label">Settings</span></button>
       </nav>
-      <main className="panes">
+      <main className="panes" style={{ '--split': split[three || view !== 'ai' ? 'code' : 'ai'] + '%', '--third': third + '%' } as CSSProperties}>
         <ProjectsPane />
         <CodePane />
+        <PaneDividers />
         <PreviewPane />
         <AIPane />
         <TerminalPane />

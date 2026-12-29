@@ -1,0 +1,48 @@
+/* Panes, dividers and the wide-screen layout (Studio.tsx, PaneToggles.tsx). The grid itself is in app/globals.css. */
+.pane-toggles { display: flex; flex: none; gap: 2px; padding-right: 6px; margin-right: 4px; border-right: 1px solid var(--border); }
+.pane-toggles .ibtn[aria-pressed='true'] { color: var(--accent-text); }
+
+.splitter { display: none; }
+@media (min-width: 1000px) {
+  .splitter { display: block; position: relative; z-index: 5; grid-column: 2; background: var(--border); cursor: col-resize; touch-action: none; outline: none; }
+  .split-third { grid-column: 4; }
+  .splitter::before { content: ''; position: absolute; inset: 0 -5px; }                       /* the part you can grab */
+  .splitter::after { content: ''; position: absolute; top: 50%; left: 50%; width: 5px; height: 44px; margin: -22px 0 0 -2.5px; border-radius: 9px; background: var(--faint); opacity: 0; transition: opacity .12s; }
+  .splitter:hover::after, .splitter.on::after, .splitter:focus-visible::after { opacity: 1; }
+  .splitter.on, .splitter:focus-visible { background: var(--accent); }
+  .splitter.on::after, .splitter:focus-visible::after { background: var(--accent); }
+}
+@media (min-width: 1000px) and (pointer: coarse) { .splitter::before { inset: 0 -14px; } .splitter::after { opacity: 1; } }
+html[data-drag] { cursor: col-resize; user-select: none; -webkit-user-select: none; }
+html[data-drag] iframe { pointer-events: none; }
+
+/* The agent plays the app in the preview even when that pane is not shown: browsers pause hidden frames, so it stays laid out behind. */
+@media (min-width: 1000px) {
+  .app[data-only='main'] .pane-preview.pane-preview.agent-live, .app:not([data-view='preview'], [data-view='code'], [data-view='ai']) .pane-preview.agent-live { display: flex; position: fixed; inset: 0; z-index: -1; opacity: .01; pointer-events: none; }
+}
+
+/* A narrow preview beside the code behaves like a phone's: every button stays on the screen. */
+@media (min-width: 641px) {
+  .pane-preview { container: preview / inline-size; }
+  @container preview (max-width: 640px) {
+    .pane-preview > .bar .pill { display: none; }
+    .pane-preview > .bar .page-select { flex: 1 1 0; min-width: 0; max-width: none !important; }
+    .pane-preview > .bar .grow { flex: 0 0 0; }
+    .pane-preview > .bar > .status-text { flex: 1 1 0; }
+    .emubar { gap: 8px; padding: 6px 8px; }
+  }
+  @container preview (max-width: 350px) { .pane-preview > .bar .page-select { display: none; } }
+}
+.pane-ai > .bar .model-btn { min-width: 0; max-width: 100%; }
+
+/* Settings on wide screens: the sections are listed at the side. */
+.settings-jump { display: none; }
+@media (min-width: 1180px) {
+  .pane-settings > .scroll { display: grid; grid-template-columns: minmax(190px, 1fr) minmax(0, 760px) minmax(0, 1fr); align-content: start; }
+  .pane-settings .settings { grid-column: 2; width: 100%; }
+  .settings-jump { display: flex; flex-direction: column; gap: 2px; justify-self: end; align-self: start; position: sticky; top: 0; width: 180px; padding: 30px 12px 20px 0; }
+  .settings-jump button { min-height: 38px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: var(--muted); text-align: left; }
+  .settings-jump button:hover { background: var(--panel-2); color: var(--text); }
+}
+/* The start pages of the terminal and of a lone AI pane use a little more of a wide screen. */
+@media (min-width: 1000px) { .pane-terminal .connect { max-width: 640px; } .app[data-only='main'] .pane-ai .connect { max-width: 720px; } }

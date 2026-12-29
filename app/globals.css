@@ -111,12 +111,29 @@ code { font-size: .9em; background: var(--panel-3); padding: 1px 5px; border-rad
   .nav-btn { flex: none; min-height: 62px; }
   .rail-only { display: flex; margin-top: auto; }
   .top .ibtn[aria-label='Settings'] { display: none; }
-  .app[data-view='code'] .panes, .app[data-view='ai'] .panes { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .app[data-view='code'] .pane-preview, .app[data-view='ai'] .pane-preview { display: flex; border-left: 1px solid var(--border); }
-  .app[data-view='ai'] .panes { grid-template-columns: minmax(380px, 0.8fr) minmax(0, 1.2fr); }
-  .app[data-view='ai'] .pane-ai { order: -1; }
-  .app[data-view='code'] .top-run, .app[data-view='ai'] .top-run { display: none; }
+  .panes { grid-template-rows: minmax(0, 1fr); }
+  .panes > * { grid-row: 1; }
+  /* The left pane, its divider, the preview. --split is the person's own width (Studio.tsx); the clamp keeps both sides whole at any
+     window size. The pixel widths are also in lib/core/workspace.ts. */
+  .app[data-view='code'] .panes, .app[data-view='ai'] .panes { --min: 360px; grid-template-columns: clamp(var(--min), var(--split, 50%), calc(100% - 321px)) 1px minmax(0, 1fr); }
+  .app[data-view='ai'] .panes { --min: 380px; }
+  .app[data-view='code'] .pane-code, .app[data-view='ai'] .pane-ai { grid-column: 1; }
+  .app[data-view='code'] .pane-preview, .app[data-view='ai'] .pane-preview { display: flex; grid-column: 3; }
+  .app[data-only] .panes.panes { grid-template-columns: minmax(0, 1fr); }
+  .app[data-only='main'] .pane-preview.pane-preview, .app[data-only='preview'] :is(.pane-code, .pane-ai) { display: none; }
+  .app[data-only='preview'] .pane-preview.pane-preview { grid-column: 1; }
+  .app[data-view='code']:not([data-only='main']) .top-run, .app[data-view='ai']:not([data-only='main']) .top-run { display: none; }
+  /* A lone pane keeps its text to a readable width, in the middle. */
+  .pane-ai .chat, .pane-ai .composer { padding-inline: max(var(--pad), calc((100% - 860px) / 2)); }
 }
+/* Code, preview and AI side by side. */
+@media (min-width: 1700px) {
+  .app[data-three] .panes.panes { --min: 360px; grid-template-columns: clamp(var(--min), var(--split, 50%), calc(68% - 322px)) 1px minmax(320px, 1fr) 1px clamp(340px, var(--third, 26%), 32%); }
+  .app[data-three] :is(.pane-code, .pane-ai) { display: flex; }
+  .app[data-three] .pane-code.pane-code { grid-column: 1; }
+  .app[data-three] .pane-ai.pane-ai { grid-column: 5; }
+}
+@media (min-width: 1400px) { .app[data-view='code'][data-files] .panes, .app[data-three][data-files] .panes.panes { --min: 600px; } }
 
 /* A phone held sideways has little height, and the game needs it: the navigation becomes a slim rail, and the preview keeps one bar.
    (min-width keeps an upright phone with its keyboard open out of this.) */
