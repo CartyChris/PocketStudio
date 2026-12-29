@@ -7,6 +7,7 @@
        @w/<path>   the same for a worker, whose imports are direct addresses
        @css/<path> stylesheet with @import inlined and url() resolved
        @cssjs/<path>, @json/<path>, @raw/<path>, @url/<path>  import adapters
+       @npm/<file> React, when the project needs no other package (npm-local.ts)
        @rt/boot.js runtime (asset resolver, and in preview the bridge)
    - HTML references become __PFURL__(<key>) placeholders, which the loader
      replaces with blob: URLs. Every injection stays on the line of the tag it
@@ -19,6 +20,7 @@ import { GUARD_JS, applyEdits, guardable, loopEdits, unshift, type Edit, type Sh
 import { SourceMap } from './sourcemap';
 import { BRIDGE_MARK, pfAssets, pfBridge } from './frame';
 import { pfIdb, pfStandins } from './shims';
+import { LOCAL_REACT, localReact, onlyLocalReact } from './npm-local';
 import { PROBE_JS } from './probe';
 import { pfConsole, pfTools } from './devtools';
 import { appPage, detectTarget, gameBuildNotes, markdownPage, mediaPage, messagePage, pythonPage, readPackageJson, wasmPage, type Target } from './runtimes';
@@ -111,6 +113,7 @@ export class Assembler {
   private deps: Record<string, string> = {};
   private jsxImportSource = 'react';
   private inlineN = 0;
+  /** Something else is loaded from a CDN by its full address, or an npm stylesheet is used. */ private outside = false;
   page = ENTRY;
   target!: Target;
 
@@ -203,6 +206,7 @@ export class Assembler {
   }
   private async specKey(s: Spec, from: string): Promise<string | null> {
     const v = s.value;
+    if (/^https?:/i.test(v)) this.outside = true;
     if (v.startsWith('@pf/') || /^[a-z][a-z0-9+.-]*:/i.test(v)) return null;
     if (/^(\.{1,2}\/|\/)/.test(v)) {
       const t = this.resolveModule(from, v);
@@ -220,6 +224,7 @@ export class Assembler {
     }
     const { name } = splitBare(v);
     if (NODE_BUILTINS.has(name.replace(/^node:/, ''))) { this.note(from + ' imports Node module "' + v + '", which does not exist in the browser. Run it in the Terminal instead.'); return null; }
+    if (/\.css$/.test(v)) this.outside = true;
     if (/\.css$/.test(v)) return this.adapter('@npmcss/', v, () => 'const l=document.createElement("link");l.rel="stylesheet";l.href=' + JSON.stringify(this.esmUrl(v).replace(/\?.*$/, '')) + ';document.head.appendChild(l);export default l;');
     if (!this.imports[v]) this.imports[v] = this.esmUrl(v);
     return null;   // bare specifier stays; the import map points it at esm.sh
@@ -349,6 +354,7 @@ export class Assembler {
     for (const j of jobs) { parts.push(this.mediaAndStyles(html.slice(last, j.start), page)); parts.push(await j.text); last = j.end; }
     parts.push(this.mediaAndStyles(html.slice(last), page));
     let outHtml = parts.join('');
+    if (userMap && userMap.imports && Object.keys(userMap.imports).length) this.outside = true;   // the page says itself where packages come from
     if (userMap && userMap.imports) for (const k of Object.keys(userMap.imports)) if (!this.imports[k] && typeof userMap.imports[k] === 'string') this.imports[k] = userMap.imports[k];
     return outHtml;
   }
@@ -387,6 +393,16 @@ export class Assembler {
     html = html.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi, (_a, o, css, c) => o + this.cssUrls(css, page) + c);
     html = html.replace(/(\sstyle\s*=\s*")([^"]*url\([^"]*)(")/gi, (_a, o, css, c) => o + this.cssUrls(css.replace(/&quot;/g, '"'), page).replace(/"/g, '&quot;') + c);
     return html;
+  }
+
+  /** Points React at the copy this site ships, so the page starts without the internet (and an exported file stays complete). */
+  private async useLocalReact(): Promise<void> {
+    const bare = Object.keys(this.imports).filter((k) => /^https?:/.test(this.imports[k]));
+    if (this.outside || !onlyLocalReact(bare, { react: cleanVersion(this.deps.react), dom: cleanVersion(this.deps['react-dom']) })) return;
+    let files: Record<string, string>; try { files = await localReact(this.input.vendor); } catch { return; }   // not on this server: the CDN addresses stay
+    const add = (name: string) => { this.out['@npm/' + name] = { text: files[name].replace('./core.js', ph('@npm/core.js')), type: 'text/javascript' }; };
+    add('core.js');
+    for (const k of bare) { add(LOCAL_REACT[k]); this.imports[k] = ph('@npm/' + LOCAL_REACT[k]); }
   }
 
   /* ----- whole build ----- */
@@ -433,6 +449,7 @@ export class Assembler {
     this.page = page;
     gameBuildNotes(files, page).forEach((n) => this.note(n));
     html = await this.processHtml(html, page);
+    await this.useLocalReact();
     // 3. Runtime + import map + base, on the first line of <head>.
     const cfg: Record<string, unknown> = { page, vendor: this.input.vendor };
     const packages = Object.keys(this.imports).filter((k) => /^https?:/.test(this.imports[k])); if (packages.length) cfg.packages = packages;

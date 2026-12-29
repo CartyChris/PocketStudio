@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Night Circuit</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main id="game">
+    <canvas id="c" role="img" aria-label="The road ahead"></canvas>
+    <header class="hud" id="hud" hidden>
+      <div><span>Lap</span><b id="lap">1/3</b></div>
+      <div><span>Time</span><b id="time">0:00.00</b></div>
+      <div><span>Best</span><b id="best">-:--.--</b></div>
+      <div class="gap" id="gap" hidden><span>Ghost</span><b id="gapText"></b></div>
+      <button type="button" id="pause">Pause</button>
+    </header>
+    <div class="speed" id="speedBox" hidden><b id="speed">0</b> km/h</div>
+    <p class="big" id="big" role="status"></p>
+    <div class="pads" id="pads" hidden>
+      <button type="button" data-hold="left" aria-label="Steer left">‹</button>
+      <button type="button" data-hold="brake" class="brake">Brake</button>
+      <button type="button" data-hold="right" aria-label="Steer right">›</button>
+    </div>
+  </main>
+  <section class="screen" id="screen" role="dialog" aria-modal="true" aria-labelledby="title">
+    <div class="card">
+      <h1 id="title">Night Circuit</h1>
+      <p id="text">Three laps, from daylight into the night.</p>
+      <ol id="laps" hidden></ol>
+      <div id="setup">
+        <div class="group" role="group" aria-label="Track" id="tracks"></div>
+        <div class="group cars" role="group" aria-label="Car" id="cars"></div>
+      </div>
+      <button type="button" class="go" id="go">Race</button>
+      <div class="row"><button type="button" id="other" hidden>Track and car</button><button type="button" id="gas"></button><button type="button" id="sound"></button></div>
+      <p class="hint">Steer with the arrow keys, A and D, the buttons on the screen or a gamepad. Brake before sharp bends, and stay close behind a car for extra speed.</p>
+    </div>
+  </section>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

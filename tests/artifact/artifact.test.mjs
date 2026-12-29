@@ -275,7 +275,8 @@ test('what the viewer refuses has a stand-in: alert, downloads, data: addresses,
 
 test('a package that cannot be downloaded is named in the error', { skip, timeout: 60000 }, async () => {
   const { page, errors } = await open(); await page.route('**/cdn.jsdelivr.net/**', (r) => r.abort());
-  await page.click('.tpl:has-text("React + TypeScript")'); await waitLog(page, /src\/main\.tsx did not start, because a package could not be downloaded: .*react-dom\/client/, 30000);
+  await page.click('.tpl:has-text("React + TypeScript")'); await page.frameLocator('.pane-preview iframe.frame').locator('#root .list li').first().waitFor({ timeout: 30000 });   // React itself is part of the studio
+  await page.click('.nav-btn:has-text("Projects")'); await page.click('.tpl:has-text("3D scene")'); await waitLog(page, /did not start, because a package could not be downloaded: .*three/, 30000);
   assert.deepEqual(errors, []); await page.context().close();
 });
 

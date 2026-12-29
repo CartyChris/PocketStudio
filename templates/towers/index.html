@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Hold the Hill</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="game">
+    <header class="hud">
+      <div><span>Gold</span><b id="gold">0</b></div>
+      <div><span>Lives</span><b id="lives">0</b></div>
+      <div><span>Wave</span><b id="wave">0</b></div>
+      <button type="button" id="sound">Sound on</button>
+      <button type="button" id="again">Restart</button>
+    </header>
+    <div class="stage" id="stage"><canvas id="c" tabindex="0" role="application" aria-label="The map. Arrow keys move the marker, 1 to 4 build a tower there, U upgrades, X sells, Enter starts the wave, F changes the speed."></canvas>
+      <div class="over" id="over" hidden><h1 id="overTitle"></h1><p id="overText"></p><button type="button" id="overGo"></button><button type="button" id="overNew">New game</button></div>
+    </div>
+    <aside class="side">
+      <p id="info" class="info" aria-live="polite"></p>
+      <div class="shop" id="shop"></div>
+      <div class="tower" id="tower" hidden><button type="button" id="up"></button><button type="button" id="sell"></button></div>
+      <div class="play"><button type="button" id="go" class="main"></button><button type="button" id="speed" aria-label="Game speed">1×</button></div>
+    </aside>
+  </main>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

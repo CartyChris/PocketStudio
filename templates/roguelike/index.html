@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Deep Below</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="game">
+    <header class="hud">
+      <div class="life" id="life" role="img" aria-label="Health"><span id="lifeBar"></span><b id="lifeText"></b></div>
+      <div class="stat"><span class="k">Floor</span> <b id="floor">1</b></div>
+      <div class="stat"><span class="k">Attack</span> <b id="attack">3</b></div>
+      <div class="stat"><span class="k">Armour</span> <b id="armour">0</b></div>
+      <div class="stat"><span class="k">Gold</span> <b id="gold">0</b></div>
+      <button type="button" class="small" id="menu">Menu</button>
+    </header>
+    <div class="stage" id="stage"><canvas id="c" tabindex="0" role="application" aria-label="The dungeon. Arrow keys or W A S D walk, space waits, 1 drinks a potion, 2 throws a bomb, 3 reads a blink scroll."></canvas></div>
+    <p class="log" id="log" aria-live="polite"></p>
+    <footer class="bag">
+      <button type="button" data-use="potion"><span>Potion</span><b id="potions">0</b></button>
+      <button type="button" data-use="bomb"><span>Bomb</span><b id="bombs">0</b></button>
+      <button type="button" data-use="blink"><span>Blink</span><b id="blinks">0</b></button>
+      <button type="button" id="wait"><span>Wait</span></button>
+    </footer>
+  </main>
+  <section class="screen" id="screen" role="dialog" aria-modal="true" aria-labelledby="screenTitle">
+    <div class="card">
+      <h1 id="screenTitle"></h1>
+      <p id="screenText"></p>
+      <dl id="facts" hidden></dl>
+      <div class="choices" id="choices"></div>
+      <label class="seed" id="seedRow">Dungeon name <input id="seed" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="any words"></label>
+      <details id="book"><summary>What lives down there</summary><ul id="beasts"></ul></details>
+      <p class="hint">Walk: tap a place, swipe, arrow keys, W A S D or a gamepad. Walk into a monster to hit it.</p>
+    </div>
+  </section>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
