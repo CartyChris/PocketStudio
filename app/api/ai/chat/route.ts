@@ -30,7 +30,7 @@ export async function POST(req: Request) {
     left = turn.left;
   }
   const origin = new URL(req.url).origin;
-  const upstream = await fetch(upstreamChat(t), { method: 'POST', body, signal: req.signal, headers: upstreamHeaders(t, origin) })
+  const upstream = await fetch(upstreamChat(t), { method: 'POST', body, signal: req.signal, headers: upstreamHeaders(t, origin), redirect: 'error' })
     .catch((e) => new Response(JSON.stringify({ error: { message: 'Could not reach ' + t.p.name + ': ' + (e as Error).message } }), { status: 502, headers: { 'content-type': 'application/json' } }));
   const headers: Record<string, string> = { 'content-type': upstream.headers.get('content-type') || 'application/json', 'cache-control': 'no-store', 'x-accel-buffering': 'no', ...waitHeaders(upstream.headers) };
   if (left >= 0) headers['x-pf-left'] = String(left);

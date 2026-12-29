@@ -45,12 +45,12 @@ export class Tabs {
   async alone(job: (until: number) => Promise<void>): Promise<boolean> {
     await this.ready;
     const locks = this.locks; if (!locks) return false;
-    return locks.request(SWEEP, async () => {
+    return await locks.request(SWEEP, async () => {
       const until = Date.now() + CLEAN_MS, held = (await locks.query()).held || [];
       if (held.some((l) => l.name?.startsWith(HERE) && l.name !== HERE + this.id)) return false;
       await job(until);
       return true;
-    }) as Promise<boolean>;
+    });
   }
   close(): void { this.channel?.close(); this.channel = null; }
 }
