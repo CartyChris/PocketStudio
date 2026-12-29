@@ -1,6 +1,7 @@
 // Builds the static vendor assets the browser loads on demand:
 //   public/vendor/monaco/   Monaco editor (ESM) + language workers, self-hosted (desktop only)
 //   public/vendor/esbuild/  esbuild.wasm for compiling TS / TSX / JSX in the browser
+//   public/vendor/npm/      React, for projects that need no other npm package
 //   public/vendor/pyodide/  Python runtime for .py projects
 //   public/vendor/pf-core.wasm  Rust core (optional; see build-wasm.mjs)
 // Runs before `next build` and `next dev`. Safe to re-run.
@@ -44,6 +45,7 @@ copyIf(join(nm, 'esbuild-wasm', 'esm', 'browser.min.js'), join(out, 'esbuild', '
 const py = join(nm, 'pyodide');
 for (const f of ['pyodide.js', 'pyodide.mjs', 'pyodide.asm.mjs', 'pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json']) copyIf(join(py, f), join(out, 'pyodide', f));
 copyIf(join(nm, 'brotli-dec-wasm', 'pkg'), join(out, 'brotli'));
+await (await import('./react-assets.mjs')).buildReact(root, out);
 // ROM Forge: the C compiler (TinyCC, wasm), runtime objects and headers for building cartridges in the browser.
 rmSync(join(out, 'forge'), { recursive: true, force: true });
 // The runtime objects travel as one JSON file of base64 text, so every static host (and artifacts) will serve them.

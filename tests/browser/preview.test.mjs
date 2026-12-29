@@ -148,7 +148,7 @@ await safe('React + TypeScript app', async () => {
     'src/data.json': '{"label":"Count"}'
   };
   const r = await page.evaluate((f) => window.H.run(f), files);
-  check('import map pins npm packages to esm.sh with shared deps', r && /^https:\/\/esm\.sh\/react-dom@\^19\.0\.0\/client\?deps=react@\^19\.0\.0$/.test(r.imports['react-dom/client'] || ''), JSON.stringify(r && r.imports));
+  check('React alone comes from this site, not from a CDN', r && ['react', 'react-dom/client', 'react/jsx-runtime'].every((k) => /^__PFURL__\(@npm\//.test(r.imports[k] || '')), JSON.stringify(r && r.imports));
   const t = await waitFor(async () => (await frame().textContent('#b')) === 'Count 1' && 'ok', 15000);
   check('TSX app renders with JSON + CSS imports', !!t, await frame().textContent('body').catch((e) => e.message));
   await frame().click('#b');
@@ -157,6 +157,40 @@ await safe('React + TypeScript app', async () => {
   await waitFor(async () => (await logs()).some((l) => l.level === 'error'));
   const L = await logs();
   check('error in compiled TSX maps back to src/App.tsx:10', L.some((l) => l.loc === 'src/App.tsx:10'), JSON.stringify(L.filter((l) => l.level === 'error')));
+});
+
+await safe('React with another version, and React with another package, come from esm.sh', async () => {
+  const app = (deps, more = '') => ({
+    'package.json': JSON.stringify({ dependencies: deps }),
+    'index.html': '<!doctype html><html><head></head><body><div id="root"></div><script type="module" src="main.tsx"></script></body></html>',
+    'main.tsx': "import { useState } from 'react';\nimport { createRoot } from 'react-dom/client';\n" + more + "function App() { const [n, set] = useState(1); return <button id=\"b\" onClick={() => set(n + 1)}>Count {n}</button>; }\ncreateRoot(document.getElementById('root')!).render(<App />);\n"
+  });
+  const r = await page.evaluate((f) => window.H.run(f), app({ react: '19.0.0', 'react-dom': '19.0.0' }));
+  check('import map pins npm packages to esm.sh with shared deps', r && r.imports['react-dom/client'] === 'https://esm.sh/react-dom@19.0.0/client?deps=react@19.0.0', JSON.stringify(r && r.imports));
+  check('a pinned version from esm.sh works', await waitFor(async () => (await frame().textContent('#b')) === 'Count 1', 15000));
+  const two = await page.evaluate((f) => window.H.run(f), app({}, "import 'left-pad';\n"));
+  check('one other package moves React to esm.sh as well', two && Object.values(two.imports).filter((u) => !/^__PFURL__/.test(u)).length === 4 && /^https:\/\/esm\.sh\/react$/.test(two.imports.react), JSON.stringify(two && two.imports));
+});
+
+await safe('React without the internet: hooks, state and an exported file, with no request to anyone else', async () => {
+  const files = {
+    'index.html': '<!doctype html><html><head></head><body><div id="root"></div><script type="module" src="main.tsx"></script></body></html>',
+    'main.tsx': "import React, { useState } from 'react';\nimport { createRoot } from 'react-dom/client';\nimport { createPortal } from 'react-dom';\nfunction App() { const [n, set] = useState(1); return <><button id=\"b\" onClick={() => set(n + 1)}>Count {n}</button>{createPortal(<i id=\"v\">{React.version}</i>, document.body)}</>; }\ncreateRoot(document.getElementById('root')!).render(<App />);\n"
+  };
+  const asked = [], note = (q) => { const u = new URL(q.url()); if (/^http/.test(u.protocol) && u.origin !== base) asked.push(q.url()); };
+  page.on('request', note);
+  await page.evaluate((f) => window.H.run(f), files);
+  check('it starts', await waitFor(async () => (await frame().textContent('#b')) === 'Count 1', 15000), JSON.stringify(await logs()));
+  await frame().click('#b');
+  check('state works, so React and ReactDOM are one copy', await waitFor(async () => (await frame().textContent('#b')) === 'Count 2'));
+  check('the default export is React itself', /^19\./.test(await frame().textContent('#v')));
+  const html = await page.evaluate((f) => window.H.exportHtml(f), files);
+  const file = join(out, 'react-export.html'); writeFileSync(file, html);
+  const offline = await browser.newContext({ offline: true }), alone = await offline.newPage(); alone.on('request', note);
+  await alone.goto('file://' + file);
+  check('the exported file runs with no network', await alone.waitForSelector('#b', { timeout: 10000 }).then(() => true, () => false));
+  await offline.close(); page.off('request', note);
+  check('nothing outside this site was asked for', asked.length === 0, asked.join(' '));
 });
 
 await safe('inline text/babel JSX', async () => {

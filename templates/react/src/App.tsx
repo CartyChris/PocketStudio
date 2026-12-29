@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import confetti from 'canvas-confetti';
 import { HabitRow } from './HabitRow';
+import { confetti } from './confetti';
 import type { Habit } from './types';
 
 const KEY = 'streaks.v1';
@@ -22,7 +22,7 @@ export function App() {
     setHabits((hs) => hs.map((h) => {
       if (h.id !== id) return h;
       const on = h.days.includes(today());
-      if (!on) confetti({ particleCount: 60, spread: 70, origin: { y: 0.8 } });
+      if (!on) confetti();
       return { ...h, days: on ? h.days.filter((d) => d !== today()) : [...h.days, today()] };
     }));
   }
