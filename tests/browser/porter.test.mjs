@@ -53,6 +53,36 @@ test('plays from disk on a phone, with touch, menu, filters and saved states', a
   await page.setViewportSize({ width: 844, height: 390 }); await page.waitForTimeout(300); await page.screenshot({ path: out + 'porter-landscape.png' }); await c.close();
 });
 
+test('slots, shapes, cheats, a clip and moved buttons on a phone', async () => {
+  const c = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, offline: true, acceptDownloads: true }), page = await c.newPage(), errors = watch(page);
+  await page.goto(pathToFileURL(file).href); await page.waitForFunction(() => window.PocketPlayer?.ready.then(() => true)); await page.locator('#pp-play').tap(); await page.waitForFunction(() => window.PocketPlayer.machine.frames > 60);
+  const menu = page.locator('#pp-menu'), open = () => page.locator('#pp-bar').getByRole('button', { name: 'Menu' }).tap(), said = (re) => page.waitForFunction((t) => new RegExp(t).test(document.getElementById('pp-said').textContent), re.source), fold = (t) => menu.locator('summary', { hasText: t }).tap();
+  await open(); await fold('Saved states'); await menu.getByRole('button', { name: 'Save to slot 2' }).tap(); await said(/State saved in slot 2\.$/); assert.match(await menu.locator('.slot').nth(1).innerText(), /Just now/); assert.equal(await menu.locator('.slot img').count(), 1); await page.screenshot({ path: out + 'porter-slots.png' });
+  const [saves] = await Promise.all([page.waitForEvent('download'), menu.getByRole('button', { name: 'Export all saves' }).tap()]); assert.equal(saves.suggestedFilename(), 'starter-saves.json');
+  await menu.getByRole('button', { name: 'Load slot 2' }).tap(); await said(/loaded from slot 2/);
+  for (const shape of ['Square pixels', 'Fill', 'Original']) { await open(); await menu.getByRole('button', { name: shape, exact: true }).tap(); await menu.getByRole('button', { name: 'Resume' }).tap(); await page.waitForTimeout(150); const p = await page.locator('#pp-stage canvas').boundingBox(), s = await page.locator('#pp-stage').boundingBox(); assert.ok(p.x >= -1 && p.x + p.width <= 391 && p.y >= s.y - 1 && p.y + p.height <= s.y + s.height + 1, shape + ' fits'); if (shape === 'Fill') assert.ok(p.height > s.height - 2); else assert.ok(Math.abs(p.width / p.height - 1.5) < 0.02, shape); }
+  await open(); await fold('Cheats'); await menu.getByLabel('Code').fill('nonsense'); await menu.getByRole('button', { name: 'Add cheat' }).tap(); await said(/is not a code for this system/); await menu.getByLabel('Name').fill('Marker'); await menu.getByLabel('Code').fill('0203FF00:5A'); await menu.getByRole('button', { name: 'Add cheat' }).tap(); await said(/Marker added and switched on/); await page.screenshot({ path: out + 'porter-cheats.png' });
+  await menu.getByRole('button', { name: 'Resume' }).tap(); await page.waitForFunction(() => window.PocketPlayer.machine.read(0x0203ff00, 1)[0] === 0x5a);
+  await open(); const [clip] = await Promise.all([page.waitForEvent('download'), (async () => { await menu.getByRole('button', { name: 'Record a clip' }).tap(); await page.waitForFunction(() => /0:02/.test(document.querySelector('#pp-bar .rec').textContent)); await page.locator('#pp-bar .rec').tap(); })()]); assert.match(clip.suggestedFilename(), /^starter\.(mp4|webm)$/); assert.ok(readFileSync(await clip.path()).length > 2000, 'the clip has something in it');
+  await open(); await fold('Touch buttons'); await menu.getByRole('button', { name: 'Move the buttons' }).tap(); const d = await page.locator('#pp-dpad').boundingBox();
+  await page.locator('#pp-dpad').focus(); for (let i = 0; i < 40; i++) await page.keyboard.press('ArrowUp'); const u = await page.locator('#pp-dpad').boundingBox(), a = await page.locator('#pp-pad').boundingBox(); assert.ok(u.y < d.y && u.y >= a.y - 1, 'moves up and stops at the edge of its area'); await page.screenshot({ path: out + 'porter-move.png' });
+  await page.getByRole('button', { name: 'Reset button places' }).tap(); await page.getByRole('button', { name: 'Done' }).tap(); await page.waitForFunction(() => window.PocketPlayer.running); assert.ok(Math.abs((await page.locator('#pp-dpad').boundingBox()).y - d.y) < 1); assert.deepEqual(errors, []); await c.close();
+});
+
+test('menu and touch buttons fit every phone, at every button size', async () => {
+  for (const [width, height] of [[320, 568], [360, 740], [390, 844], [430, 932], [667, 375], [844, 390]]) {
+    const c = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, offline: true }), page = await c.newPage(); await page.goto(pathToFileURL(file).href); await page.waitForFunction(() => window.PocketPlayer?.ready.then(() => true)); await page.locator('#pp-play').tap(); await page.waitForFunction(() => window.PocketPlayer.running);
+    for (const size of ['70', '100', '130']) {
+      await page.locator('#pp-bar').getByRole('button', { name: 'Menu' }).tap(); await page.evaluate(() => document.querySelectorAll('#pp-menu details').forEach((d) => { d.open = true; }));
+      const wide = await page.evaluate(() => { const m = document.getElementById('pp-menu'), r = m.getBoundingClientRect(); return { cut: m.scrollWidth > m.clientWidth + 1 || r.left < 0 || r.right > innerWidth + 1, small: [...m.querySelectorAll('button,summary,textarea,input:not([hidden])')].filter((b) => b.getClientRects().length && b.getBoundingClientRect().height < 43.5).map((b) => b.textContent || b.type) }; }); assert.deepEqual(wide, { cut: false, small: [] }, width + ' px menu');
+      await page.locator('#pp-menu').getByLabel('Size', { exact: true }).fill(size); await page.locator('#pp-menu').getByRole('button', { name: 'Resume' }).tap(); await page.waitForTimeout(120);
+      const bad = await page.evaluate(() => { const box = (e) => e.getBoundingClientRect(), hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1, d = box(document.getElementById('pp-dpad')), f = [...document.querySelectorAll('#pp-face button')].map(box), p = box(document.querySelector('#pp-stage canvas')), out = []; if (f.some((x) => hit(x, d))) out.push('buttons over the direction pad'); if (innerHeight > innerWidth && [d, ...f].some((x) => hit(x, p))) out.push('over the picture'); if ([d, ...f].some((x) => x.left < 0 || x.right > innerWidth || x.bottom > innerHeight)) out.push('off the screen'); return out; }); assert.deepEqual(bad, [], width + ' x ' + height + ' at ' + size + ' %');
+    } await c.close();
+  }
+});
+
+test('the player stays small', () => { const n = readFileSync(out + 'player.js').length; console.log('player.js', (n / 1024).toFixed(1) + ' KB'); assert.ok(n < 32337 + 40 * 1024, n + ' bytes'); });
+
 test('plays inside a sandboxed frame with the network blocked', async () => {
   const server = createServer((_, res) => { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><body style="margin:0"><iframe id="f" sandbox="allow-scripts" style="border:0;width:100vw;height:100vh"></iframe>'); });
   await new Promise((r) => server.listen(0, r));
