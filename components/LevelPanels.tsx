@@ -21,11 +21,12 @@ import { S, dropDraft, dropMissingTiles, fileBase, pictureOf, putFiles, readPict
 export interface PanelProps { /** One undo step. */ edit(f: () => void): boolean; refresh(): void; placing: ObjectType; setPlacing(t: ObjectType): void; save(): void; close(): void }
 const PAGE = 256;
 
-function Num({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange(n: number): void }) {
+/** live reports while typing, for numbers that a button uses later. */
+function Num({ label, value, min, max, onChange, live }: { label: string; value: number; min: number; max: number; onChange(n: number): void; live?: boolean }) {
   const [text, setText] = useState(String(value));
   useEffect(() => setText(String(value)), [value]);
   const commit = () => { const n = Math.round(Number(text)); if (text.trim() && Number.isFinite(n)) { const v = Math.max(min, Math.min(max, n)); setText(String(v)); if (v !== value) onChange(v); } else setText(String(value)); };
-  return <label className="lv-field"><span>{label}</span><input type="number" inputMode="numeric" min={min} max={max} value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') commit(); }} /></label>;
+  return <label className="lv-field"><span>{label}</span><input type="number" inputMode="numeric" min={min} max={max} value={text} onChange={(e) => { setText(e.target.value); const n = Number(e.target.value); if (live && e.target.value && Number.isInteger(n) && n >= min && n <= max) onChange(n); }} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') commit(); }} /></label>;
 }
 /** Dragging through a colour picker reports every colour on the way; only the one you stop at counts. */
 function Colour({ label, value, onChange }: { label: string; value: string; onChange(c: string): void }) {
@@ -112,7 +113,7 @@ export function TilesPanel({ edit, refresh }: PanelProps) {
         <label className="lv-field"><span>Picture</span><select value={file} onChange={(e) => setFile(e.target.value)}><option value="">Choose one</option>{pictures.map((f) => <option key={f} value={f}>{f}</option>)}</select></label>
         <div className="lv-pair">
           <label className="lv-field"><span>Tile size</span><select value={size} onChange={(e) => setSize(Number(e.target.value))}>{TILE_SIZES.map((t) => <option key={t} value={t}>{t} pixels</option>)}</select></label>
-          <Num label="Margin" value={margin} min={0} max={64} onChange={setMargin} /><Num label="Gap" value={spacing} min={0} max={64} onChange={setSpacing} />
+          <Num label="Margin" value={margin} min={0} max={64} onChange={setMargin} live /><Num label="Gap" value={spacing} min={0} max={64} onChange={setSpacing} live />
         </div>
         <button type="button" className="btn" disabled={!file} onClick={slice}>Cut into tiles</button>
       </> : <p className="muted small">{project ? 'Upload a PNG, WebP or GIF, or draw one in Pixel Studio, and it shows up here.' : 'Open a project that has a tile picture to use it here.'}</p>}
@@ -229,7 +230,7 @@ export function LevelPanel({ edit, refresh, close }: PanelProps) {
     <p className="small muted">Makes a new project: a small finished game with this level, touch buttons and sound.</p>
     <div className="lv-group">
       <h3>Size in tiles</h3>
-      <div className="lv-pair"><Num label="Width" value={w} min={1} max={MAX_SIDE} onChange={setW} /><Num label="Height" value={h} min={1} max={MAX_SIDE} onChange={setH} />
+      <div className="lv-pair"><Num label="Width" value={w} min={1} max={MAX_SIDE} onChange={setW} live /><Num label="Height" value={h} min={1} max={MAX_SIDE} onChange={setH} live />
         <div className="lv-field"><span id="lv-anchor">Keep this part</span><div className="lv-anchor" role="radiogroup" aria-labelledby="lv-anchor">{[0, 0.5, 1].flatMap((y) => [0, 0.5, 1].map((x) => { const on = anchor[0] === x && anchor[1] === y; return <button key={x + ',' + y} type="button" role="radio" aria-checked={on} className={on ? 'on' : ''} aria-label={['Top', 'Middle', 'Bottom'][y * 2] + ' ' + ['left', 'centre', 'right'][x * 2]} onClick={() => setAnchor([x, y])} />; }))}</div></div></div>
       <button type="button" className="btn" disabled={w === l.width && h === l.height} onClick={resize}>Resize</button>
     </div>

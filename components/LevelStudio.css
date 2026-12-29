@@ -115,3 +115,8 @@
   .lv-tabs { flex-direction: column; } .lv-tabs button { flex: none; padding: 0 8px; }
   .lv-panel { width: 280px; height: auto; border-bottom: 0; }
 }
+/* While playing, a small screen belongs to the game. */
+@media (max-width: 859.98px) {
+  .lv[data-playing] { grid-template: 'bar' auto 'stage' minmax(0, 1fr) / minmax(0, 1fr); }
+  .lv[data-playing] .lv-tools, .lv[data-playing] .lv-side { display: none; }
+}

@@ -79,15 +79,16 @@ function Editor() {
   // Open what was asked for, load its picture, and follow changes made to the file from outside (the AI, History).
   useEffect(() => {
     const want = get().level;
+    const follow = () => { const now = S.path && S.project === get().project?.id ? get().project?.files[S.path] : undefined; if (typeof now === 'string' && now !== S.text && !S.dirty) { const v = S.view; if (openLevel(S.path)) { S.view = v; pictures(); refresh(); } else S.text = now; } };      // a file that cannot be read is reported once
     (async () => {
       if (want) {
         set({ level: '' });
         const same = want === S.path && S.project === get().project?.id;
         if (!(same && (S.dirty || S.text === get().project?.files[want])) && (!S.dirty || (await confirm('Leave unsaved changes?', '"' + S.level.name + '" has changes that are not saved. Opening ' + want + ' drops them.', 'Open and drop them', true)))) { if (openLevel(want)) dropDraft(); }
       }
-      pictures(); refresh();
+      follow(); pictures(); refresh();
     })();
-    const off = bus.on('files', () => { const now = S.path && S.project === get().project?.id ? get().project?.files[S.path] : undefined; if (typeof now === 'string' && now !== S.text && !S.dirty) { const v = S.view; if (openLevel(S.path)) { S.view = v; pictures(); refresh(); } } });
+    const off = bus.on('files', follow);
     return () => { off(); if (S.hist.open) S.hist.cancel(S.level); clearTimeout(draftTimer.current); if (S.dirty) keepDraft(); if (raf.current) { cancelAnimationFrame(raf.current); raf.current = 0; } };
   }, [pictures, refresh]);
   useEffect(() => {
