@@ -11,7 +11,7 @@ import { build } from 'esbuild';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..'), outDir = join(root, 'tests', '.out');
 mkdirSync(outDir, { recursive: true });
 const out = join(outDir, 'level.mjs');
-const parts = ['model', 'autotile', 'tools', 'format', 'tiles', 'physics', 'export', 'newgame'].map((m) => `export * from './lib/level/${m}';`).join('\n');
+const parts = ['model', 'autotile', 'tools', 'format', 'tiles', 'physics', 'export', 'newgame', 'view'].map((m) => `export * from './lib/level/${m}';`).join('\n');
 await build({ stdin: { contents: parts + "\nexport { assemble } from './lib/forge/asm/core';\nexport { m6502 as cpu6502 } from './lib/forge/asm/m6502';\nexport { z80 } from './lib/forge/asm/z80';", resolveDir: root, loader: 'ts' }, bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'error' });
 const L = await import(out);
 const tpl = join(root, 'templates', 'leveled');
@@ -302,4 +302,24 @@ test('a new game from a level holds the kit, the level, its sheet and nothing of
   const g = L.newGameFiles(files, 'Fish & <Chips> $&', { file: 'levels/mine.level.json', text: '{}' }, { path: 'levels/mine.png', b64: 'AA==' });
   assert.deepEqual(Object.keys(g).sort(), ['game.js', 'index.html', 'levels/index.json', 'levels/level-kit.js', 'levels/mine.level.json', 'levels/mine.png']);
   assert.match(g['index.html'], /<title>Fish &amp; &lt;Chips> \$&amp;<\/title>/); assert.deepEqual(JSON.parse(g['levels/index.json']), { title: 'Fish & <Chips> $&', levels: ['levels/mine.level.json'] });
+});
+
+/* ----- the editing view ----- */
+const fakeCanvas = () => { const n = { images: 0, texts: 0 }, g = new Proxy(n, { get: (t, k) => (k in t ? t[k] : k === 'drawImage' ? () => { n.images++; } : k === 'fillText' ? () => { n.texts++; } : () => {}), set: () => true }); return { n, g, getContext: () => g }; };
+test('the view: starts readable, fits the whole level, never loses it off the edge', () => {
+  for (const [w, h] of [[320, 300], [390, 420], [1000, 620], [1500, 950]]) for (const [lw, lh] of [[48, 15], [256, 256], [4, 4], [10, 200]]) {
+    const l = make(lw, lh), f = L.fitView(l, w, h), s = L.startView(l, w, h), W = lw * 16, H = lh * 16;
+    assert.ok(f.x <= 0.01 && f.y <= 0.01 && f.x + w / f.zoom >= W - 0.01 && f.y + h / f.zoom >= H - 0.01, 'everything is in sight');
+    assert.ok(s.zoom * 16 >= 15, 'tiles are large enough to hit'); assert.ok(s.y <= 0);
+    for (const v of [{ x: 1e6, y: 1e6, zoom: 99 }, { x: -1e6, y: -1e6, zoom: 0 }]) { const c = L.clampView(v, l, w, h), left = -c.x * c.zoom, top = -c.y * c.zoom; assert.ok(left <= w - 47 && left + W * c.zoom >= 47 && top <= h - 47 && top + H * c.zoom >= 47, JSON.stringify(c)); }
+  }
+});
+test('the largest map draws only what is in sight, and the small map repaints only what changed', () => {
+  const l = make(256, 256), pic = {}, over = fakeCanvas(); for (const k of L.TILE_LAYERS) L.fillRect(l, k, { x: 0, y: 0, w: 256, h: 256 }, 17);
+  globalThis.document = { createElement: () => over };
+  try {
+    const o = new L.Overview(); o.update(l, pic, 'a'); assert.equal(over.n.images, 3 * 65536); over.n.images = 0; L.drawLine(l, 'main', 3, 3, 5, 3, 18); o.update(l, pic, 'a'); assert.equal(over.n.images, 9, 'three cells of three layers'); over.n.images = 0; o.update(l, pic, 'a'); assert.equal(over.n.images, 0);
+    const look = { grid: true, kinds: true, selection: null, cursor: null, picked: -1, dpr: 1, outside: '#000' };
+    for (const zoom of [0.1, 0.5, 0.8, 1, 2, 6]) { const g = fakeCanvas(); L.drawEditor(g.g, l, pic, o, { x: 500, y: 500, zoom }, 1920, 1000, look); const seen = (Math.ceil(1920 / 16 / zoom) + 1) * (Math.ceil(1000 / 16 / zoom) + 1); assert.ok(g.n.images <= (16 * zoom <= 12 ? 1 : seen * 3), `zoom ${zoom}: ${g.n.images}`); assert.ok(g.n.images >= 1); }
+  } finally { delete globalThis.document; }
 });

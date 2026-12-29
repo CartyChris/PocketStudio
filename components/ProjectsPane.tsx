@@ -129,6 +129,10 @@ export function ProjectsPane() {
               <span className="make-ico make-pixel" aria-hidden="true"><Icon name="grid" size={22} /></span>
               <span className="make-text"><span className="make-name">Pixel Studio</span><span className="make-blurb">Draw and animate sprites, save as PNG</span></span>
             </button>
+            <button type="button" className="make-card" onClick={() => set({ sheet: 'level', level: '' })}>
+              <span className="make-ico make-engine" aria-hidden="true"><Icon name="image" size={22} /></span>
+              <span className="make-text"><span className="make-name">Level Studio</span><span className="make-blurb">Paint a game level, play it on the spot, turn it into a game</span></span>
+            </button>
           </div>
 
           <div className="import-row">

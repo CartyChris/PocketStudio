@@ -15,6 +15,7 @@ import { HistorySheet } from './HistorySheet';
 import { RomLab } from './RomLab';
 import SoundLab from './SoundLab';
 import PixelStudio from './PixelStudio';
+import LevelStudio from './LevelStudio';
 import EngineLab from './EngineLab';
 import { MOD, Palette, togglePalette } from './Palette';
 import { get, set, useS, type View } from '@/lib/studio/state';
@@ -119,6 +120,7 @@ export default function Studio() {
       <RomLab />
       <SoundLab />
       <PixelStudio />
+      <LevelStudio />
       <EngineLab />
       <StarterSheet />
       <PortSheet />

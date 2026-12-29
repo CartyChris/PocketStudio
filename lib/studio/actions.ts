@@ -235,6 +235,7 @@ export function replaceFiles(files: FileMap, focus?: string): void {
 }
 export function openFile(path: string, view?: View): void {
   const p = get().project; if (!p || p.files[path] === undefined) return;
+  if (view === 'code' && /\.level\.json$/i.test(path)) { set({ sheet: 'level', level: path }); return; }      // Level Studio has a button for the text
   p.lastFile = path;
   set({ file: path, sheet: null, ...(view ? { view } : {}) });
 }
