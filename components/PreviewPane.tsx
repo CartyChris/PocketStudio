@@ -47,7 +47,10 @@ let latestRun = 0;
 let shown = '';                                    // the project whose page is in the frame
 let ran = { id: '', rev: -1 };                     // what the latest run was made from
 let buildFailed = false;                           // the frame shows a build error, not the app
+let stored = 0;                                    // how many changes were the page's own data, not an edit
 const alreadyRan = () => ran.id === get().project?.id && ran.rev === get().rev;
+/** A page saving its own data is not an edit: it must not start itself again, nor put off the run after a real edit. */
+function ownData() { const same = alreadyRan(); stored++; markDirty(); if (same) ran.rev = get().rev; }
 /** What to say while a build takes a moment. A console's compiler is downloaded once. */
 const compiled = new Set<string>();
 function waitText(name: string, manifest: unknown): string {
@@ -102,7 +105,7 @@ export function PreviewPane() {
       },
       onStatus: (s) => set({ status: buildFailed && s.startsWith('Running') ? 'Build failed' : s }),
       onSaveFile: (name, blob) => { void import('@/lib/import/archive').then((m) => m.download(blob, name)); },
-      onKv: (kv) => { const p = get().project; if (!p) return; const same = alreadyRan(); p.kv = { ...kv }; markDirty(); if (same) ran.rev = get().rev; },   // a page saving its own data is not an edit: it must not start itself again
+      onKv: (kv) => { const p = get().project; if (!p) return; p.kv = { ...kv }; if (get().save === 'pending') return; ownData(); },   // when a save is on its way already, it takes this along: some games write every frame
       onExternal: setOutside,
       onNav: (href) => {
         const p = get().project; if (!p) return;
@@ -120,9 +123,8 @@ export function PreviewPane() {
         const path = 'saves/' + game + (kind === 'state' ? '.state' : '.srm'), id = uid();
         await Store.putBlob(id, new Blob([data as BlobPart]));
         const p = get().project; if (p?.id !== of) return;      // read after the wait: the AI may have written files, or another project was opened
-        const same = alreadyRan();
         p.files = { ...p.files, [path]: { bin: true, id, size: data.length, mime: 'application/octet-stream' } };
-        set({ project: { ...p } }); markDirty(); if (same) ran.rev = get().rev;
+        set({ project: { ...p } }); ownData();
         toast((kind === 'state' ? 'Save state' : 'In-game save') + ' stored in ' + path + '.', 'ok');
       },
       onPick: (p) => {
@@ -156,12 +158,12 @@ export function PreviewPane() {
   const size = deviceSize(prefs), scale = size && space.w && !actual ? fitScale(size, space) : 1;
 
   // Auto-run after edits (debounced) when enabled.
-  const rev = useS((s) => s.rev);
+  const edits = useS((s) => s.rev - stored);
   useEffect(() => {
     if (!autoRun || !get().project || get().project?.shared) return;
     const t = setTimeout(() => { if (safetyRunning || alreadyRan()) return; const p = get().project; if (p && ran.id === p.id && !buildFailed && host?.swapCss(p.files)) ran.rev = get().rev; else runNow(); }, 900);
     return () => clearTimeout(t);
-  }, [rev, autoRun]);
+  }, [edits, autoRun]);
 
   const agentLooks = useS((s) => !!s.ai.agent?.running);
   const files = project?.files || {};
