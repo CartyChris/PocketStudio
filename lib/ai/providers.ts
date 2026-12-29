@@ -101,7 +101,7 @@ export const PROVIDERS: Provider[] = [
     models: [{ id: 'openai', name: 'Default model' }]
   },
   {
-    id: 'anthropic', name: 'Claude API', base: 'https://api.anthropic.com/v1', key: 'required', keyUrl: 'https://platform.claude.com/settings/keys', keyLabel: 'sk-ant-…',
+    id: 'anthropic', name: 'Claude (Anthropic)', base: 'https://api.anthropic.com/v1', key: 'required', keyUrl: 'https://platform.claude.com/settings/keys', keyLabel: 'sk-ant-…',
     keyRe: /^sk-ant-[\w-]{20,}$/,
     free: 'Paid: Claude straight from Anthropic, billed to your own API account. A Claude subscription does not include it.',
     direct: true, relay: true, maxInput: 200000, defaultModel: 'claude-sonnet-5-6', group: 'paid-key', wire: 'anthropic', models: []

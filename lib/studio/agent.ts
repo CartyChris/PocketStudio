@@ -127,7 +127,7 @@ async function work(prompt: string, opts: RunOptions): Promise<void> {
   markDirty();
   const mine = ctrl = new AbortController(); let ended = () => {}; const over = new Promise<void>((r) => { ended = r; });
   try { void navigator.locks?.request(runLock(pid), () => over).catch(() => {}); } catch { /* old browser */ }
-  let v: AgentView = { step: back?.step || 0, of: 0, plan: [], items: [], running: true, checkpoint: had };
+  let v: AgentView = { step: 0, of: 0, plan: [], items: [], running: true, checkpoint: had };
   const show = (patch: Partial<AgentView>) => { v = { ...v, ...patch }; setAI({ agent: v }); }, add = (i: AgentItem) => show({ items: [...v.items, i].slice(-120) });
   const update = (id: number, f: (c: Extract<AgentItem, { kind: 'call' }>) => AgentItem) => show({ items: v.items.map((i) => (i.kind === 'call' && i.id === id ? f(i) : i)) });
   const errors = opts.errors?.length ? '\n\nErrors shown in the preview:\n' + opts.errors.join('\n') : '', sel = picked ? `\n\nThe person selected this element: ${picked.selector}${picked.file ? ' in ' + picked.file : ''}` : '';
