@@ -14,7 +14,7 @@ async function load(id, files) {
   await build({ stdin: { contents: files.map((f) => `export * from './templates/${id}/js/${f}.js';`).join('\n'), resolveDir: root, loader: 'js' }, bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'error' });
   return import(out);
 }
-const NEW = ['roguelike', 'budget'];
+const NEW = ['roguelike', 'budget', 'racer'];
 
 test('each new template is complete: card, page, files that exist, no outside address', () => {
   for (const id of NEW) {
@@ -143,4 +143,48 @@ test('Where It Goes: months, sums, search and the double coffee', () => {
   const m = B.merge([], [coffee, coffee]); assert.equal(m.added, 2); assert.equal(B.merge(m.list, [coffee, coffee, coffee]).added, 1); assert.ok(m.list.every(B.isEntry));
   const svg = B.barChart(B.months(list, '2026-02', 6), (c) => String(c), (x) => x, '2026-02'); assert.equal((svg.match(/<rect/g) || []).length, 12); assert.doesNotMatch(svg, /NaN|undefined/);
   for (const [c, t] of [[0, 10000], [1, 1], [240, 250], [990, 1000], [120000, 200000]]) assert.equal(B.niceTop(c), t);
+});
+
+/* ----- Night Circuit ----- */
+const C = await load('racer', ['config', 'track', 'race', 'view']);
+function drive(track, car, skill, ghost) { const r = C.newRace(track, car, ghost), seen = { bump: 0, lap: 0, finish: 0 }; for (let n = 0; n < 60 * 400 && !r.over; n++) for (const e of C.step(r, C.autopilot(r, skill), 1 / 60)) seen[e]++; return { r, seen }; }
+
+test('Night Circuit: tracks close into a loop without a step in the road', () => {
+  for (const id in C.TRACKS) {
+    const t = C.buildTrack(C.TRACKS[id].road), p = t.pieces; assert.equal(t.length, p.length * C.SEGMENT);
+    p.forEach((s, i) => { const next = p[(i + 1) % p.length]; assert.ok(Math.abs(s.y1 - next.y0) < 1e-6, id + ' height at ' + i); assert.ok(Math.abs(s.bend - next.bend) < .8, id + ' bend at ' + i); assert.ok(Math.abs(s.y1 - s.y0) < 140, id + ' is not a wall at ' + i); });
+  }
+  assert.equal(C.ahead(100, 50, 1000), -50); assert.equal(C.ahead(950, 50, 1000), 100); assert.equal(C.wrap(-10, 1000), 990);
+});
+
+test('Night Circuit: three laps add up, and the clock does not care how often it is asked', () => {
+  const { r, seen } = drive('harbour', 'swift', 1);
+  assert.deepEqual([seen.lap, seen.finish, r.laps.length], [3, 1, 3]); assert.ok(Math.abs(r.laps.reduce((a, b) => a + b) - r.time) < .02, 'laps add up to the race');
+  const run = (dt) => { const q = C.newRace('harbour', 'swift'); q.traffic = []; for (let t = 0; t < 60 && !q.laps.length; t += dt) { q.x = 0; C.step(q, { steer: 0, gas: true }, dt); } return q.laps[0]; };
+  assert.ok(Math.abs(run(1 / 30) - run(1 / 120)) < .15, run(1 / 30) + ' and ' + run(1 / 120));
+  assert.equal(C.clock(83.456), '1:23.46'); assert.equal(C.clock(null), '-:--.--'); assert.equal(C.clock(5), '0:05.00'); assert.doesNotMatch(C.clock(59.999), /60/);
+});
+
+test('Night Circuit: every car has a track it is good at, medals are within reach, and better driving is faster', () => {
+  const best = {};
+  for (const t in C.TRACKS) for (const c in C.CARS) { const { r } = drive(t, c, 1); assert.ok(r.over, c + ' finishes ' + t); (best[t] ||= {})[c] = Math.min(...r.laps); }
+  for (const t in best) {
+    const l = Object.values(best[t]), [gold, silver, bronze] = C.TRACKS[t].medals; assert.ok(Math.max(...l) / Math.min(...l) < 1.12, t + ': the cars are close, ' + JSON.stringify(best[t]));
+    assert.ok(Math.min(...l) < gold && gold < silver && silver < bronze, t + ' gold can be won'); assert.equal(C.medal(t, gold), 0); assert.equal(C.medal(t, bronze + 1), -1);
+  }
+  assert.ok(best.ridge.wisp < best.ridge.swift && best.ridge.swift < best.ridge.anvil, 'bends suit the Wisp');
+  assert.ok(drive('ridge', 'swift', 0).r.time > drive('ridge', 'swift', 1).r.time + 5);
+  const idle = C.newRace('harbour', 'swift'); for (let n = 0; n < 60 * 60; n++) C.step(idle, { steer: 0, gas: true }, 1 / 60); assert.ok(idle.laps.length < 1, 'holding the gas and nothing else ends in the grass');
+});
+
+test('Night Circuit: the ghost drives your best lap again', () => {
+  const { r } = drive('harbour', 'wisp', 1), g = r.newBest; assert.equal(g.time, Math.min(...r.laps)); assert.ok(C.isGhost(JSON.parse(JSON.stringify(g)))); assert.ok(JSON.stringify(g).length < 12000, 'small enough to keep');
+  let z = -1; for (let t = 0; t < g.time; t += .07) { const p = C.ghostAt(g, t); assert.ok(p.z >= z && p.z <= r.track.length, 'only forwards'); z = p.z; assert.ok(Math.abs(C.ghostTime(g, p.z) - t) < .11, 'the gap to yourself is nothing'); }
+  assert.ok(z > r.track.length * .99); assert.equal(C.ghostAt(g, g.time), null); assert.equal(C.ghostAt(null, 1), null); assert.equal(C.isGhost({ time: 30, path: 'x' }), false);
+  const slow = drive('harbour', 'wisp', 0, { time: 1, path: g.path }).r; assert.equal(slow.newBest, null, 'a slower lap keeps the old ghost');
+});
+
+test('Night Circuit: the light goes from day to night without a jump', () => {
+  const sum = (t) => C.lightAt(t).sky[0].match(/\d+/g).reduce((a, b) => a + +b, 0); let last = sum(0); assert.ok(sum(0) > 300 && sum(1) < 60);
+  for (let t = 0; t <= 1; t += .02) { assert.ok(Math.abs(sum(t) - last) < 40); last = sum(t); } assert.equal(C.lightAt(1).dark, .8); assert.equal(C.lightAt(9).dark, .8);
 });
