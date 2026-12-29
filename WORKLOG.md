@@ -165,7 +165,7 @@ Built:
 - New tools: Level Studio (with the template Level pack platformer) and Tune Lab. Six more templates: Deep Below, Night Circuit, Hold the Hill, Pocket Synth, Where It Goes, Slides from text. React without the internet.
 - Sharing: link, own QR encoder, files, save to GitHub.
 - First screen and workspace: projects first with pictures, grouped templates, a welcome; dividers, three columns, search in all files, tabs, shortcuts.
-- Faster start: the labs, sheets, AI, Terminal and Settings, the templates' files, the page builder with its parser, and the ZIP and Markdown libraries are fetched when first needed, and one by one in quiet moments after the start. By a count of the imports the first screen's own source went from about 1.6 MB plus 480 KB of template files to about 540 KB (source text with styles, before minifying). The real download is not measured yet: tests/audit/size.mjs prints it on GitHub.
+- Faster start: the labs, sheets, AI, Terminal and Settings, the templates' files, the page builder with its parser, and the ZIP and Markdown libraries are fetched when first needed, and one by one in quiet moments after the start. By a count of the imports the first screen's own source went from about 1.6 MB plus 480 KB of template files to about 540 KB (source text with styles, before minifying). The real download, measured on GitHub at commit 7a3db2e: 252.9 kB of JavaScript, gzipped, in 13 files (the whole studio: 1,365 kB). The version before was not measured.
 
 Decisions:
 - The preview sandbox stays closed. Missing browser features get stand-ins, never allow-same-origin.
@@ -174,7 +174,7 @@ Decisions:
 - When a provider runs out, changing by itself is off by default and never picks a paid provider.
 - Later parts do not use React.lazy: it keeps a failed download for good and shows its placeholder for a moment even when the part is already there. components/later.tsx does the same job with "Try again"; after a second failure it offers to reload, because some browsers remember a failed file.
 - No fetching ahead with data saving on or on a slow connection. Only Chromium tells, so Safari and Firefox always fetch ahead.
-- The size check only reports. Set the repository variable PF_FIRST_KB once the first numbers are known.
+- The size check fails above 273 kB: the first measured size plus 8%. The repository variable PF_FIRST_KB replaces that.
 
 Faults found by tests:
 - The first message to the AI in a new project stayed out of the chat. Reloading while the AI worked was recorded as a problem. Closing the page within a moment of a step lost the run.
@@ -183,8 +183,8 @@ Faults found by tests:
 - Player: Shift+Tab got stuck in the menu, and without a graphics chip the game crawled. Level Studio, Sound Lab, Pixel Studio and the bars ran off the side at some widths.
 - IndexedDB connections that Safari drops were not opened again.
 
-State of the tests on GitHub at commit 1e562fb: unit 453 (443 pass, 9 skipped, 1 fails: three new templates are missing from a list in tests/unit/home.test.mjs). Browser suites: app, ai, making, safekeeping, tools, player, emulator, consoles, artifact, safari-engine and tour pass. Failing there: Firefox 5 of 26, WebKit 12 of 26, workspace 9 of 33, home and sharing 3 of 18. The faster start came after that run.
+State of the tests on GitHub at commit 7a3db2e: every job passes. Unit 472 (9 skipped in `check` for want of the Rust fixtures, none in `preview`), Firefox 26 of 26, WebKit 26 of 26, and the faster start's two browser tests. The React Native web test skips itself there, because react-native-web is not installed.
 
 Not verified:
-- The faster start in any browser or build: only its unit tests, and a type check against stand-in types, ran here. tests/e2e/faststart.test.mjs and the size check have never run. Whether "Try again" is enough after a failed file, or the reload is needed, is not known for this bundler.
+- The faster start in Firefox and Safari with a failed download or without a connection: tests/e2e/faststart.test.mjs runs in Chromium only.
 - A live key of any provider, saving to the real GitHub from the share sheet, a real phone, a real MIDI keyboard or gamepad, real consoles, sound by ear.

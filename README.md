@@ -78,7 +78,7 @@ It opens without a connection after one visit. The first screen loads first; the
 |---|---|
 | Ctrl/⌘+K | Command palette |
 | Ctrl/⌘+Enter, Ctrl/⌘+S | Run, save now |
-| Ctrl/⌘+1 to 5 | Projects, Code, Preview, AI, Terminal |
+| Alt/⌥+1 to 5 | Projects, Code, Preview, AI, Terminal |
 | Ctrl/⌘+P, Ctrl/⌘+Shift+F | Go to a file, search in all files |
 | Ctrl/⌘+Shift+O, Ctrl+G | Go to a function, class or label; go to a line |
 | Ctrl/⌘+B, Ctrl+` | Files column, console |
@@ -367,10 +367,10 @@ npm run build && npm start
 
 ```bash
 npm test                 # unit + API routes (mocked upstreams), Zig core vs Rust fixtures, agent, storage, sharing, levels, tunes, player, terminal tools and MCP
-node tests/audit/size.mjs   # how much JavaScript the first screen loads, after a build; PF_FIRST_KB=<number> makes it fail above that
+node tests/audit/size.mjs   # how much JavaScript the first screen loads, after a build; fails above 273 kB gzipped (PF_FIRST_KB=<number> sets another limit, 0 only reports)
 npm run test:rom         # one game per console is compiled, booted and played (13), and the starter templates in real cores
 npm run test:prepare     # Rust fixtures + ABI stub + browser harness (needs cargo, clang)
-npm run test:browser     # preview engine (40), terminal transport (21), React Native web template (10), Playwright
+npm run test:browser     # preview engine (67), terminal transport (21), Playwright; the React Native web template (10) only where react-native-web is installed, so not on GitHub
 npm run build && npm run test:e2e        # end-to-end flows against `next start`, in Chromium: app, first screen, workspace, AI, templates, preview tools, player, Level Studio, Tune Lab, sharing, safekeeping, consoles
 BROWSER=firefox node --test tests/e2e/browsers.test.mjs   # one tour of the studio in Firefox (or webkit, or chromium)
 npm run build && node --test tests/e2e/faststart.test.mjs # parts that are fetched later: a failed download, and opening everything without the server
@@ -378,11 +378,11 @@ npm run test:webkit      # HTML ports of 11 consoles, and the studio with SNES, 
 npm run test:artifact    # the Claude artifact under the viewer's security headers: games, AI, downloads, safe areas, contrast in all 15 themes, every control at 320 to 430 px
 LIVE_URL=https://your-site.vercel.app npm run test:live   # a deployed site in desktop Chrome and an iPhone profile in WebKit (npx playwright install chromium webkit)
 npm run test:audit -- http://localhost:3000 local   # every template + axe-core on 8 views x 2 widths (npm i --no-save axe-core)
-npm run test:emulator    # real EmulatorJS with self-hosted mGBA + FCEUmm: input, mods, AI mod, ROM Lab, saves (5)
+npm run test:emulator    # real EmulatorJS with self-hosted mGBA + FCEUmm: input, mods, AI mod, ROM Lab, saves (8)
 cd rust/pf-core && cargo test --features ffi-check   # 18 Rust tests
 ```
 
-`npm test` ran 453 tests on GitHub on 2026-12-29 (commit 1e562fb): 443 passed, 9 were skipped because they need files other steps make, and 1 failed, about three new templates missing from a list in a test. Three tests were added after that run.
+`npm test` ran 472 tests on GitHub on 2026-12-29 (commit 7a3db2e): 463 passed and 9 were skipped because they need the Rust fixtures. The `preview` job makes those first, and there all 472 passed. The first screen loaded 252.9 kB of JavaScript, gzipped, out of 1,365 kB for the whole studio.
 
 ### Browsers tested
 
@@ -394,7 +394,7 @@ Only what the workflows in `.github/workflows` run:
 | `browser`, on `upgrade/**` branches and pull requests | Chromium for every suite. Playwright's Firefox and WebKit for one tour at phone and laptop size (Firefox: a narrow window, not a phone). WebKitGTK for HTML ports and console games. |
 | `live`, after every push to `main` | Chromium at desktop size and WebKit with an iPhone profile, on the deployed site |
 
-In the run of 2026-12-29 (commit 1e562fb) the Firefox tour passed 21 of 26 checks and the WebKit tour 14 of 26. The failing ones were console games with their HTML file and the console and network list in both; starting a project and reloading (Firefox at laptop size, WebKit at both); and Level Studio, Tune Lab and backups in WebKit. Whether the studio or the test is at fault was still being looked into, so treat those as not confirmed there.
+In the run of 2026-12-29 (commit 7a3db2e) every suite passed, with 26 of 26 checks in the Firefox tour and 26 of 26 in the WebKit tour.
 
 ## Limits and honest notes
 

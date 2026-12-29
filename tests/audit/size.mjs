@@ -1,11 +1,14 @@
 // How much JavaScript the first screen loads, gzipped, from a finished build (.next). Run after `npm run build`:
 //   node tests/audit/size.mjs            prints it
-//   PF_FIRST_KB=350 node tests/audit/size.mjs   fails above 350 kB (0, the default, only reports)
+//   PF_FIRST_KB=350 node tests/audit/size.mjs   fails above 350 kB instead of BUDGET (0 only reports)
 // Counted: the scripts in the page's HTML plus the studio itself, which the page fetches as it starts (components/ClientRoot.tsx).
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
+
+/** Kilobytes: the 252.9 measured on GitHub on 2026-12-29 (commit 7a3db2e) plus 8%. */
+const BUDGET = 273;
 
 /** A piece of text that only the studio's own file holds (components/Studio.tsx). */
 const MARK = 'Search and commands (';
@@ -34,7 +37,7 @@ export function firstScreen(next) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const next = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '.next'), kb = (n) => (n / 1000).toFixed(1).padStart(8) + ' kB';
   if (!existsSync(join(next, 'build-manifest.json'))) { console.error('No build here. Run npm run build first.'); process.exit(1); }
-  const { files, how } = firstScreen(next), sum = files.reduce((n, f) => n + f.gzip, 0), budget = Number(process.env.PF_FIRST_KB) || 0;
+  const { files, how } = firstScreen(next), sum = files.reduce((n, f) => n + f.gzip, 0), budget = Number(process.env.PF_FIRST_KB || BUDGET) || 0;
   for (const f of files) console.log(kb(f.gzip) + kb(f.bytes) + '  ' + f.file);
   const dir = join(next, 'static', 'chunks'), all = readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.js')).reduce((n, f) => n + gzipSync(readFileSync(join(dir, f)), { level: 9 }).length, 0);
   console.log('\nFirst screen: ' + kb(sum).trim() + ' of JavaScript, gzipped, in ' + files.length + ' files. All of the studio: ' + kb(all).trim() + '. Budget: ' + (budget ? budget + ' kB' : 'none, report only') + '.');

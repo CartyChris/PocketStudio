@@ -17,6 +17,6 @@ jobs:
       - run: npm run build
         env: { PF_INSTALL_RUST: '0' }
       - run: npm test
-      # What the first screen loads. Reports only until PF_FIRST_KB is set to a number of kilobytes.
+      # What the first screen loads. The budget is in the script; the repository variable PF_FIRST_KB replaces it (kilobytes, 0 only reports).
       - run: node tests/audit/size.mjs
-        env: { PF_FIRST_KB: '${{ vars.PF_FIRST_KB || 0 }}' }
+        env: { PF_FIRST_KB: '${{ vars.PF_FIRST_KB }}' }
