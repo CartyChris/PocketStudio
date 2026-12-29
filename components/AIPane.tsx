@@ -7,9 +7,9 @@ import { RichText } from './RichText';
 import { get, set, setAI, useS } from '@/lib/studio/state';
 import { setPrefs, toast } from '@/lib/studio/actions';
 import { apply, clearChat, reject, stop } from '@/lib/studio/ai';
-import { askAI, stopAgent } from '@/lib/studio/agent';
+import { askAI, say, stopAgent } from '@/lib/studio/agent';
 import { AgentPanel } from './AgentPanel';
-import { Delay, Offer, Thought, UsageLine } from './AIStatus';
+import { Delay, Offer, Queue, ResumeCard, Thought, UsageLine } from './AIStatus';
 import { usageText, type Usage } from '@/lib/ai/usage';
 import { ModelSheet, ProviderList, ProvidersSheet } from './AIProviders';
 import { providerById } from '@/lib/ai/providers';
@@ -68,7 +68,12 @@ function Chat() {
   useEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; }, [chat.length, ai.stream.length > 0, ai.proposal]);
   useEffect(() => { const el = box.current; if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) el.scrollTop = el.scrollHeight; }, [ai.stream]);
 
-  const go = (t = text) => { if (!t.trim() && !ai.images.length) return; const q = t || 'Use the attached image.'; void askAI(q); setText(''); };
+  const go = (t = text) => {
+    if (!t.trim() && !ai.images.length) return;
+    if (ai.busy) { if (steer && t.trim()) { say(t); setText(''); } return; }   // the agent reads it at its next step; a chat answer has to finish first
+    void askAI(t || 'Use the attached image.'); setText('');
+  };
+  const steer = ai.busy && !!ai.agent?.running;
   const fix = () => void askAI('', { fix: true });
   async function addImages(fl: FileList | null) {
     if (!fl) return;
@@ -112,6 +117,8 @@ function Chat() {
           </div>
         ) : null}
         <Delay /><Offer />
+        <Queue send={(t) => void askAI(t)} />
+        <ResumeCard />
         {ai.error ? <div className="note bad" role="alert">{ai.error}<button type="button" className="link" onClick={() => setAI({ error: null })}>Dismiss</button></div> : null}
         {ai.proposal ? <Review changes={ai.proposal} cut={ai.cut} /> : null}
       </div>
@@ -127,10 +134,11 @@ function Chat() {
           <button type="button" className={'agent-toggle' + (agentOn ? ' on' : '')} aria-pressed={agentOn} disabled={ai.busy} title={agentOn ? 'Agent: works in steps, builds, plays and checks' : 'Chat: answers once, you review the changes'} onClick={() => setPrefs({ aiAgent: !agentOn })}>{agentOn ? 'Agent' : 'Chat'}</button>
           <IconBtn icon="image" label="Attach a screenshot or sketch" onClick={() => imgIn.current?.click()} />
           <input ref={imgIn} type="file" accept="image/*" multiple hidden onChange={(e) => { addImages(e.target.files); e.target.value = ''; }} />
-          <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder={picked ? 'What should change about this element?' : project ? 'Ask for a change…' : 'Describe an app…'} aria-label="Message the AI"
+          <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder={steer ? 'Tell the AI something…' : picked ? 'What should change about this element?' : project ? 'Ask for a change…' : 'Describe an app…'} aria-label="Message the AI"
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); go(); } }}
             onPaste={(e) => { const f = Array.from(e.clipboardData.files).filter((x) => x.type.startsWith('image/')); if (f.length) { e.preventDefault(); const dt = new DataTransfer(); f.forEach((x) => dt.items.add(x)); addImages(dt.files); } }} />
-          {ai.busy ? <IconBtn icon="stop" label="Stop" onClick={() => { stop(); stopAgent(); }} tone="danger" /> : <button type="submit" className="send" aria-label="Send" disabled={!text.trim() && !ai.images.length}><Icon name="send" size={18} /></button>}
+          {ai.busy ? <IconBtn icon="stop" label="Stop" onClick={() => { stop(); stopAgent(); }} tone="danger" /> : null}
+          {!ai.busy || (steer && text.trim()) ? <button type="submit" className="send" aria-label={steer ? 'Send to the working AI' : 'Send'} disabled={!text.trim() && !ai.images.length}><Icon name="send" size={18} /></button> : null}
         </div>
       </form>
     </>

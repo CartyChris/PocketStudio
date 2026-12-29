@@ -53,6 +53,7 @@ export function AgentPanel() {
         {items.map((i, k) => i.kind === 'call' ? <Call key={'c' + i.id} item={i} />
           : i.kind === 'text' ? <li key={k} className="ag-text"><RichText text={i.text} /></li>
           : i.kind === 'thought' ? <li key={k} className="ag-text"><Thought text={i.text} /></li>
+          : i.kind === 'said' ? <li key={k} className="ag-text"><p className="ai-said"><strong>You:</strong> {i.text}</p></li>
           : i.kind === 'wait' ? <li key={k} className="ag-wait"><Icon name="history" size={14} />{i.text}</li>
           : <li key={k} className="ag-change"><button type="button" className="ag-row" onClick={() => openFile(i.path, 'code')} disabled={i.status === 'delete' || !get().project?.files[i.path]}><Icon name={i.status === 'delete' ? 'trash' : 'pencil'} size={16} /><span className="ag-label">{i.path}</span><span className="stat"><span className="add">+{i.add}</span> <span className="del">−{i.del}</span></span></button>{i.problems.length ? <p className="ag-problem">{i.problems[0]}</p> : null}</li>)}
       </ul> : null}

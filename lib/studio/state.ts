@@ -23,12 +23,13 @@ export type AgentItem =
   | { kind: 'text'; text: string }
   | { kind: 'call'; id: number; tool: string; label: string; ok?: boolean; result?: string; images: string[] }
   | { kind: 'change'; path: string; status: 'create' | 'modify' | 'delete'; add: number; del: number; problems: string[] }
-  | { kind: 'wait' | 'thought'; text: string };
+  | { kind: 'wait'; text: string } | { kind: 'thought'; text: string } | { kind: 'said'; text: string };
 export interface AgentView { step: number; of: number; plan: { text: string; done: boolean }[]; items: AgentItem[]; running: boolean; checkpoint: boolean; /** Finished files to save, such as an HTML port. */ files?: string[]; usage?: Usage }
 
 export interface AIState {
   busy: boolean; stream: string; reasoning: string; error: string | null;
   proposal: Change[] | null; proposalPrompt: string; images: string[]; cut: boolean; agent: AgentView | null;
+  /** Messages for the agent that it has not read yet. */ queue: { id: number; text: string }[];
   /** Why the answer is delayed; `until` is a clock time. */ notice: { text: string; until?: number } | null;
   /** The provider ran out: others that could go on. */ offer: { text: string; from: ProviderId; to: ProviderId[] } | null;
 }
@@ -62,7 +63,7 @@ export interface State {
   consoleOpen: boolean;
 }
 
-export const AI_IDLE: AIState = { busy: false, stream: '', reasoning: '', error: null, proposal: null, proposalPrompt: '', images: [], cut: false, agent: null, notice: null, offer: null };
+export const AI_IDLE: AIState = { busy: false, stream: '', reasoning: '', error: null, proposal: null, proposalPrompt: '', images: [], cut: false, agent: null, notice: null, offer: null, queue: [] };
 
 let state: State = {
   boot: 'loading', storeMode: 'checking', storeNote: '', prefs: { ...DEFAULTS }, view: 'projects',

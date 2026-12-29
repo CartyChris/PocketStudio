@@ -4,6 +4,7 @@
 import type { FileMap } from './paths';
 import { isBin, LIMITS } from './paths';
 import type { Usage } from '../ai/usage';
+import type { AgentSave } from '../agent/resume';
 
 export interface Project {
   id: string; name: string; template: string | null;
@@ -11,6 +12,7 @@ export interface Project {
   files: FileMap; kv: Record<string, string>;
   lastFile?: string;
   chat?: ChatMessage[];              // AI conversation for this project
+  agentRun?: AgentSave;              // an AI run that can go on after a reload
   usage?: Usage;                     // tokens this project's AI work has used
   emu?: Record<string, { system?: string; core?: string; resume?: boolean; mods?: boolean }>;   // per-game emulator choices
 }
