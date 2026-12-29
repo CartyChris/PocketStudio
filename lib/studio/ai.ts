@@ -137,6 +137,13 @@ export async function apply(paths: string[]): Promise<void> {
   if (get().prefs.aiAutoRun) bus.emit('run', { reason: 'ai' });
 }
 export function reject(): void { setAI({ proposal: null }); }
+/** Applies what fits, then asks for the edits that did not match the files. */
+export async function repair(paths: string[]): Promise<void> {
+  const bad = (get().ai.proposal || []).flatMap((c) => { const n = c.problems.filter((x) => /did not match/.test(x)); return n.length ? ['- ' + c.path + ': ' + n.join(' ')] : []; });
+  if (!bad.length || get().ai.busy) return;
+  await apply(paths);
+  await send('Some of your edits did not match the current files and were skipped:\n' + bad.join('\n') + '\nSend only those changes again. Copy the SEARCH lines exactly from the files as they are now.');
+}
 
 /** Takes the conversation back to just before one of the person's messages and hands its text to the composer. Files stay
     as they are (History undoes those). */

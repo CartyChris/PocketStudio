@@ -164,3 +164,8 @@ test('usage: only what is known, estimates are called estimates', () => {
   const real = { in: 10, out: 1, cached: 0, cost: 0.02 }; assert.equal(U.usageText(real), '10 tokens in, 1 out, $0.02'); assert.match(U.usageText(U.addUsage(real, a)), /at least \$0\.02$/);
   assert.match(U.usageText({ in: 1, out: 1, cached: 0, cost: 0 }), /\$0$/);
 });
+
+test('who can take over: largest first, a local model last, paid ones are named as paid', () => {
+  assert.deepEqual(PV.takeOver(['openrouter', 'groq', 'cerebras', 'local', 'gemini'], 'gemini', new Set(['cerebras'])), ['openrouter', 'groq', 'local']);
+  assert.deepEqual(['anthropic', 'openai', 'custom', 'groq', 'house'].map(PV.isPaid), [true, true, true, false, false]);
+});

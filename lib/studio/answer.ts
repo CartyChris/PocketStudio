@@ -28,7 +28,7 @@ export function countUsage(u: Usage | undefined, projectId: string): void {
   p.usage = addUsage(p.usage, u); markDirty();
 }
 
-export interface AnswerHandlers { onText(full: string): void; onReasoning(t: string): void; /** Something worth keeping in the transcript. */ note?(text: string): void }
+export interface AnswerHandlers { onText(full: string): void; onReasoning(t: string): void; /** Something worth keeping in the transcript. */ note?(text: string): void; /** The answer is held up (true) or goes on (false). */ held?(on: boolean): void }
 /** Asks the provider in use. Changes `seat` when another one takes over, so the next question goes there too. */
 export async function answer(seat: Seat, messages: Msg[], signal: AbortSignal, h: AnswerHandlers): Promise<Answer> {
   const spent = new Set<ProviderId>();
@@ -41,7 +41,8 @@ export async function answer(seat: Seat, messages: Msg[], signal: AbortSignal, h
       return s;
     };
     if (get().prefs.aiAutoSwitch) for (const id of to) if (!isPaid(id)) { const s = await move(id); if (s) return s; }
-    for (;;) {
+    h.held?.(true);
+    try { for (;;) {
       const id = await new Promise<ProviderId | null>((res) => {
         const quit = () => decide?.(null);
         decide = (x) => { decide = null; signal.removeEventListener('abort', quit); setAI({ offer: null }); res(x); };
@@ -52,11 +53,12 @@ export async function answer(seat: Seat, messages: Msg[], signal: AbortSignal, h
       if (id === from.provider) { spent.delete(id); return from; }              // "Try again"
       const s = await move(id); if (s) return s;
       to.splice(to.indexOf(id), 1); if (!to.length) return null;
-    }
+    } } finally { h.held?.(false); }
   };
   try {
     const r = await complete({
-      ...seat, messages, signal, onText: h.onText, onReasoning: h.onReasoning, notice: (notice) => setAI({ notice }), another, nap: naps.nap,
+      ...seat, messages, signal, onText: h.onText, onReasoning: h.onReasoning, notice: (notice) => setAI({ notice }), another,
+      nap: async (ms, sig) => { h.held?.(true); try { await naps.nap(ms, sig); } finally { h.held?.(false); } },
       chat: (id, model, m, on, sig, opts) => { let real = model; return chat(id, model, m, { ...on, onMeta: (x) => { if (x.model) real = x.model; on.onMeta?.({ ...x, usage: withPrice(id, real, x.usage) }); } }, sig, opts); }
     });
     seat.provider = r.provider; seat.model = r.model; return r;

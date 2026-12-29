@@ -3,7 +3,7 @@
 import { Store, uid, type ChatMessage } from '../core/store';
 import { vendorBase } from '../core/env';
 import { cleanPath, isBin, type FileMap } from '../core/paths';
-import { AIError, modelsFor, type Msg, type Part } from '../ai/client';
+import { AIError, contextFor, modelsFor, type Msg, type Part } from '../ai/client';
 import { addUsage, type Usage } from '../ai/usage';
 import { answer, countUsage } from './answer';
 import { providerById } from '../ai/providers';
@@ -105,6 +105,14 @@ export async function askAI(prompt: string, opts: { fix?: boolean; images?: stri
 export async function resumeTask(): Promise<void> { const s = readSave(get().project?.agentRun); if (s) await runTask(s.goal, { resume: s }); }
 export function dismissRun(): void { const p = get().project; if (!p?.agentRun) return; delete p.agentRun; markDirty(); }
 
+/** Keeps a phone's screen on during a run: a locked phone cuts the connection. Returns the way to stop. */
+function stayAwake(): () => void {
+  let lock: { release(): Promise<void> } | null = null, over = false;
+  const take = () => { if (over || document.visibilityState !== 'visible') return; try { void navigator.wakeLock?.request('screen').then((l) => { if (over) void l.release().catch(() => {}); else lock = l; }).catch(() => {}); } catch { /* not supported */ } };
+  take(); document.addEventListener('visibilitychange', take);                 // the browser drops the lock when the page is hidden
+  return () => { over = true; document.removeEventListener('visibilitychange', take); void lock?.release().catch(() => {}); };
+}
+
 let working = false;
 export async function runTask(prompt: string, opts: RunOptions = {}): Promise<void> {
   if (working || get().ai.busy) return;                                       // a second tap while the first one is still getting ready
@@ -127,6 +135,7 @@ async function work(prompt: string, opts: RunOptions): Promise<void> {
   markDirty();
   const mine = ctrl = new AbortController(); let ended = () => {}; const over = new Promise<void>((r) => { ended = r; });
   try { void navigator.locks?.request(runLock(pid), () => over).catch(() => {}); } catch { /* old browser */ }
+  const sleepy = stayAwake();
   let v: AgentView = { step: 0, of: 0, plan: [], items: [], running: true, checkpoint: had };
   const show = (patch: Partial<AgentView>) => { v = { ...v, ...patch }; setAI({ agent: v }); }, add = (i: AgentItem) => show({ items: [...v.items, i].slice(-120) });
   const update = (id: number, f: (c: Extract<AgentItem, { kind: 'call' }>) => AgentItem) => show({ items: v.items.map((i) => (i.kind === 'call' && i.id === id ? f(i) : i)) });
@@ -150,11 +159,11 @@ async function work(prompt: string, opts: RunOptions): Promise<void> {
   let sees = true, last = 0;
   const plain = (m: Msg[]): Msg[] => m.map((x) => (typeof x.content === 'string' ? x : { ...x, content: x.content.filter((c) => c.type === 'text').map((c) => (c as { text: string }).text).join('\n') + '\n(There were pictures here, but this model cannot see them. Use the measurements, or "letters": true in game.play.)' }));
   const spend = (u?: Usage) => { if (u) { countUsage(u, pid); show({ usage: addUsage(v.usage, u) }); } };
-  const ask = async (messages: Msg[], signal: AbortSignal): Promise<string> => {
+  const ask = async (messages: Msg[], signal: AbortSignal, held: (on: boolean) => void): Promise<string> => {
     let thought = '';
     const go = async (m: Msg[]) => {
       try {
-        const r = await answer(seat, m, signal, { onText: (full) => { const now = performance.now(); if (now - last > 90) { last = now; setAI({ stream: full }); } }, onReasoning: (t) => { thought = (thought + t).slice(-8000); setAI({ reasoning: thought }); }, note: (text) => { sees = true; add({ kind: 'wait', text }); } });
+        const r = await answer(seat, m, signal, { onText: (full) => { const now = performance.now(); if (now - last > 90) { last = now; setAI({ stream: full }); } }, onReasoning: (t) => { thought = (thought + t).slice(-8000); setAI({ reasoning: thought }); }, note: (text) => { sees = true; add({ kind: 'wait', text }); }, held });
         spend(r.usage); if (r.parts > 1) add({ kind: 'wait', text: 'A long reply arrived in ' + r.parts + ' parts.' });
         if (thought.trim()) add({ kind: 'thought', text: thought.trim().slice(-4000) });
         return r.text;
@@ -172,12 +181,14 @@ async function work(prompt: string, opts: RunOptions): Promise<void> {
   try {
     const kind = kindOf(p.files), [{ runAgent, reportText, headline }, { kbIndex }, tools] = await Promise.all([import('../agent/loop'), import('../kb/index'), toolsFor(kind, p.files)]);
     if (images.length) history.push({ role: 'user', content: [{ type: 'text', text: 'Pictures from the person:' }, ...images.map((url): Part => ({ type: 'image_url', image_url: { url } }))] }, { role: 'assistant', content: 'I have the pictures.' });
-    report = await runAgent({ goal, tools, ctx: studioContext(mine.signal, pid), ask, signal: mine.signal, vision: true, kind, kbIndex: kbIndex(), history, onEvent,
+    // A small free window gets short results, a large one remembers more of what was read.
+    const room = await contextFor(provider, model).catch(() => 32000), limits = { resultChars: Math.max(2500, Math.min(9000, Math.floor(room * 0.5))), fresh: room >= 60000 ? 5 : 2 };
+    report = await runAgent({ goal, limits, tools, ctx: studioContext(mine.signal, pid), ask, signal: mine.signal, vision: true, kind, kbIndex: kbIndex(), history, onEvent,
       inbox: () => { const q = get().ai.queue; if (q.length) setAI({ queue: [] }); return q.map((x) => x.text); },
       onSave: keep, ...(back ? { resume: { ...back, note: resumeNote(back, get().project!.files) } } : {}) });
     text = reportText(report); head = headline(report);
   } catch (e) { text = 'The agent stopped: ' + ((e as Error).message || e); setAI({ error: (e as Error).message || String(e) }); }
-  ctrl = null; ended(); show({ running: false, files: report?.changed.filter((c) => c.status !== 'delete' && c.path.startsWith('exports/')).map((c) => c.path) });
+  ctrl = null; ended(); sleepy(); show({ running: false, files: report?.changed.filter((c) => c.status !== 'delete' && c.path.startsWith('exports/')).map((c) => c.path) });
   const cur = get().project;
   if (cur?.id !== pid) { setAI({ ...AI_IDLE }); return; }                      // another project is open: this run stays resumable there
   {

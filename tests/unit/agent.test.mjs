@@ -219,3 +219,14 @@ test('calls in the formats other models were trained on are understood, but not 
   const seen = [], r = await runAgent({ goal: 'x', tools: [tool('files.read', async () => ({ text: 'found it' }))], ctx: context(), ask: scripted(['<pf-call tool="files_read">{}</pf-call>', '<pf-done>ok</pf-done>'], seen) });
   assert.equal(r.status, 'done'); assert.match(text(seen[1].at(-1)), /<result tool="files\.read"[\s\S]*found it/);
 });
+
+test('time spent waiting for a provider does not count towards the time limit', async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms)), o = { goal: 'x', tools: [], ctx: context(), limits: { minutes: 0.002 } };   // 120 ms
+  const held = await runAgent({ ...o, ask: async (m, s, pause) => { pause(true); await wait(250); pause(false); return '<pf-done>ok</pf-done>'; } }); assert.equal(held.status, 'done');
+  const late = await runAgent({ ...o, ask: async (m, s, pause) => { pause(true); await wait(20); pause(false); await wait(400); return '<pf-done>ok</pf-done>'; } }); assert.equal(late.status, 'limit');
+});
+
+test('a model with a large window sees more turns in full', async () => {
+  const run = async (fresh) => { const seen = []; await runAgent({ goal: 'x', tools: [tool('files.read', async (a) => ({ text: 'body of ' + a.n + ' ' + 'z'.repeat(300) }), { args: { n: 'number' } })], ctx: context(), limits: { steps: 7, fresh }, ask: async (m) => { seen.push(m); return `<pf-call tool="files.read">{"n":${seen.length}}</pf-call>`; } }); return seen.at(-1).filter((m) => /z{300}/.test(text(m))).length; };
+  assert.equal(await run(2), 2); assert.equal(await run(5), 5);
+});

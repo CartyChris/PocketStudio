@@ -11,8 +11,8 @@ import { parseAgentReply, planText, type Call, type PlanItem } from './protocol'
 import type { LoopState } from './resume';
 import type { Tool, ToolContext, ToolResult } from './types';
 
-export interface Limits { steps: number; minutes: number; toolCalls: number; /** Longest single result, in characters. */ resultChars: number }
-export const DEFAULT_LIMITS: Limits = { steps: 24, minutes: 12, toolCalls: 90, resultChars: 9000 };
+export interface Limits { steps: number; minutes: number; toolCalls: number; /** Longest single result, in characters. */ resultChars: number; /** Newest turns the model sees in full; more fit a model with a large window. */ fresh: number }
+export const DEFAULT_LIMITS: Limits = { steps: 24, minutes: 12, toolCalls: 90, resultChars: 9000, fresh: 2 };
 export type AgentEvent =
   | { type: 'step'; step: number; of: number }
   | { type: 'text'; text: string }
@@ -35,7 +35,8 @@ export interface AgentReport {
 }
 export interface AgentOptions {
   goal: string; tools: Tool[]; ctx: ToolContext;
-  ask(messages: Msg[], signal: AbortSignal): Promise<string>;
+  /** `pause` stops the clock of the time limit, for example while a provider makes us wait. */
+  ask(messages: Msg[], signal: AbortSignal, pause: (on: boolean) => void): Promise<string>;
   signal?: AbortSignal; limits?: Partial<Limits>; vision?: boolean;
   onEvent?(e: AgentEvent): void;
   /** Earlier turns of this chat. */
@@ -70,7 +71,10 @@ export async function runAgent(o: AgentOptions): Promise<AgentReport> {
   const tools = new Map(o.tools.map((t) => [t.name, t])), names = [...tools.keys()], canBuild = names.some((n) => buildRe.test(n)), canLook = names.some((n) => lookRe.test(n));
   const stopper = new AbortController(), stopped = () => o.signal?.aborted === true, onAbort = () => stopper.abort();
   if (stopped()) stopper.abort(); else o.signal?.addEventListener('abort', onAbort, { once: true });
-  const deadline = now() + limits.minutes * 60000, timer = setTimeout(() => stopper.abort(), Math.min(limits.minutes * 60000, 2 ** 31 - 1));
+  let deadline = now() + limits.minutes * 60000, held = 0, timer: ReturnType<typeof setTimeout> | undefined;
+  const arm = () => { clearTimeout(timer); timer = setTimeout(() => stopper.abort(), Math.max(0, Math.min(deadline - now(), 2 ** 31 - 1))); };
+  const pause = (on: boolean) => { if (on && !held) { held = now(); clearTimeout(timer); } else if (!on && held) { deadline += now() - held; held = 0; if (!done) arm(); } };
+  let done = false; arm();
   /** Every await goes through here, so Stop works at once even when a model or tool ignores the signal. */
   const guard = <T>(p: Promise<T>): Promise<T> => new Promise<T>((res, rej) => {
     const quit = () => rej(new DOMException('Stopped', 'AbortError'));
@@ -152,9 +156,9 @@ export async function runAgent(o: AgentOptions): Promise<AgentReport> {
 
   /** One model answer, waiting out rate limits and retrying short network trouble. */
   const think = async (): Promise<string> => {
-    let keep = 2;
+    let keep = Math.max(2, limits.fresh);
     for (const tries = noTries(); ;) {
-      try { return await guard(o.ask(compose(keep), stopper.signal)); }
+      try { return await guard(o.ask(compose(keep), stopper.signal, pause)); }
       catch (e) {
         if (stopper.signal.aborted) throw e;
         const code = (e as { status?: number }).status ?? (e instanceof TypeError ? 0 : -1), message = (e as Error).message || String(e);
@@ -244,7 +248,7 @@ export async function runAgent(o: AgentOptions): Promise<AgentReport> {
     if (stopped()) { status = 'stopped'; why = 'You stopped the work.'; }
     else if (stopper.signal.aborted) { status = 'limit'; why = `The time limit of ${limits.minutes} minutes was reached.`; }
     else { status = 'error'; why = (e as Error).message || String(e); emit({ type: 'error', message: why }); }
-  } finally { clearTimeout(timer); o.signal?.removeEventListener('abort', onAbort); }
+  } finally { done = true; clearTimeout(timer); o.signal?.removeEventListener('abort', onAbort); }
   const r = report(); emit({ type: 'done', report: r }); return r;
 }
 

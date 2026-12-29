@@ -6,7 +6,7 @@ import { IconBtn, Menu } from './ui';
 import { RichText } from './RichText';
 import { get, set, setAI, useS } from '@/lib/studio/state';
 import { setPrefs, toast } from '@/lib/studio/actions';
-import { apply, canRetry, clearChat, reject, retry, rewind, stop } from '@/lib/studio/ai';
+import { apply, canRetry, clearChat, reject, repair, retry, rewind, stop } from '@/lib/studio/ai';
 import { askAI, say, stopAgent } from '@/lib/studio/agent';
 import { AgentPanel } from './AgentPanel';
 import { Delay, Offer, Queue, ResumeCard, Thought, UsageLine } from './AIStatus';
@@ -65,8 +65,8 @@ function Chat() {
   const box = useRef<HTMLDivElement>(null);
   const imgIn = useRef<HTMLInputElement>(null);
   const chat = project?.chat || [], total = usageText(project?.usage);
-  useEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; }, [chat.length, ai.stream.length > 0, ai.proposal]);
-  useEffect(() => { const el = box.current; if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) el.scrollTop = el.scrollHeight; }, [ai.stream]);
+  useEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; }, [chat.length, ai.stream.length > 0, ai.proposal, ai.offer]);
+  useEffect(() => { const el = box.current; if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 160) el.scrollTop = el.scrollHeight; }, [ai.stream, ai.notice, ai.queue, ai.agent]);
 
   const go = (t = text) => {
     if (!t.trim() && !ai.images.length) return;
@@ -132,7 +132,7 @@ function Chat() {
         ) : null}
         <div className={'composer-box' + (ai.busy ? ' busy' : '')}>
           <button type="button" className={'agent-toggle' + (agentOn ? ' on' : '')} aria-pressed={agentOn} disabled={ai.busy} title={agentOn ? 'Agent: works in steps, builds, plays and checks' : 'Chat: answers once, you review the changes'} onClick={() => setPrefs({ aiAgent: !agentOn })}>{agentOn ? 'Agent' : 'Chat'}</button>
-          <IconBtn icon="image" label="Attach a screenshot or sketch" onClick={() => imgIn.current?.click()} />
+          {steer ? null : <IconBtn icon="image" label="Attach a screenshot or sketch" onClick={() => imgIn.current?.click()} />}
           <input ref={imgIn} type="file" accept="image/*" multiple hidden onChange={(e) => { addImages(e.target.files); e.target.value = ''; }} />
           <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} placeholder={steer ? 'Tell the AI something…' : picked ? 'What should change about this element?' : project ? 'Ask for a change…' : 'Describe an app…'} aria-label="Message the AI"
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); go(); } }}
@@ -197,6 +197,7 @@ function Review({ changes, cut }: { changes: Change[]; cut: boolean }) {
       </ul>
       <div className="row end">
         <button type="button" className="btn ghost" onClick={reject}>Discard</button>
+        {changes.some((c) => c.problems.some((p) => /did not match/.test(p))) ? <button type="button" className="btn" onClick={() => void repair([...on])}><Icon name="wand" size={18} />{n ? 'Apply, then fix the rest' : 'Ask again for these edits'}</button> : null}
         <button type="button" className="btn primary" disabled={!n} onClick={() => apply([...on])}><Icon name="check" size={18} />Apply {n} change{n === 1 ? '' : 's'}</button>
       </div>
     </div>
