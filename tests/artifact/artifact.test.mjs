@@ -205,7 +205,7 @@ test('AI test sees a web page under the artifact rules', { skip, timeout: 90000 
   await page.locator('.pt-report, .pt-error').first().waitFor({ timeout: 60000 });
   assert.equal(await page.locator('.pt-error').count(), 0, (await page.locator('.pt-error').allInnerTexts()).join());
   const { shot, prompt } = await page.evaluate(() => ({ shot: window.__shot, prompt: window.__prompt }));
-  const { writeFileSync } = await import('node:fs');
+  const { writeFileSync, mkdirSync } = await import('node:fs'); mkdirSync(join(root, 'tests', '.out'), { recursive: true });
   writeFileSync(join(root, 'tests', '.out', 'artifact-seen-web.png'), Buffer.from(shot.split(',')[1], 'base64'));
   assert.doesNotMatch(prompt, /only approximate/);
   assert.match(prompt, /Tap me/);

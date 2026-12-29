@@ -76,6 +76,12 @@ class Pty:
             except ChildProcessError: self.code = 0
         return self.code
 
+    def wait_exit(self, seconds=2):
+        """The terminal closes a moment before the shell is gone: its exit code comes right after. None when it does not."""
+        until = time.time() + seconds
+        while self.poll_exit() is None and time.time() < until: time.sleep(0.01)
+        return self.code
+
     def kill(self):
         try: os.killpg(os.getpgid(self.pid), signal.SIGHUP)
         except Exception:
@@ -260,7 +266,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif not closed:
                     self.wfile.write(b': ping\n\n')
                 if closed:
-                    code = s.pty.poll_exit()
+                    code = s.pty.wait_exit()
                     self.wfile.write(('event: exit\ndata: %s\n\n' % json.dumps({'type': 'exit', 'code': code})).encode())
                     self.wfile.flush(); SESSIONS.pop(sid, None); return
                 self.wfile.flush()
@@ -283,7 +289,7 @@ class Handler(BaseHTTPRequestHandler):
                 if term and term.fd in r:
                     data = term.read(0)
                     if data is None or (data == b'' and term.poll_exit() is not None):
-                        ws_send(sock, json.dumps({'type': 'exit', 'code': term.poll_exit() or 0}).encode(), 0x1)
+                        ws_send(sock, json.dumps({'type': 'exit', 'code': term.wait_exit()}).encode(), 0x1)
                         ws_send(sock, b'', 0x8); return
                     if data: ws_send(sock, data, 0x2)
                 if term and term.poll_exit() is not None and not r:

@@ -148,7 +148,7 @@ async function work(prompt: string, opts: RunOptions): Promise<void> {
   const errors = opts.errors?.length ? '\n\nErrors shown in the preview:\n' + opts.errors.join('\n') : '', sel = picked ? `\n\nThe person selected this element: ${picked.selector}${picked.file ? ' in ' + picked.file : ''}` : '';
   const goal = prompt + errors + sel;                                         // on a resumed run the goal already holds these
   setAI({ ...AI_IDLE, busy: true, agent: v, queue: get().ai.queue });
-  const keep = (s: Omit<AgentSave, 'v' | 'goal' | 'at' | 'marks'>) => { const cur = get().project; if (cur?.id !== pid) return; cur.agentRun = { v: 1, goal, at: Date.now(), marks: marksOf(cur.files), ...(snap ? { checkpoint: snap } : {}), ...s }; markDirty(); };
+  const keep = (s: Omit<AgentSave, 'v' | 'goal' | 'at' | 'marks'>) => { const cur = get().project; if (cur?.id !== pid) return; cur.agentRun = { v: 1, goal, at: Date.now(), marks: marksOf(cur.files), ...(snap ? { checkpoint: snap } : {}), ...s }; markDirty(); void flushSave(); };   // at once: the page may go away before the usual pause is over
   if (!back) keep({ step: 0, toolCalls: 0, plan: [], changed: [], turns: [] });
   const onEvent = (e: AgentEvent) => {
     if (e.type === 'step') { if (get().project?.id !== pid) mine.abort(); show({ step: e.step, of: e.of }); }

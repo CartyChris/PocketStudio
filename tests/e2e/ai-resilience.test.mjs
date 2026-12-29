@@ -36,6 +36,8 @@ async function open(device, { agent, groq, gemini }) {
   await page.goto(URL0); await page.click('.nav-btn:has-text("AI")'); await page.waitForSelector('.composer textarea');
   return { ctx, page, errors, send: async (t) => { await page.fill('.composer textarea', t); await page.click('.composer .send'); } };
 }
+/** Asks the page again and again: a promise is true to waitForFunction before it has an answer. */
+const until = async (page, ask) => { for (let i = 0; i < 80; i++) { if (await page.evaluate(ask)) return; await page.waitForTimeout(250); } assert.fail('nothing was stored in 20 seconds'); };
 const fits = async (page) => { assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.pane-ai .note, .pane-ai .ai-delay, .pane-ai .ai-queue, .pane-ai .composer')].every((e) => { const b = e.getBoundingClientRect(); return b.left >= -1 && b.right <= innerWidth + 1; })), 'nothing is cut off at the sides'); };
 const told = (body) => { const c = body.messages.at(-1).content; return typeof c === 'string' ? c : c.map((x) => x.text || '').join('\n'); };
 
@@ -69,7 +71,7 @@ for (const [name, device] of [['phone', PHONE], ['laptop', LAPTOP]]) {
       return sse(n === 3 ? '<pf-call tool="files.read">{"path":"notes.txt"}</pf-call>' : '<pf-done>The notes are written.</pf-done>');
     } });
     await send('Write some notes'); await page.waitForSelector('.ag-step:has-text("step 2")');
-    await page.waitForFunction(() => new Promise((res) => { const r = indexedDB.open('pocketforge-cloud'); r.onsuccess = () => { const q = r.result.transaction('projects').objectStore('projects').getAll(); q.onsuccess = () => { r.result.close(); res(q.result[0]?.agentRun?.step === 1); }; }; }));
+    await until(page, () => new Promise((res) => { const r = indexedDB.open('pocketforge-cloud'); r.onsuccess = () => { const q = r.result.transaction('projects').objectStore('projects').getAll(); q.onsuccess = () => { r.result.close(); res(q.result[0]?.agentRun?.step === 1); }; }; }));
     await page.reload(); gates.splice(0).forEach((g) => g()); await page.click('.nav-btn:has-text("AI")');
     await page.waitForSelector('.ai-resume:has-text("The AI stopped at step 2 when the page closed")'); await fits(page); await page.screenshot({ path: join(out, 'ai-resume-' + name + '.png') });
     await page.click('.ai-resume button:has-text("Continue")'); await page.waitForSelector('.ag-step:has-text("step 2")'); assert.equal(await page.locator('.ai-resume').count(), 0);

@@ -136,6 +136,24 @@ const SCREENS = [
   }],
   ['palette', async (page, snap) => { await nav(page, 'Projects'); await openPalette(page); await snap(); }],
   ['soundlab', sheet('.make-card:has-text("Sound Lab")', 'Sound Lab', '.sl-canvas')],
+  ['tunelab', sheet('.make-card:has-text("Tune Lab")', 'Tune Lab', '.tl-canvas')],
+  ['level', async (page, snap) => {
+    await sheet('.make-card:has-text("Level Studio")', 'Level Studio', '.lv-board')(page, snap);
+    for (const tab of ['Layers', 'Objects', 'Level']) { await page.click(`.lv-tabs button:has-text("${tab}")`); await snap(tab.toLowerCase()); }
+  }],
+  ['trash', async (page, snap) => {
+    await create(page, 'Blank page'); await nav(page, 'Projects');
+    await page.click('.plist [aria-label^="Actions for Blank page"]'); await page.click('.menu button:has-text("Delete")');
+    await page.click('.safe-row'); await page.waitForSelector('.sheet[aria-label="Recently deleted"]'); await snap();
+  }],
+  ['preview-tools', async (page, snap) => {
+    await runWeb(page);
+    const pick = async (item) => { await page.click('[aria-label="Preview options"]'); await page.getByRole('menuitem', { name: item, exact: true }).click(); };
+    await page.click('[aria-label="Preview options"]'); await page.waitForSelector('.menu [role="menuitem"]'); await snap('menu'); await page.keyboard.press('Escape');
+    await pick('Show performance'); await pick('Screen size'); await page.selectOption('.sz-pick', 'desktop'); await page.locator('.perf b').first().waitFor();
+    await page.click('.pane-preview .ibtn[aria-label="Console"]'); await page.locator('.console').getByRole('button', { name: /^Network/ }).click(); await snap('network');
+    await page.click('.pane-preview .ibtn[aria-label="Console"]'); await page.selectOption('.sz-pick', 'full'); await pick('Hide performance');
+  }],
   ['pixel', sheet('.make-card:has-text("Pixel Studio")', 'Pixel Studio', 'canvas')],
   ['engines', sheet('.make-card:has-text("Game engines")', 'Game engines', '.el')],
   ['starters', sheet('.make-card.st-open', 'New console game', '.st-card')],
@@ -145,7 +163,7 @@ const SCREENS = [
 /* ----- layout faults, measured in the page ----- */
 // The asked-for size is passed in: phone emulation zooms out over a page that is too wide, and innerWidth grows with it.
 function measure({ w, h, touch }) {
-  const faults = [], CONTROLS = 'button, a[href], input, select, textarea, [role="tab"], [role="switch"]';
+  const faults = [], seen = [], CONTROLS = 'button, a[href], input, select, textarea, [role="tab"], [role="switch"]';
   const say = (el) => { const c = [...el.classList].slice(0, 2).join('.'), t = (el.getAttribute('aria-label') || el.innerText || el.getAttribute('placeholder') || '').trim().replace(/\s+/g, ' ').slice(0, 36); return el.tagName.toLowerCase() + (c ? '.' + c : '') + (t ? ' "' + t + '"' : ''); };
   const add = (kind, el, detail) => faults.push({ kind, what: typeof el === 'string' ? el : say(el), detail });
   const doc = document.documentElement;
@@ -174,8 +192,11 @@ function measure({ w, h, touch }) {
     }
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
     if (x < 0 || y < 0 || x >= w || y >= h) continue;
+    if (document.elementFromPoint(x, y) && el.contains(document.elementFromPoint(x, y))) seen.push([el, r]);
     for (let top = document.elementFromPoint(x, y); top && !top.contains(el) && !el.contains(top); top = top.parentElement) if (getComputedStyle(top).position === 'fixed') { add('covered', el, 'by ' + say(top)); break; }
   }
+  // Two controls on top of each other (one inside the other is fine: a button in a chip).
+  seen.forEach(([a, p], i) => { for (const [b, q] of seen.slice(i + 1)) if (!a.contains(b) && !b.contains(a) && Math.min(p.right, q.right) - Math.max(p.left, q.left) > 3 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 3) add('overlap', a, 'with ' + say(b)); });
   for (const el of scope.querySelectorAll('*')) {
     if (el.scrollWidth <= el.clientWidth + 1 || !el.clientWidth || el.matches('input, textarea, select')) continue;
     if (!el.matches('button') && ![...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) continue;
@@ -223,7 +244,7 @@ async function tour(browser, { w, h, touch, theme, screens }) {
 
 function report() {
   writeFileSync(join(OUT, 'faults.json'), JSON.stringify({ steps, errors, faults }, null, 1));
-  const kinds = ['page-wide', 'outside', 'pane-wide', 'covered', 'text-cut', 'tiny', 'small'], rows = {}, same = new Map();
+  const kinds = ['page-wide', 'outside', 'pane-wide', 'covered', 'overlap', 'text-cut', 'tiny', 'small'], rows = {}, same = new Map();
   for (const f of faults) {
     (rows[f.size + ' ' + f.screen] ||= Object.fromEntries(kinds.map((k) => [k, 0])))[f.kind]++;
     const key = f.kind + '  ' + f.what, at = f.size + ' ' + f.screen;

@@ -28,6 +28,8 @@ async function open(viewport, prefs = {}) {
   await ctx.addInitScript((p) => { try { if (!localStorage.getItem('pforge.cloud.prefs.v1')) localStorage.setItem('pforge.cloud.prefs.v1', JSON.stringify({ aiAgent: false, ...p })); } catch { /* a sandboxed preview frame */ } }, prefs);
   const page = await ctx.newPage(); await page.goto(URL0); await page.waitForSelector('.forge-label'); return page;
 }
+/** Asks the page again and again: a promise is true to waitForFunction before it has an answer. */
+const until = async (page, ask) => { for (let i = 0; i < 80; i++) { if (await page.evaluate(ask)) return; await page.waitForTimeout(250); } assert.fail('nothing was stored in 20 seconds'); };
 const frame = (page) => page.frameLocator('.pane-preview iframe.frame');
 /** Starts a project whose page is `html`, shows the preview and waits for `ready` inside it. */
 async function show(page, html, ready) {
@@ -55,7 +57,7 @@ for (const [name, viewport] of [['phone', PHONE], ['laptop', LAPTOP]]) test('con
   await page.click('.ibtn[aria-label="Console"]');
   const con = page.locator('.console'), row = (t) => con.locator('.log', { hasText: t });
   await row('no more lives').first().waitFor();
-  assert.equal(await row('low on time').locator('.log-n').innerText().then((t) => t.replace(/\D/g, '')), '4', 'repeated lines are joined');
+  assert.equal(await row('low on time').locator('.log-n').textContent().then((t) => t.replace(/\D/g, '')), '4', 'repeated lines are joined');
   assert.match(await row('plain words').locator('.loc').innerText(), /^index\.html:2$/);
   await row('hero').locator('.cv-btn').first().click(); await con.locator('.cv-kids .cv-btn', { hasText: 'hero' }).click(); await con.locator('.cv-kids', { hasText: 'Mo' }).first().waitFor();
   await con.locator('.is-group .cv-btn').click(); await row('inside the group').waitFor({ state: 'detached' });
@@ -100,7 +102,7 @@ for (const [name, viewport] of [['phone', PHONE], ['laptop', LAPTOP]]) test('per
   const [pic] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), menu(page, 'Save a picture')]); assert.match(pic.suggestedFilename(), /\.png$/);
   await page.click('[aria-label="Preview options"]'); const rec = page.getByRole('menuitem', { name: 'Record a clip' });
   if (await rec.count()) { await rec.click(); await page.locator('.rec-pill', { hasText: '0:01' }).waitFor({ timeout: 8000 }); await inside(page, '.rec-pill'); const [clip] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('.rec-pill button').click()]); assert.match(clip.suggestedFilename(), /\.(mp4|webm)$/); await page.locator('.rec-pill').waitFor({ state: 'detached' }); }
-  await page.waitForFunction(async () => new Promise((ok) => { const r = indexedDB.open('pocketstudio-thumbs'); r.onsuccess = () => { try { const q = r.result.transaction('t').objectStore('t').getAll(); q.onsuccess = () => { r.result.close(); ok(q.result.some((u) => /^data:image\//.test(u) && u.length <= 24576)); }; } catch { r.result.close(); ok(false); } }; r.onerror = () => ok(false); }), null, { timeout: 20000, polling: 500 });
+  await until(page, () => new Promise((ok) => { const r = indexedDB.open('pocketstudio-thumbs'); r.onsuccess = () => { try { const q = r.result.transaction('t').objectStore('t').getAll(); q.onsuccess = () => { r.result.close(); ok(q.result.some((u) => /^data:image\//.test(u) && u.length <= 24576)); }; } catch { r.result.close(); ok(false); } }; r.onerror = () => ok(false); }));
   await page.context().close();
 });
 

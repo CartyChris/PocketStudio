@@ -1,7 +1,7 @@
 /* Pixel Studio sheet (components/PixelStudio.tsx) */
 .px { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .px-top { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.px-tools { display: flex; gap: 4px; padding: 4px; border-radius: var(--r-2); background: var(--panel-2); border: 1px solid var(--border); }
+.px-tools { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: var(--r-2); background: var(--panel-2); border: 1px solid var(--border); }
 .px-tool { display: grid; place-items: center; width: var(--hit); height: var(--hit); border: 0; border-radius: 10px; background: transparent; color: var(--muted); }
 .px-tool:hover { color: var(--text); background: var(--panel-3); }
 .px-tool.on { background: var(--accent); color: var(--accent-ink); }
@@ -14,8 +14,8 @@
 .px-custom { display: block; overflow: hidden; cursor: pointer; background-image: conic-gradient(red, yellow, lime, cyan, blue, magenta, red) !important; }
 .px-custom input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
 .px-row { display: flex; gap: 10px; flex-wrap: wrap; }
-.px-select { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: .9rem; }
-.px-select select { min-height: var(--hit); padding: 0 10px; border-radius: var(--r-2); border: 1px solid var(--border); background: var(--panel-2); color: var(--text); }
+.px-select { min-width: 0; max-width: 100%; display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: .9rem; }
+.px-select select { min-width: 0; min-height: var(--hit); padding: 0 10px; border-radius: var(--r-2); border: 1px solid var(--border); background: var(--panel-2); color: var(--text); }
 .px-frames { display: grid; gap: 8px; }
 .px-strip { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
 .px-thumb { flex: none; display: grid; justify-items: center; gap: 2px; width: 56px; padding: 4px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel-2); color: var(--muted); font-size: .75rem; }
@@ -37,3 +37,4 @@
 .px-hint { margin: 0; font-size: .88rem; }
 .px-snippet { display: flex; align-items: flex-start; gap: 6px; padding: 4px 4px 4px 12px; border-radius: var(--r-2); background: var(--panel-2); border: 1px solid var(--border); }
 .px-snippet pre { flex: 1; min-width: 0; margin: 8px 0; overflow-x: auto; font-family: var(--mono); font-size: .8rem; line-height: 1.5; }
+@media (pointer: coarse) { .px-check, .px-fps input { min-height: 40px; } }

@@ -607,6 +607,6 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 @media (pointer: coarse) {
   .btn.small, .run, .top-run, .brand, .seg button, .chip, .ftab, .model-btn, .agent-toggle, .page-select, .emubar select, .repl input, .palette input { min-height: 40px !important; }
   .toast-x { width: 40px; height: 40px; }
-  .accents > * { width: 40px; height: 40px; }
+  .accent:not(.btn) { width: 40px; height: 40px; }
   .emubar .check { min-height: 40px; }
 }
