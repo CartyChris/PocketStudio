@@ -28,6 +28,7 @@ export function TuneRoll(p: RollProps) {
     return out;
   }, [drums, p.lock, p.keyNote, p.scale, notes]);
   const rowH = drums ? (size.h - RULER) / 4 : p.lock ? 28 : 22, stepW = (size.w - GUTTER) / Math.min(p.zoom, p.pattern.len);
+  const cur = Math.max(0, Math.min(rows.length - 1, row0));
   const clampView = useCallback(() => {
     const v = view.current; v.x = Math.max(0, Math.min(p.pattern.len * stepW - (size.w - GUTTER), v.x)); v.y = Math.max(0, Math.min(rows.length * rowH - (size.h - RULER), v.y));
   }, [p.pattern.len, stepW, size, rows.length, rowH]);
@@ -65,6 +66,7 @@ export function TuneRoll(p: RollProps) {
       if (on) { g.strokeStyle = text; g.lineWidth = 2; g.strokeRect(px + 1, y + 1, nw - 2, rowH - 5); }
       if (nw > 34 && rowH > 18 && x.v > 9) { g.fillStyle = ink; g.font = '600 11px system-ui, sans-serif'; g.textBaseline = 'middle'; g.fillText(drums ? DRUMS[x.n] : noteName(x.n), px + 6, y + (rowH - 3) / 2, nw - 10); }
     }
+    if (document.activeElement === c) { g.strokeStyle = text; g.lineWidth = 1; g.strokeRect(X(p.cursor) + 0.5, Y(cur) + 0.5, stepW - 1, rowH - 2); }   // where Enter would put a note
     g.restore();
     g.fillStyle = panel; g.fillRect(0, 0, w, RULER); g.fillRect(0, 0, GUTTER, h);
     g.font = '600 11px system-ui, sans-serif'; g.textBaseline = 'middle';
@@ -73,15 +75,15 @@ export function TuneRoll(p: RollProps) {
     rows.forEach((n, r) => { const y = Y(r); if (y > h || y + rowH < RULER) return; if (drums || p.lock || NAMES[n % 12].length === 1) { g.fillStyle = !drums && n % 12 === (p.lock ? p.keyNote : 0) ? text : muted; g.fillText(drums ? DRUMS[n].replace('Open hat', 'Open') : noteName(n), 6, y + rowH / 2, GUTTER - 8); } });
     g.restore(); g.fillStyle = line; g.fillRect(GUTTER - 1, 0, 1, h); g.fillRect(0, RULER - 1, w, 1);
     if (p.head !== null) { const x = X(p.head); if (x >= GUTTER && x < w) { g.fillStyle = text; g.fillRect(x, 0, 2, h); } }
-  }, [clampView, size, rows, rowH, stepW, notes, p.pattern, p.ch, p.lock, p.keyNote, p.selected, p.cursor, p.head, drums]);
+  }, [clampView, size, rows, rowH, stepW, notes, p.pattern, p.ch, p.lock, p.keyNote, p.selected, p.cursor, p.head, drums, cur]);
   // p.theme: the colours are read from the page each time, so a new theme only needs a new drawing.
   useEffect(() => { drawAll(); }, [drawAll, p.theme]);
 
   // Show where the notes are when the channel or the kind of rows changes.
   useEffect(() => {
-    if (drums) { view.current.y = 0; drawAll(); return; }
+    if (drums) { view.current.y = 0; setRow0(3); drawAll(); return; }
     const mid = notes.length ? notes.reduce((n, x) => n + x.n, 0) / notes.length : p.ch === 2 ? 48 : 67, r = rows.findIndex((n) => n <= mid);
-    view.current.y = r * rowH - (size.h - RULER) / 2; drawAll();
+    view.current.y = r * rowH - (size.h - RULER) / 2; setRow0(Math.max(0, r)); drawAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.ch, p.lock, p.keyNote, p.scale, size.h]);
   // Turn the page with the playhead and the cursor.
@@ -105,7 +107,7 @@ export function TuneRoll(p: RollProps) {
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ }
     const was = drag.current;
     if (fingers.current.size === 2) {                                         // a second finger: take the edit back and pan
-      if (was && was.moved === false && was.kind !== 'pan') p.onNotes(was.base, was.id);
+      if (was && was.moved === false && was.kind !== 'pan') { p.onNotes(was.base, was.id); p.onSelect([]); }
       drag.current = { ...(was || blankDrag(x, y)), kind: 'pan', x, y, vx: view.current.x, vy: view.current.y, moved: true }; return;
     }
     const { step, row } = spot(x, y), d: Drag = { ...blankDrag(x, y), step, row, base: notes };
@@ -153,7 +155,6 @@ export function TuneRoll(p: RollProps) {
     c.addEventListener('wheel', f, { passive: false }); return () => c.removeEventListener('wheel', f);
   }, [drawAll]);
 
-  const cur = Math.max(0, Math.min(rows.length - 1, row0));
   function key(e: React.KeyboardEvent) {
     if (e.ctrlKey || e.metaKey) return;
     const at = noteAt(notes, p.cursor), len = p.pattern.len, id = '!' + ++gestures; let step = p.cursor, r = at ? rows.indexOf(at.n) : cur, said = '';
@@ -176,7 +177,7 @@ export function TuneRoll(p: RollProps) {
   return (
     <div className="tl-roll">
       <canvas ref={canvas} className={'tl-canvas tool-' + p.tool} tabIndex={0} role="application" aria-label={'Piano roll, ' + notes.length + ' notes. Arrow keys move, Enter adds or removes a note, Shift and arrows change its length, Alt and arrows move it.'}
-        onPointerDown={down} onPointerMove={moveTo} onPointerUp={up} onPointerCancel={up} onKeyDown={key} onContextMenu={(e) => e.preventDefault()} />
+        onPointerDown={down} onPointerMove={moveTo} onPointerUp={up} onPointerCancel={up} onKeyDown={key} onFocus={drawAll} onBlur={drawAll} onContextMenu={(e) => e.preventDefault()} />
       <span className="tl-say" aria-live="polite">{say}</span>
     </div>
   );
