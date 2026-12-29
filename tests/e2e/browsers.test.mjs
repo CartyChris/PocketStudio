@@ -47,10 +47,12 @@ async function run(page) { await go(page, 'Preview'); await page.click('.pane-pr
 /** Starts a project whose page is `html` and waits for `ready` inside the preview. */
 async function show(page, html, ready = '#up') { await blank(page); await write(page, html); await run(page); await frame(page).locator(ready).waitFor({ timeout: 20000 }); }
 const says = (loc, t, timeout = 20000) => loc.filter({ hasText: t }).first().waitFor({ timeout });
+/** Firefox can leave a question to a frame that is just being replaced without an answer, for ever. */
+const soon = (p, ms = 4000) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('no answer from the page')), ms); })]).finally(() => clearTimeout(t)); };
 /** The frame a console game plays in, once it has drawn a second of frames. */
 async function player(page, system, seconds = 120) {
   for (let i = 0; i < seconds * 2; i++) {
-    for (const f of page.frames()) { try { if (await f.evaluate((want) => !!window.PocketPlayer?.running && window.PocketPlayer.machine.frames > 60 && JSON.parse(document.getElementById('pp-meta').textContent).system === want, system)) return f; } catch { /* loading */ } }
+    for (const f of page.frames()) { try { if (await soon(f.evaluate((want) => !!window.PocketPlayer?.running && window.PocketPlayer.machine.frames > 60 && JSON.parse(document.getElementById('pp-meta').textContent).system === want, system))) return f; } catch { /* loading */ } }
     await page.waitForTimeout(500);
   }
   assert.fail(system + ' never started: ' + await page.locator('.pane-preview').innerText().catch(() => ''));
@@ -58,10 +60,10 @@ async function player(page, system, seconds = 120) {
 /** Watches the picture of a running game until it has changed, and asks for more than a blank screen. A title screen that
     stands still is left with Start (Enter), as a person would. */
 async function moves(f, what) {
-  const look = () => f.evaluate(() => { const p = window.PocketPlayer.machine.picture(), px = new Uint32Array(p.data.buffer, p.data.byteOffset, p.w * p.h); let h = 0; for (const v of px) h = (Math.imul(h, 31) + v) | 0; return { h, colours: new Set(px).size, frames: window.PocketPlayer.machine.frames }; });
+  const look = () => soon(f.evaluate(() => { const p = window.PocketPlayer.machine.picture(), px = new Uint32Array(p.data.buffer, p.data.byteOffset, p.w * p.h); let h = 0; for (const v of px) h = (Math.imul(h, 31) + v) | 0; return { h, colours: new Set(px).size, frames: window.PocketPlayer.machine.frames }; }), 20000);
   const first = await look(), seen = new Set([first.h]); let most = first.colours, last = first;
   for (let i = 0; i < 80 && (seen.size < 2 || most < 3); i++) {
-    await f.waitForTimeout(250); if (i % 16 === 8 && seen.size < 2) for (const t of ['keydown', 'keyup']) { await f.evaluate((type) => { dispatchEvent(new KeyboardEvent(type, { code: 'Enter', key: 'Enter', bubbles: true })); }, t); await f.waitForTimeout(300); }
+    await f.waitForTimeout(250); if (i % 16 === 8 && seen.size < 2) for (const t of ['keydown', 'keyup']) { await soon(f.evaluate((type) => { dispatchEvent(new KeyboardEvent(type, { code: 'Enter', key: 'Enter', bubbles: true })); }, t)); await f.waitForTimeout(300); }
     last = await look(); seen.add(last.h); most = Math.max(most, last.colours);
   }
   assert.ok(last.frames > first.frames, what + ' goes on: frame ' + last.frames); assert.ok(most >= 3, what + ' draws ' + most + ' colours'); assert.ok(seen.size > 1, what + ' draws a picture that changes');

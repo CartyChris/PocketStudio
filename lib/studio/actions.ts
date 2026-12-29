@@ -113,7 +113,10 @@ export async function init(): Promise<void> {
   if (get().projects.length) protect();
   addEventListener('pagehide', () => { flushSave(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); else void catchUp(); });
-  addEventListener('beforeunload', (e) => { if (get().prefs.warnLeave && (get().save !== 'saved' || get().ai.busy)) e.preventDefault(); });
+  addEventListener('beforeunload', (e) => {
+    if (get().prefs.warnLeave && (get().save !== 'saved' || get().ai.busy)) e.preventDefault();
+    void flushSave();      // now, not at pagehide: a save reads the stored revision first, and a page that is closing does not live to see the answer
+  });
 }
 
 /* ----- projects ----- */
