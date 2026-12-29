@@ -152,13 +152,15 @@ export async function safeToLeave(): Promise<boolean> {
   return true;
 }
 export async function openProject(id: string, view: View = 'code'): Promise<boolean> {
-  if (get().project?.id === id && !(await flushSave())) {      // never swap unsaved work for the older stored version
-    set({ view }); if (view === 'preview') bus.emit('run', { reason: 'open' });
+  // Open already: never read again from storage. That would drop unsaved work, what an AI at work writes meanwhile, and changes waiting for review.
+  if (get().project?.id === id) {
+    await flushSave(); set({ view }); if (view === 'preview') bus.emit('run', { reason: 'open' });
     return true;
   }
   if (!(await safeToLeave())) return false;
   const p = await Store.get(id).catch(() => undefined);
   if (!p || p.deletedAt) { toast('That project could not be opened.', 'bad'); void refreshList(); return false; }
+  if (get().save !== 'saved' && !(await safeToLeave())) return false;           // the AI or a running game wrote something while this one was read
   const target = detectTarget(p.files);
   // ROM projects open on the game's code rather than on rom.json.
   const romCode = target.path === 'rom.json' ? ['main.c', 'main.asm'].find((f) => typeof p.files[f] === 'string') : undefined;

@@ -193,7 +193,7 @@ export function PreviewPane() {
           { label: 'Save a picture', icon: 'image', run: savePicture, disabled: !project || !!liveUrl },
           canRecord && !liveUrl ? { label: recording ? 'Stop recording' : 'Record a clip', icon: recording ? 'stop' : 'play', run: () => host?.record(!recording), disabled: !project } : null,
           { label: perf ? 'Hide performance' : 'Show performance', icon: 'history', run: () => setPrefs({ perf: !perf }) },
-          { label: 'Stop', icon: 'stop', run: () => { latestRun++; host?.stop(); setWaiting(null); setRecording(0); set({ liveUrl: '' }); } }
+          { label: 'Stop', icon: 'stop', run: () => { latestRun++; ran = { id: '', rev: -1 }; host?.stop(); setWaiting(null); setRecording(0); set({ liveUrl: '' }); } }
         ]} />
         {full ? <IconBtn icon="x" label="Exit full screen" onClick={() => setFull(false)} /> : null}
       </div>
