@@ -60,6 +60,10 @@ let runner: (() => Promise<void>) | null = null;
 /** Runs the project in the preview and resolves when the page is up. Used by the AI agent. */
 export const runPreview = (): Promise<void> => (runner ? runner() : Promise.reject(new Error('The preview is not ready.')));
 
+let exporter: (() => Promise<void>) | null = null;
+/** Downloads the open project as one HTML file: a web page, or a game with its emulator. */
+export const exportPage = async (): Promise<void> => { await exporter?.(); };
+
 export function PreviewPane() {
   const frame = useRef<HTMLIFrameElement>(null);
   const project = useS((s) => s.project);
@@ -128,12 +132,13 @@ export function PreviewPane() {
     });
     const offs = [
       // Opening a project announces itself more than once; the same files are started once. The Run button always runs.
-      bus.on('run', (e) => { if (!safetyRunning && (e?.reason === 'user' || !alreadyRan())) runNow(); }),
+      // A project from a link that was never run here waits for the person, even with "Run on every edit" on.
+      bus.on('run', (e) => { if (!safetyRunning && !(get().project?.shared && /^(open|restore|ai)$/.test(e?.reason || '')) && (e?.reason === 'user' || !alreadyRan())) runNow(); }),
       bus.on('pick', (e) => host?.pick(e.on)),
       bus.on('eval', (e) => host?.eval(e.code))
     ];
-    runner = () => runNow();
-    return () => { offs.forEach((f) => f()); host?.dispose(); host = null; runner = null; };
+    runner = () => runNow(); exporter = exportHtml;
+    return () => { offs.forEach((f) => f()); host?.dispose(); host = null; runner = null; exporter = null; };
   }, []);
 
   // Another project's game must not stay on screen, or audible, while this one is opened.
@@ -150,7 +155,7 @@ export function PreviewPane() {
   // Auto-run after edits (debounced) when enabled.
   const rev = useS((s) => s.rev);
   useEffect(() => {
-    if (!autoRun || !get().project) return;
+    if (!autoRun || !get().project || get().project?.shared) return;
     const t = setTimeout(() => { if (safetyRunning || alreadyRan()) return; const p = get().project; if (p && ran.id === p.id && !buildFailed && host?.swapCss(p.files)) ran.rev = get().rev; else runNow(); }, 900);
     return () => clearTimeout(t);
   }, [rev, autoRun]);
@@ -190,6 +195,7 @@ export function PreviewPane() {
       {target?.kind === 'emulator' && project ? (target.path === 'rom.json' ? <ForgeBar onPort={exportHtml} /> : <EmuBar path={target.path} onRun={() => runNow()} onPort={exportHtml} onCheck={() => { setTesting(false); setChecking(target.path); }} />) : null}
       {notice ? <p className="note">{notice}<button type="button" className="link" onClick={() => setNotice('')}>Dismiss</button></p> : null}
       {outside ? <p className="note">The page wants to open <span className="pv-href">{outside.length > 90 ? outside.slice(0, 90) + '…' : outside}</span> <a className="link" href={outside} target="_blank" rel="noopener noreferrer" onClick={() => setOutside('')}>Open in a new tab</a><button type="button" className="link" onClick={() => setOutside('')}>Dismiss</button></p> : null}
+      {project?.shared ? <p className="note">This project came from a link. It starts when you press Run.</p> : null}
       {perf && project && !liveUrl ? <PerfStrip /> : null}
       <div className={'stage' + (size ? ' sized' : '') + (size && actual ? ' actual' : '')} ref={stage}>
         {waiting && project ? <div className={'stage-wait' + (waiting.cover ? ' cover' : '')} role="status"><span className="spin" aria-hidden="true" /><span>{waiting.text}</span></div> : null}
@@ -258,6 +264,7 @@ export function PreviewPane() {
     if (!host || !p) return;
     // Two quick changes start two runs. Only the latest may reach the screen and the console, however long the earlier one takes.
     const mine = ++latestRun;
+    if (p.shared) { delete p.shared; markDirty(); }
     ran = { id: p.id, rev: get().rev }; buildFailed = false;
     const cover = shown !== p.id; if (cover && shown) host.stop();
     shown = p.id; set({ status: 'Building…' }); setWaiting({ text: waitText(p.name, p.files['rom.json']), cover });

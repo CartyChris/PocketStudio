@@ -55,7 +55,7 @@ export const ProjectCard = memo(function ProjectCard({ p, last = false, current,
           { label: pinned ? 'Unpin' : 'Pin to top', icon: 'pin', run: () => acts.pin(p.id) },
           { label: 'Rename', icon: 'pencil', run: () => setRenaming(true) },
           { label: 'Duplicate', icon: 'copy', run: () => { void duplicateProject(p.id); } },
-          // "Share" goes here.
+          { label: 'Share', icon: 'share', run: async () => { if (await openProject(p.id, 'projects')) set({ sheet: 'share' }); } },
           { label: 'Download ZIP', icon: 'download', run: async () => { if (await openProject(p.id, 'projects')) void exportZip(); } },
           { label: 'Details', icon: 'files', run: () => acts.details(p.id) },
           { label: 'Delete', icon: 'trash', danger: true, run: () => { void deleteProject(p.id); } }

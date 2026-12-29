@@ -44,6 +44,7 @@ function commands(query: string): Cmd[] {
       out.push({ id: 'goto-symbol', group: 'Actions', label: 'Go to symbol', keywords: 'function class label outline jump', hint: keysOf('Mod+Shift+O', mac).join(mac ? '' : '+'), icon: 'code', run: () => { setView('code'); set({ sheet: 'symbols' }); } });
     }
     out.push({ id: 'checkpoint', group: 'Actions', label: 'Save a checkpoint', keywords: 'snapshot history version backup', icon: 'history', run: () => { checkpoint('Checkpoint'); } });
+    out.push({ id: 'share', group: 'Actions', label: 'Share project', keywords: 'link qr code phone send github save html zip', icon: 'share', run: () => set({ sheet: 'share' }) });
     out.push({ id: 'export-zip', group: 'Actions', label: 'Download project as ZIP', keywords: 'export archive backup', icon: 'download', run: () => { exportZip(); } });
     out.push({ id: 'console', group: 'Actions', label: s.consoleOpen ? 'Hide console' : 'Show console', keywords: 'logs errors output', icon: 'console', run: () => { setView('preview'); set({ consoleOpen: !get().consoleOpen }); } });
     const rom = Object.keys(p.files).find((f) => isBin(p.files[f]) && !!systemForPath(f) && !/(^|\/)(saves|bios|pf-emu)\//.test(f));

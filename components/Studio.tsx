@@ -27,6 +27,7 @@ import { MAC, ShortcutsSheet } from './ShortcutsSheet';
 import { GoSheet } from './GoSheet';
 import { stepTab } from './EditorTabs';
 import { FILES_FROM, WIDE } from '@/lib/core/workspace';
+import { Incoming, ShareSheet } from './ShareSheet';
 import { SaveBar, Safekeeping } from './Safekeeping';
 import { bus, get, set, useS, type View } from '@/lib/studio/state';
 import { flushSave, init, openFile, replaceFiles, run, setView, toast } from '@/lib/studio/actions';
@@ -138,6 +139,7 @@ export default function Studio() {
         <div className="grow" />
         <PaneToggles />
         <button type="button" className="ibtn" aria-label={'Search and commands (' + MOD + 'K)'} title={'Search and commands (' + MOD + 'K)'} onClick={() => togglePalette()}><Icon name="search" /></button>
+        {name && (view === 'code' || view === 'preview') ? <button type="button" className="ibtn share-top" aria-label="Share project" title="Share project" onClick={() => set({ sheet: 'share' })}><Icon name="share" /></button> : null}
         {name ? <button type="button" className="btn primary run top-run" onClick={() => { run(); if (innerWidth < 1000 && get().view !== 'preview') setView('preview'); }}><Icon name="play" size={16} />Run</button> : null}
         <button type="button" className={'ibtn' + (view === 'settings' ? ' on' : '')} aria-label="Settings" title="Settings" onClick={() => setView(view === 'settings' ? (get().project ? 'code' : 'projects') : 'settings')}><Icon name="settings" /></button>
         <SaveBar />
@@ -175,6 +177,8 @@ export default function Studio() {
       <EngineLab />
       <StarterSheet />
       <PortSheet />
+      <ShareSheet />
+      <Incoming />
       <Safekeeping />
       <Palette />
       <DialogHost />

@@ -145,6 +145,7 @@ export function CodePane() {
           file ? { label: 'Close other tabs', icon: 'x', run: shutOthers } : null,
           file ? { label: 'Rename or move', icon: 'pencil', run: () => renameFile(file) } : null,
           { label: 'Make ROM patch', icon: 'rom', run: () => set({ sheet: 'patch' }) },
+          { label: 'Share project', icon: 'share', run: () => set({ sheet: 'share' }) },
           { label: 'History', icon: 'history', run: () => set({ sheet: 'history' }) },
           file ? { label: 'Delete file', icon: 'trash', danger: true, run: () => deleteFile(file) } : null
         ]} />

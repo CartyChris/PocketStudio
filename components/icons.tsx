@@ -54,6 +54,7 @@ const P: Record<string, string> = {
   panePreview: 'M4 5h16v14H4zM11 5v14M14.5 9.5v5l3.5-2.5z',
   paneThree: 'M3 5h18v14H3zM9 5v14M15 5v14',
   sidebar: 'M4 5h16v14H4zM9 5v14',
+  share: 'M12 15V3.5M8 7.5l4-4 4 4M7 11H5v10h14V11h-2',
   grid: 'M4 4h16v16H4zM4 9.33h16M4 14.67h16M9.33 4v16M14.67 4v16'
 };
 export type IconName = keyof typeof P;

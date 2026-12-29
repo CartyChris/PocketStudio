@@ -21,7 +21,7 @@ import { ARTIFACT } from '@/lib/core/env';
 type Rec = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null; onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null };
 const speechCtor = (): (new () => Rec) | null => typeof window === 'undefined' ? null : ((window as unknown as Record<string, unknown>).SpeechRecognition || (window as unknown as Record<string, unknown>).webkitSpeechRecognition || null) as (new () => Rec) | null;
 
-const GH_KEY = 'pforge.gh.token';
+export const GH_KEY = 'pforge.gh.token';
 export const ghToken = () => { try { return localStorage.getItem(GH_KEY); } catch { return null; } };
 
 const readHome = (): HomePrefs => { try { return cleanHome(JSON.parse(localStorage.getItem(HOME_KEY) || 'null')); } catch { return cleanHome(null); } };
