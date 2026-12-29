@@ -66,7 +66,7 @@ function Editor() {
   }, []);
   /** After any edit: redraw, refresh the panels and keep a copy in case the page closes. */
   const changed = useCallback(() => {
-    S.dirty = true; if (S.picked >= S.level.objects.length) S.picked = -1;
+    S.dirty = true; if (S.picked >= S.level.objects.length) S.picked = -1; if (S.brush > S.level.sheet.count) S.brush = S.level.sheet.ground ? GROUND : 1;
     clearTimeout(draftTimer.current); draftTimer.current = setTimeout(keepDraft, 800);
     redraw((n) => n + 1); paint();
   }, [paint]);
