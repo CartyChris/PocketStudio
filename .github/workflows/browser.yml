@@ -57,7 +57,7 @@ jobs:
       - run: tar xzf /tmp/built.tgz
       - if: matrix.browsers
         run: npx playwright install --with-deps ${{ matrix.browsers }}
-        timeout-minutes: 6        # a download that hangs should not hold the job for 40
+        timeout-minutes: 10       # a download that hangs should not hold the job for 40; a slow one has taken over 6
       - if: matrix.setup
         run: ${{ matrix.setup }}
         timeout-minutes: 6        # a download that hangs should not hold the job for 40

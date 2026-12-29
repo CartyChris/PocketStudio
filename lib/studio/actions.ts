@@ -165,10 +165,15 @@ export async function safeToLeave(): Promise<boolean> {
   set(CLOSED);
   return true;
 }
-export async function openProject(id: string, view: View = 'code'): Promise<boolean> {
+/** Where a project opens. A function is asked at the last moment. */
+type Where = View | (() => View);
+/** Opens on `view`, unless the person went elsewhere while the files were on their way: then they stay there. */
+const unlessMoved = (view: View): Where => { const from = get().view; return () => (get().view === from ? view : get().view); };
+export async function openProject(id: string, where: Where = 'code'): Promise<boolean> {
+  const at = () => (typeof where === 'function' ? where() : where);
   // Open already: never read again from storage. That would drop unsaved work, what an AI at work writes meanwhile, and changes waiting for review.
   if (get().project?.id === id) {
-    await flushSave(); set({ view }); if (view === 'preview') bus.emit('run', { reason: 'open' });
+    await flushSave(); const view = at(); set({ view }); if (view === 'preview') bus.emit('run', { reason: 'open' });
     return true;
   }
   if (!(await safeToLeave())) return false;
@@ -180,7 +185,7 @@ export async function openProject(id: string, view: View = 'code'): Promise<bool
   // ROM projects open on the game's code rather than on rom.json.
   const romCode = target.path === 'rom.json' ? ['main.c', 'main.asm'].find((f) => typeof p.files[f] === 'string') : undefined;
   const file = p.lastFile && p.files[p.lastFile] !== undefined ? p.lastFile : romCode || (typeof p.files[target.path] === 'string' ? target.path : sortPaths(Object.keys(p.files)).find((f) => typeof p.files[f] === 'string') || null);
-  base.set(id, revOf(p));
+  base.set(id, revOf(p)); const view = at();
   set((s) => ({ project: p, file, rev: s.rev + 1, logs: [], errorsSinceRun: 0, rtErr: null, picked: null, page: '', patch: '', save: 'saved', saveErr: null, conflict: null, view, ai: { ...s.ai, proposal: null, stream: '', error: null } }));
   setPrefs({ lastProject: id });
   bus.emit('files', {});
@@ -195,7 +200,7 @@ async function uniqueName(name: string): Promise<string> {
   while (names.has(n.toLowerCase())) n = base + ' ' + i++;
   return n;
 }
-export async function createProject(name: string, files: FileMap, template: string | null, view: View = 'code', more: Partial<Pick<Project, 'chat' | 'kv' | 'emu' | 'lastFile' | 'shared'>> = {}): Promise<Project | null> {
+export async function createProject(name: string, files: FileMap, template: string | null, view: Where = 'code', more: Partial<Pick<Project, 'chat' | 'kv' | 'emu' | 'lastFile' | 'shared'>> = {}): Promise<Project | null> {
   if (get().projects.length >= LIMITS.projects) { toast('You have ' + LIMITS.projects + ' projects. Delete some first.', 'bad'); return null; }
   if (!(await safeToLeave())) return null;
   const now = Date.now();
@@ -219,19 +224,20 @@ export async function templateFiles(t: TemplateDef): Promise<FileMap> {
 let opening = false;
 export async function createFromTemplate(id: string, name?: string): Promise<void> {
   if (opening) return;                                       // a second tap while the files are on their way
+  const where = unlessMoved(id === 'blank' ? 'code' : 'preview');
   opening = true; const slow = setTimeout(() => toast('Getting the template…'), 500), all = await loadTemplates().catch(() => null);
   opening = false; clearTimeout(slow);
   if (!all) { toast('The templates could not be loaded. Check the connection and try again.', 'bad'); return; }
   const t = all.TEMPLATES.find((x) => x.id === id);
   if (!t) return;
   const files = await templateFiles(t).catch((e) => { toast('Could not create the project: ' + explain(e), 'bad'); return null; });
-  const p = files && await createProject(name || t.name, files, t.name, id === 'blank' ? 'code' : 'preview');
+  const p = files && await createProject(name || t.name, files, t.name, where);
   if (p && id !== 'blank') bus.emit('run', { reason: 'template' });
 }
 /** A new project from one of the console example games (vendor/starters). */
 export async function createFromStarter(system: string, game: string): Promise<void> {
-  const { starterFiles } = await import('./starters'), { game: g, files } = await starterFiles(system, game);
-  const def = { files } as unknown as TemplateDef, p = await createProject(g.title, await templateFiles(def), system + '/' + game, 'preview');
+  const where = unlessMoved('preview'), { starterFiles } = await import('./starters'), { game: g, files } = await starterFiles(system, game);
+  const def = { files } as unknown as TemplateDef, p = await createProject(g.title, await templateFiles(def), system + '/' + game, where);
   if (p) bus.emit('run', { reason: 'template' });
 }
 export async function renameProject(id: string, name: string): Promise<void> {

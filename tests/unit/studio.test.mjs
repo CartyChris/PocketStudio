@@ -35,6 +35,10 @@ test('typing during an import stays, and an import never lands in a project open
   } finally { Store.putBlob = put; }
   await A.openProject(p.id); assert.equal(get().project.files['b.js'], 'typed');
 });
+test('a view opened while a template is on its way stays open', { skip }, async () => {
+  A.setView('projects'); await A.createFromTemplate('blank'); assert.equal(get().view, 'code');
+  A.setView('projects'); const id = get().project.id, made = A.createFromTemplate('blank'); A.setView('preview'); await made; assert.notEqual(get().project.id, id); assert.equal(get().view, 'preview');
+});
 test('opening the project that is open keeps what waits for review', { skip }, async () => {
   const p = await A.createProject('Review', { 'b.js': '2' }, null, 'code'), proposal = [{ path: 'b.js' }]; set((s) => ({ ai: { ...s.ai, proposal } }));
   await A.openProject(p.id, 'projects'); assert.equal(get().ai.proposal, proposal); assert.equal(get().view, 'projects');
