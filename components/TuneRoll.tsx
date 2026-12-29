@@ -16,7 +16,7 @@ export interface RollProps {
 }
 const RULER = 24, GUTTER = 44;
 let gestures = 0;
-type Drag = { id: string; kind: 'new' | 'move' | 'size' | 'erase' | 'select' | 'keys' | 'ruler' | 'pan'; x: number; y: number; vx: number; vy: number; step: number; row: number; base: Note[]; s: number; starts: number[]; moved: boolean };
+type Drag = { id: string; kind: 'new' | 'move' | 'size' | 'erase' | 'select' | 'keys' | 'ruler' | 'pan'; x: number; y: number; vx: number; vy: number; step: number; row: number; base: Note[]; s: number; starts: number[]; moved: boolean; /** What an erasing drag has left: the page may not have been drawn again between two moves. */ gone?: Note[] };
 
 export function TuneRoll(p: RollProps) {
   const canvas = useRef<HTMLCanvasElement>(null), view = useRef({ x: 0, y: 0 }), drag = useRef<Drag | null>(null), fingers = useRef(new Map<number, { x: number; y: number }>());
@@ -97,7 +97,7 @@ export function TuneRoll(p: RollProps) {
   const spot = (x: number, y: number) => ({ step: Math.max(0, Math.min(p.pattern.len - 1, Math.floor((x - GUTTER + view.current.x) / stepW))), row: Math.max(0, Math.min(rows.length - 1, Math.floor((y - RULER + view.current.y) / rowH))) });
   const local = (e: { clientX: number; clientY: number }) => { const r = canvas.current!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   /** A note under the finger: rows are thin on a phone, so the row next to it counts too. */
-  const hit = (step: number, row: number): Note | undefined => { const n = noteAt(notes, step); return n && Math.abs(rows.indexOf(n.n) - row) <= (drums ? 0 : 1) ? n : undefined; };
+  const hit = (step: number, row: number, list = notes): Note | undefined => { const n = noteAt(list, step); return n && Math.abs(rows.indexOf(n.n) - row) <= (drums ? 0 : 1) ? n : undefined; };
   /** Moves pitches by rows, so locked notes stay in the scale. */
   const byRows = (d: number) => (n: number): number => rows[Math.max(0, Math.min(rows.length - 1, rows.indexOf(n) + d))] ?? n;
 
@@ -117,7 +117,7 @@ export function TuneRoll(p: RollProps) {
     if (p.tool === 'pan') { d.kind = 'pan'; return; }
     if (p.tool === 'select') { d.kind = 'select'; p.onSelect(notes.filter((n) => n.s === step).map((n) => n.s)); return; }
     const on = hit(step, row);
-    if (p.tool === 'erase') { d.kind = 'erase'; if (on) p.onNotes(remove(notes, [on.s]), d.id); return; }
+    if (p.tool === 'erase') { d.kind = 'erase'; if (on) p.onNotes(d.gone = remove(notes, [on.s]), d.id); return; }
     if (p.tool === 'chord' && !drums) { p.onNotes(put(notes, chordRun(p.chord, { key: p.keyNote, scale: p.scale }, rows[row], step, p.len, p.vel), p.pattern.len, p.ch), d.id); p.onHear(rows[row]); d.kind = 'erase'; return; }
     if (on) {
       const right = GUTTER + (on.s + on.l) * stepW - view.current.x;
@@ -137,7 +137,7 @@ export function TuneRoll(p: RollProps) {
     const { step, row } = spot(x, y), len = p.pattern.len; d.moved = true;
     if (d.kind === 'pan' || d.kind === 'keys' || d.kind === 'ruler') { if (d.kind !== 'keys') view.current.x = d.vx - (x - d.x); if (d.kind !== 'ruler') view.current.y = d.vy - (y - d.y); drawAll(); return; }
     if (d.kind === 'select') { const a = Math.min(d.step, step), b = Math.max(d.step, step); p.onSelect(notes.filter((n) => n.s >= a && n.s <= b).map((n) => n.s)); p.onCursor(a); return; }
-    if (d.kind === 'erase') { const on = hit(step, row); if (on && p.tool === 'erase') p.onNotes(remove(notes, [on.s]), d.id); return; }
+    if (d.kind === 'erase') { const left = d.gone || notes, on = hit(step, row, left); if (on && p.tool === 'erase') p.onNotes(d.gone = remove(left, [on.s]), d.id); return; }
     if (d.kind === 'new') { const n = rows[row], l = drums ? 1 : Math.max(1, step > d.s ? step - d.s + 1 : Math.min(p.len, len - d.s)), at = drums ? step : d.s; if (n !== noteAt(notes, at)?.n) p.onHear(n); p.onNotes(put(d.base, [{ s: at, n, l, v: p.vel }], len, p.ch), d.id); if (drums) { p.onSelect([at]); } return; }
     if (d.kind === 'size') { p.onNotes(tidy(d.base.map((n) => (n.s === d.s ? { ...n, l: Math.max(1, step - n.s + 1) } : n)), len, p.ch), d.id); return; }
     const from = d.starts, lo = Math.min(...from), hi = Math.max(...from), ds = Math.max(-lo, Math.min(len - 1 - hi, step - d.step)), next = move(d.base, from, ds, byRows(row - d.row), len, p.ch), now = noteAt(next, d.s + ds);
