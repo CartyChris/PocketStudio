@@ -126,3 +126,8 @@ export function appendTiles(sheet: Sprite, spec: SheetSpec, size: number, art: S
   for (let i = 0; i < added; i++) put(spec.count + i, (x, y) => at(art, (i % cols) * 16 + Math.floor(x / k), Math.floor(i / cols) * 16 + Math.floor(y / k)));
   return { sheet: out, spec: { ...spec, columns: COLUMNS, count, margin: 0, spacing: 0, builtin: null }, added };
 }
+/** Where a tile set with added drawings goes: its own file when the tiles already in it keep their places, else a name nothing uses. */
+export function tilesPath(spec: SheetSpec, base: string, taken: (path: string) => boolean): string {
+  if (!spec.builtin && /-tiles(-\d+)?\.png$/.test(spec.image) && spec.columns === COLUMNS && !spec.margin && !spec.spacing) return spec.image;
+  for (let n = 1; ; n++) { const p = 'levels/' + base + '-tiles' + (n > 1 ? '-' + n : '') + '.png'; if (!taken(p)) return p; }
+}
