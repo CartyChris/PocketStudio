@@ -4,6 +4,7 @@
    - Generated variants live under reserved prefixes:
        @m/<path>   ES module (compiled TS/JSX + rewritten imports + sourceURL)
        @c/<path>   classic script (+ sourceURL)
+       @w/<path>   the same for a worker, whose imports are direct addresses
        @css/<path> stylesheet with @import inlined and url() resolved
        @cssjs/<path>, @json/<path>, @raw/<path>, @url/<path>  import adapters
        @rt/boot.js runtime (asset resolver, and in preview the bridge)
@@ -14,6 +15,7 @@ import { Parser } from 'acorn';
 import { ARTIFACT } from '../core/env';
 import { ENTRY, isBin, mimeOf, extOf, resolveRef, dirOf, type FileMap } from '../core/paths';
 import { compileModule, needsCompile } from './compile';
+import { GUARD_JS, applyEdits, guardable, loopEdits, unshift, type Edit, type Shift } from './loopguard';
 import { SourceMap } from './sourcemap';
 import { BRIDGE_MARK, pfAssets, pfBridge } from './frame';
 import { pfIdb, pfStandins } from './shims';
@@ -32,11 +34,12 @@ export interface AssembleInput {
   renderMarkdown?: (md: string) => string;
   decompress?: (bytes: Uint8Array, kind: 'br' | 'gz') => Promise<Uint8Array>;
   patchPath?: string;
+  /** Endless-loop guard in project scripts (preview only). On unless false. */ guard?: boolean;
   emuHtml?: string;                      // emulator host page from lib/emu/page.ts
 }
 export interface AssembleResult {
   html: string; files: Record<string, OutFile>; notes: string[]; target: Target; page: string;
-  maps: Record<string, SourceMap>; virtual: Record<string, VirtualMap>; cfg: Record<string, unknown>; imports: Record<string, string>;
+  maps: Record<string, SourceMap>; virtual: Record<string, VirtualMap>; shifts: Record<string, Shift[]>; cfg: Record<string, unknown>; imports: Record<string, string>;
 }
 
 const NODE_BUILTINS = new Set(['fs', 'path', 'os', 'child_process', 'http', 'https', 'net', 'tls', 'crypto', 'stream', 'zlib', 'worker_threads', 'cluster', 'dgram', 'dns', 'readline', 'vm', 'module', 'process', 'buffer', 'url', 'util', 'events', 'assert']);
@@ -53,9 +56,10 @@ function setAttr(tag: string, name: string, value: string): string {
 const ph = (key: string) => '__PFURL__(' + key + ')';
 
 interface Spec { start: number; end: number; value: string; json: boolean }
-function collectSpecifiers(code: string, module: boolean): Spec[] {
-  const found: Spec[] = [];
-  const ast: any = Parser.parse(code, { ecmaVersion: 'latest', sourceType: module ? 'module' : 'script', allowHashBang: true, allowAwaitOutsideFunction: true });
+const parse = (code: string, module: boolean): any => Parser.parse(code, { ecmaVersion: 'latest', sourceType: module ? 'module' : 'script', allowHashBang: true, allowAwaitOutsideFunction: true });
+/** Where a script names other files: imports, import.meta.url, and the scripts it starts as workers. */
+function collectSpecifiers(ast: any): { specs: Spec[]; metas: Spec[]; workers: string[] } {
+  const found: Spec[] = [], metas: Spec[] = [], workers: string[] = [];
   const isJsonAttr = (attrs: any[] | undefined) => !!attrs && attrs.some((a: any) => (a.key.name || a.key.value) === 'type' && a.value.value === 'json');
   (function walk(n: any) {
     if (!n || typeof n.type !== 'string') return;
@@ -65,13 +69,18 @@ function collectSpecifiers(code: string, module: boolean): Spec[] {
       const opt = n.options && n.options.properties && n.options.properties.find((p: any) => (p.key.name || p.key.value) === 'with');
       found.push({ start: n.source.start, end: n.source.end, value: n.source.value, json: !!(opt && isJsonAttr(opt.value.properties)) });
     }
+    if (n.type === 'MemberExpression' && !n.computed && n.property.name === 'url' && n.object.type === 'MetaProperty') metas.push({ start: n.start, end: n.end, value: '', json: false });
+    if (n.type === 'NewExpression' && (n.callee.name === 'Worker' || n.callee.property?.name === 'Worker') && n.arguments[0]) {
+      const a = n.arguments[0], lit = a.type === 'NewExpression' && a.callee.name === 'URL' ? a.arguments[0] : a;
+      if (lit?.type === 'Literal' && typeof lit.value === 'string') workers.push(lit.value);
+    }
     for (const k in n) {
       if (k === 'type' || k === 'start' || k === 'end' || k === 'loc') continue;
       const v = n[k];
       if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object' && typeof v.type === 'string') walk(v);
     }
   })(ast);
-  return found;
+  return { specs: found, metas, workers };
 }
 
 function cleanVersion(v: unknown): string {
@@ -92,6 +101,8 @@ export class Assembler {
   notes: string[] = [];
   maps: Record<string, SourceMap> = {};
   virtual: Record<string, VirtualMap> = {};
+  shifts: Record<string, Shift[]> = {};
+  private guard: boolean;
   private building = new Set<string>();
   private noted = new Set<string>();
   private deps: Record<string, string> = {};
@@ -101,6 +112,7 @@ export class Assembler {
   target!: Target;
 
   constructor(private input: AssembleInput) {
+    this.guard = input.mode === 'preview' && input.guard !== false;
     const pkg = readPackageJson(input.files);
     if (pkg) this.deps = { ...(pkg.devDependencies || {}), ...(pkg.dependencies || {}) };
     for (const t of ['tsconfig.json', 'jsconfig.json']) {
@@ -138,16 +150,53 @@ export class Assembler {
     if (pins && pins.length < 1800) url += '?deps=' + pins;
     return url;
   }
-  async rewrite(code: string, from: string, module: boolean): Promise<string> {
-    let specs: Spec[];
-    try { specs = collectSpecifiers(code, module); } catch { return code; }
-    const edits: { from: number; to: number; text: string }[] = [];
+  /** Points imports at project files and, in the preview, adds the endless-loop guard. `key` is the name the frame reports in errors, `where` the user's own line. */
+  async rewrite(code: string, from: string, module: boolean, key = '', where: (line: number) => string = (l) => from + ':' + l, worker = false): Promise<string> {
+    let ast: any; try { ast = parse(code, module); } catch { return code; }
+    const { specs, metas, workers } = collectSpecifiers(ast), edits: Edit[] = [];
     for (const s of specs) {
-      const key = await this.specKey(s, from);
-      if (key) edits.push({ from: s.start, to: s.end, text: JSON.stringify(key) });
+      const k = worker ? await this.workerSpec(s, from) : await this.specKey(s, from);
+      if (k) edits.push({ from: s.start, to: s.end, text: JSON.stringify(k) });
     }
-    edits.sort((a, b) => b.from - a.from).forEach((e) => { code = code.slice(0, e.from) + e.text + code.slice(e.to); });
-    return code;
+    if (this.input.mode === 'preview') {
+      // A module's own address is a blob: here, which "./x.js" cannot be resolved against. The project address can.
+      for (const m of metas) edits.push({ from: m.start, to: m.end, text: JSON.stringify(PREVIEW_ROOT + from) });
+      for (const w of workers) { const t = this.resolveModule(from, w); if (t && JS_EXT.test(extOf(t))) await this.worker(t); }
+      if (this.guard && guardable(from, code)) edits.push(...loopEdits(ast, code, where));
+    }
+    const r = applyEdits(code, edits);
+    if (key && r.shifts.length) this.shifts[key] = r.shifts;
+    return r.code;
+  }
+  /** Scripts started with new Worker() are shipped a second time: compiled, guarded, and with imports that work without an import map. */
+  private async worker(path: string): Promise<string> {
+    const k = '@w/' + path;
+    if (this.out[k] || this.building.has(k)) return k;
+    this.building.add(k);
+    let code = this.text(path) ?? '', where = (l: number) => path + ':' + l;
+    if (needsCompile(path)) ({ code, where } = await this.compiled(path, code));
+    let module = true; try { parse(code, false); module = false; } catch { /* imports, or a mistake the browser will report */ }
+    code = await this.rewrite(code, path, module, path, where, true);
+    this.out[k] = { text: (this.guard ? GUARD_JS : '') + code + '\n//# sourceURL=pf:' + path, type: 'text/javascript' };
+    return k;
+  }
+  private async workerSpec(s: Spec, from: string): Promise<string | null> {
+    if (/^(\.{1,2}\/|\/)/.test(s.value)) { const t = this.resolveModule(from, s.value); if (t && JS_EXT.test(extOf(t))) return ph(await this.worker(t)); this.note(from + ' imports "' + s.value + '", which a worker cannot load here.'); return null; }
+    return /^[a-z][a-z0-9+.-]*:/i.test(s.value) ? null : this.esmUrl(s.value);
+  }
+  /** TypeScript and JSX to JavaScript. A mistake becomes a script that throws it. */
+  private async compiled(path: string, code: string): Promise<{ code: string; where: (l: number) => string }> {
+    try {
+      const c = await compileModule(code, needsCompile(path) ? path : path.replace(/\.(m?js)$/, '.jsx'), { vendorBase: this.input.vendor, jsxImportSource: this.jsxImportSource });
+      const map = c.map ? new SourceMap(c.map) : null;
+      if (map) this.maps[path] = map;
+      return { code: c.code, where: (l) => path + ':' + (map?.original(l, 1)?.line ?? l) };
+    } catch (e) {
+      const err = e as { errors?: { text: string; location?: { line: number; column: number } }[]; message?: string };
+      const first = err.errors && err.errors[0];
+      this.note(path + (first?.location ? ':' + first.location.line : '') + ' — ' + (first ? first.text : err.message || 'could not compile'));
+      return { code: 'throw new SyntaxError(' + JSON.stringify((first ? first.text : 'Compile error') + (first?.location ? ' (' + path + ':' + first.location.line + ')' : '')) + ');', where: (l) => path + ':' + l };
+    }
   }
   private async specKey(s: Spec, from: string): Promise<string | null> {
     const v = s.value;
@@ -185,21 +234,10 @@ export class Assembler {
     if (this.imports[key] || this.building.has(key)) return key;
     this.building.add(key);
     let code = this.text(path) ?? '';
-    let parsedOk = true;
-    if (!needsCompile(path)) { try { collectSpecifiers(code, true); } catch { parsedOk = false; } }
-    if (needsCompile(path) || (!parsedOk && /<[A-Za-z]/.test(code))) {
-      try {
-        const c = await compileModule(code, needsCompile(path) ? path : path.replace(/\.(m?js)$/, '.jsx'), { vendorBase: this.input.vendor, jsxImportSource: this.jsxImportSource });
-        code = c.code;
-        if (c.map) this.maps[path] = new SourceMap(c.map);
-      } catch (e) {
-        const err = e as { errors?: { text: string; location?: { line: number; column: number } }[]; message?: string };
-        const first = err.errors && err.errors[0];
-        this.note(path + (first?.location ? ':' + first.location.line : '') + ' — ' + (first ? first.text : err.message || 'could not compile'));
-        code = 'throw new SyntaxError(' + JSON.stringify((first ? first.text : 'Compile error') + (first?.location ? ' (' + path + ':' + first.location.line + ')' : '')) + ');';
-      }
-    }
-    code = await this.rewrite(code, path, true);
+    let parsedOk = true, where = (l: number) => path + ':' + l;
+    if (!needsCompile(path)) { try { parse(code, true); } catch { parsedOk = false; } }
+    if (needsCompile(path) || (!parsedOk && /<[A-Za-z]/.test(code))) ({ code, where } = await this.compiled(path, code));
+    code = await this.rewrite(code, path, true, path, where);
     this.out['@m/' + path] = { text: code + '\n//# sourceURL=pf:' + path, type: 'text/javascript' };
     this.imports[key] = ph('@m/' + path);
     return key;
@@ -207,7 +245,7 @@ export class Assembler {
   async classic(path: string): Promise<string> {
     const k = '@c/' + path;
     if (!this.out[k]) {
-      const code = await this.rewrite(this.text(path) ?? '', path, false);
+      const code = await this.rewrite(this.text(path) ?? '', path, false, path);
       this.out[k] = { text: code + '\n//# sourceURL=pf:' + path, type: 'text/javascript' };
     }
     return k;
@@ -280,8 +318,9 @@ export class Assembler {
           try {
             const c = await compileModule(body, vname, { vendorBase: this.input.vendor, jsxImportSource: this.jsxImportSource, jsxFactory: hasImports ? undefined : 'React.createElement' });
             let code = c.code;
-            if (hasImports) code = await this.rewrite(code, page, true);
-            this.virtual[vname] = { file: page, lineOffset: lineAt - 1, map: c.map ? new SourceMap(c.map) : null };
+            const map = c.map ? new SourceMap(c.map) : null;
+            if (hasImports || this.guard) code = await this.rewrite(code, page, hasImports, vname, (l) => page + ':' + (lineAt - 1 + (map?.original(l, 1)?.line ?? l)));
+            this.virtual[vname] = { file: page, lineOffset: lineAt - 1, map };
             this.out[vname] = { text: code + '\n//# sourceURL=pf:' + vname, type: 'text/javascript' };
             return '<script' + (hasImports ? ' type="module"' : '') + ' src="' + ph(vname) + '">' + body.replace(/[^\n]/g, '') + '<\/script>';
           } catch (e) {
@@ -296,7 +335,7 @@ export class Assembler {
         if (!body.trim()) return all;
         const vname = '@inline/' + (++this.inlineN) + '.js';
         this.virtual[vname] = { file: page, lineOffset: lineAt - 1, map: null };
-        const code = isModule || /\bimport\s*\(/.test(body) ? await this.rewrite(body, page, isModule) : body;
+        const code = isModule || this.guard || /\b(import|Worker)\s*\(/.test(body) ? await this.rewrite(body, page, isModule, vname, (l) => page + ':' + (lineAt - 1 + l)) : body;
         return '<script' + attrs + '>' + code.replace(/<\/script/gi, '<\\/script') + '\n//# sourceURL=pf:' + vname + '\n<\/script>';
       })() });
     }
@@ -349,6 +388,7 @@ export class Assembler {
   async run(): Promise<AssembleResult> {
     const files = this.input.files;
     const target = this.input.target || detectTarget(files, this.input.page);
+    if (target.kind !== 'web' && target.kind !== 'app') this.guard = false;      // emulators and Python bring their own long loops
     this.target = target;
     // 1. Every project file, once.
     for (const p of Object.keys(files)) {
@@ -395,12 +435,12 @@ export class Assembler {
     const boot = '(function(){var pf=window.__pf||{};var cfg=pf.cfg||{};(' + pfAssets.toString() + ')(cfg,pf.urls||{});' +
       (this.input.mode === 'preview' ? 'var post=function(m){try{m.__pf="' + BRIDGE_MARK + '";window.parent.postMessage(m,"*")}catch(e){}};var saved=(' + pfStandins.toString() + ')(cfg,window,post);' +
         (cfg.idb ? '(' + pfIdb.toString() + ')(window,saved,post);' : '') + '(' + pfBridge.toString() + ')(cfg);' + PROBE_JS : '') + '})();';
-    this.out['@rt/boot.js'] = { text: boot, type: 'text/javascript' };
+    this.out['@rt/boot.js'] = { text: (this.guard ? GUARD_JS : '') + boot, type: 'text/javascript' };
     const prefix = (this.input.mode === 'preview' ? '<base href="' + PREVIEW_ROOT + dirOf(page) + '">' : '') +
       '<script src="' + ph('@rt/boot.js') + '"><\/script>' +
       (Object.keys(this.imports).length ? '<script type="importmap">' + JSON.stringify({ imports: this.imports }).replace(/</g, '\\u003c') + '<\/script>' : '');
     html = injectPrefix(html, prefix);
-    return { html, files: this.out, notes: this.notes, target, page, maps: this.maps, virtual: this.virtual, cfg, imports: this.imports };
+    return { html, files: this.out, notes: this.notes, target, page, maps: this.maps, virtual: this.virtual, shifts: this.shifts, cfg, imports: this.imports };
   }
 }
 
@@ -416,7 +456,8 @@ export async function assemble(input: AssembleInput): Promise<AssembleResult> {
 }
 
 /** Maps a frame-reported location back to the source the user edited. */
-export function mapLocation(r: Pick<AssembleResult, 'maps' | 'virtual'>, file: string, line: number, col: number): { file: string; line: number; col: number } {
+export function mapLocation(r: Pick<AssembleResult, 'maps' | 'virtual'> & { shifts?: AssembleResult['shifts'] }, file: string, line: number, col: number): { file: string; line: number; col: number } {
+  col = unshift(r.shifts?.[file], line, col);
   const v = r.virtual[file];
   if (v) {
     const o = v.map ? v.map.original(line, col) : null;

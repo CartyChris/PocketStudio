@@ -101,6 +101,12 @@ r.onsuccess = function () { var t = r.result.transaction('s', 'readwrite'); t.ob
   check('window.open is offered to the studio', /Blocked a link to https:\/\/example\.com\/pop/.test(JSON.stringify(await logs())));
 });
 
+await safe('endless loops', async () => {
+  await page.evaluate((f) => window.H.run(f), { 'index.html': '<!doctype html><html><body><p id="o"></p><script src="hang.js"></script><script>document.getElementById("o").textContent = "alive"; new Worker("w.js").onmessage = function (e) { document.getElementById("o").textContent += e.data; };</script></body></html>', 'hang.js': 'let n = 0;\n\nwhile (n >= 0) n++;\n', 'w.js': 'let s = 0; for (let i = 0; i < 1000; i++) s += i; postMessage(" worker " + s);' });
+  check('an endless loop ends with an error that names the line', !!(await waitFor(async () => (await logs()).some((l) => l.loc === 'hang.js:3' && /This loop ran for 4 seconds/.test(l.text)), 15000)), JSON.stringify(await logs()));
+  check('the rest of the page and its worker still run', !!(await waitFor(async () => (await frame().textContent('#o')) === 'alive worker 499500')), await frame().textContent('#o').catch(() => ''));
+});
+
 await safe('React + TypeScript app', async () => {
   const files = {
     'package.json': JSON.stringify({ dependencies: { react: '^19.0.0', 'react-dom': '^19.0.0' } }),

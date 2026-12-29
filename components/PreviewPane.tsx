@@ -270,7 +270,7 @@ export function PreviewPane() {
     if (old()) return;
     if (target.kind === 'server') setNotice('This project needs a server. Start it from the Terminal tab ("Run dev server").');
     await host.run({
-      files, target, kv: p.kv, vendor: vendorBase(), emuHtml,
+      files, target, kv: p.kv, vendor: vendorBase(), emuHtml, guard: get().prefs.loopGuard,
       getBlob: (id) => (extra.has(id) ? Promise.resolve(extra.get(id)!) : Store.getBlob(id)),
       renderMarkdown: (m) => marked.parse(m) as string, decompress
     });

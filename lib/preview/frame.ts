@@ -149,10 +149,11 @@ export function pfAssets(cfg: any, urls: Record<string, string>) {
   }
   if (W.Worker) {
     var NativeWorker = W.Worker;
-    var Wk: any = function Worker(src: any, opts?: any) { return new NativeWorker(urlFor(src) || src, opts); };
+    var Wk: any = function Worker(src: any, opts?: any) { var u = urlFor(src), k = u && urls['@w/' + reverse[u]]; var made = new NativeWorker(k || u || src, opts); if (W.__pfWorkerError) made.addEventListener('error', W.__pfWorkerError); return made; };
     Wk.prototype = NativeWorker.prototype;
     W.Worker = Wk;
   }
+  if (W.Worklet) { var addModule = W.Worklet.prototype.addModule; W.Worklet.prototype.addModule = function (src: any, opts: any) { return addModule.call(this, urlFor(src) || src, opts); }; }
   // Nor may a Claude artifact load a stylesheet from a blob: address. One added by a script is read and put in the page as <style> instead.
   if (cfg.hosted) ['appendChild', 'insertBefore'].forEach(function (k) {
     var add = (Node.prototype as any)[k];
@@ -231,6 +232,11 @@ export function pfBridge(cfg: any) {
     if (loc) { msg.file = loc.file; msg.line = loc.line; msg.col = loc.col; }
     post(msg);
   }, true);
+  (window as any).__pfWorkerError = function (ev: any) {
+    var loc = locOf(ev.filename, ev.lineno, ev.colno), msg: any = { type: 'error', text: String(ev.message || 'A worker could not start').replace(/^Uncaught /, '') + ' (in a worker)' };
+    if (loc) { msg.file = loc.file; msg.line = loc.line; msg.col = loc.col; }
+    post(msg);
+  };
   window.addEventListener('unhandledrejection', function (ev: any) {
     var r = ev.reason, loc = r && r.stack ? locOf('', 0, 0, r.stack) : null;
     var msg: any = { type: 'error', text: 'Unhandled promise rejection: ' + fmt(r && r.message ? (r.name || 'Error') + ': ' + r.message : r) };
