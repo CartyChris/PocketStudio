@@ -59,3 +59,9 @@ export function rollIdea(r: () => number = Math.random): string {
 }
 
 export const IDEA_PARTS = { GAMES, APPS, GAME_TWISTS, APP_TWISTS, LOOKS, GAME_EXTRAS, APP_EXTRAS };
+
+/** Ideas that open right away as a finished project, with no AI and no account: [idea, template folder]. */
+export const READY: readonly [string, string][] = [
+  ['A platform game with big jumps', 'platformer'], ['A space dodger with a high score', 'arcade'], ['Levels I can repaint', 'leveled'],
+  ['A to-do list that remembers', 'todo'], ['A dashboard with charts', 'dashboard']
+];

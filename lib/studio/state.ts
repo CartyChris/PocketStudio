@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import type { Project, StoreMode } from '../core/store';
 import type { Prefs } from '../core/prefs';
+import type { Kind } from '../core/home';
 import { DEFAULTS } from '../core/prefs';
 import type { ConflictWhy } from '../core/safekeeping';
 import type { LogEntry, Picked } from '../preview/host';
@@ -11,7 +12,7 @@ import type { ProviderId } from '../ai/providers';
 import type { Usage } from '../ai/usage';
 
 export type View = 'projects' | 'code' | 'preview' | 'ai' | 'terminal' | 'settings';
-export interface Meta { id: string; name: string; template: string | null; updatedAt: number; files: number; bytes: number; entry: string; createdAt?: number; deletedAt?: number }
+export interface Meta { id: string; name: string; template: string | null; updatedAt: number; files: number; bytes: number; entry: string; createdAt?: number; deletedAt?: number; kind?: Kind; system?: string }
 export interface Toast { id: number; text: string; kind: '' | 'ok' | 'bad'; action?: { label: string; run: () => void } }
 export interface DialogReq {
   title: string; message?: string; ok?: string; cancel?: string; danger?: boolean; /** Start on Cancel, so a stray Enter does not go on. */ careful?: boolean;

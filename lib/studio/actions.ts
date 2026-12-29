@@ -11,6 +11,7 @@ import { loadCore } from '../wasm/patch';
 import { finishOAuth } from '../ai/openrouter';
 import { houseInfo, modelsFor, liveDefault } from '../ai/client';
 import { readyProviders } from '../ai/keys';
+import { kindOf } from '../core/home';
 import { providerById, type ProviderId } from '../ai/providers';
 import { TEMPLATES, type TemplateDef } from '../templates/bundle.generated';
 import { addFiles, download, fetchRepo, readZip, repoFolder, zipProject, type Incoming } from '../import/archive';
@@ -112,7 +113,8 @@ export async function init(): Promise<void> {
 
 /* ----- projects ----- */
 function metaOf(p: Project): Meta {
-  return { id: p.id, name: p.name, template: p.template, updatedAt: p.updatedAt, files: Object.keys(p.files).length, bytes: projectBytes(p.files), entry: detectTarget(p.files).why, createdAt: p.createdAt, deletedAt: p.deletedAt };
+  const target = detectTarget(p.files);
+  return { id: p.id, name: p.name, template: p.template, updatedAt: p.updatedAt, files: Object.keys(p.files).length, bytes: projectBytes(p.files), entry: target.why, createdAt: p.createdAt, deletedAt: p.deletedAt, ...kindOf(p.files, target) };
 }
 export async function refreshList(): Promise<void> {
   try { const { live, trash } = await Store.shelves(); set({ projects: live.map(metaOf), trash: trash.map(metaOf) }); }
@@ -190,10 +192,8 @@ export async function createFromStarter(system: string, game: string): Promise<v
   const def = { files } as unknown as TemplateDef, p = await createProject(g.title, await templateFiles(def), system + '/' + game, 'preview');
   if (p) bus.emit('run', { reason: 'template' });
 }
-export async function renameProject(id: string): Promise<void> {
-  const cur = get().projects.find((p) => p.id === id); if (!cur) return;
-  const name = await ask('Rename project', 'Name', cur.name, { ok: 'Rename' });
-  if (!name || !name.trim() || name.trim() === cur.name) return;
+export async function renameProject(id: string, name: string): Promise<void> {
+  const cur = get().projects.find((p) => p.id === id); if (!cur || !name.trim() || name.trim() === cur.name) return;
   const to = name.trim().slice(0, 60);
   if (get().project?.id === id) { set((s) => ({ project: { ...s.project!, name: to } })); markDirty(); await flushSave(); }
   else {

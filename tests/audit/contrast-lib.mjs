@@ -142,7 +142,7 @@ export async function auditTheme(browser, base, themeId, opts = {}) {
     await page.locator('.nav-btn', { hasText: 'Projects' }).first().click(); await page.waitForTimeout(300);
   }
   // make a project so Code / Preview / AI have content
-  await page.locator('.tpl').first().click();
+  await page.locator('.tpl', { hasText: 'Blank page' }).first().click();
   await page.waitForTimeout(600);
   for (const [label, id] of VIEWS) {
     await page.locator('.nav-btn', { hasText: label }).first().click();
