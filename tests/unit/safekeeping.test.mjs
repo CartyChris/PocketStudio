@@ -49,6 +49,16 @@ test('revision rules: a save needs the revision it started from; old records cou
   assert.equal(why(p, null), 'newer', 'a new project never replaces one');
 });
 
+test('a page that closed before its save finished: its work comes back, and never over a newer version', async () => {
+  const b = await browser(), t = await b.tab(), edit = (p, text, at) => ({ ...p, files: { 'index.html': text }, updatedAt: at }), left = () => b.idb.stores.get('snapshots').rows.has('left-a');
+  const one = await t.put(proj('a'), null);
+  t.leave(edit(one, 'last words', 5), 1, 1); await t.pickUp('a'); let now = await t.get('a'); assert.equal(now.files['index.html'], 'last words'); assert.equal(now.rev, 2); assert.equal(left(), false); assert.equal((await t.snapshots('a')).length, 0);
+  await t.put(edit(now, 'saved after all', 9), 2); t.leave(edit(now, 'saved after all', 9), 2, 5); await t.pickUp('a'); assert.equal((await t.get('a')).rev, 3); assert.equal(left(), false);
+  await t.put(edit(now, 'first half', 12), 3); t.leave(edit(now, 'both halves', 13), 3, 12); await t.pickUp('a'); now = await t.get('a'); assert.equal(now.files['index.html'], 'both halves'); assert.equal(now.rev, 5);
+  await t.put(edit(now, 'from another tab', 20), 5); t.leave(edit(now, 'mine', 19), 5, 13); await t.pickUp('a'); assert.equal((await t.get('a')).files['index.html'], 'from another tab');
+  const kept = await t.snapshots('a'); assert.deepEqual(kept.map((s) => [s.label, s.files['index.html'], s.left]), [['Unsaved when the page closed', 'mine', undefined]]); assert.equal(left(), false); await t.pickUp('a'); await t.pickUp('nothing'); b.end();
+});
+
 test('Recently deleted: 30 days, and a wrong clock never removes early', () => {
   assert.equal(S.daysLeft(NOW, NOW), 30); assert.equal(S.daysLeft(NOW - 29.5 * DAY, NOW), 1); assert.equal(S.daysLeft(NOW - 40 * DAY, NOW), 0);
   assert.equal(S.expired(NOW - 30 * DAY + 1, NOW), false); assert.equal(S.expired(NOW - 30 * DAY, NOW), true); assert.equal(S.expired(NOW + 90 * DAY, NOW), false);

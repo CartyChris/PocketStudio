@@ -111,11 +111,16 @@ export async function init(): Promise<void> {
   else if (oauth?.ok) set({ view: 'ai' });
   set({ boot: 'ready' });
   if (get().projects.length) protect();
-  addEventListener('pagehide', () => { flushSave(); });
+  addEventListener('pagehide', () => {
+    const { project: p, save, conflict } = get(); if (!p || save === 'saved' || conflict) return;
+    const was = p.updatedAt, busy = saving; void flushSave(); if (busy) p.updatedAt = Date.now();
+    Store.leave(p, base.get(p.id) ?? 0, was);
+  });
+  addEventListener('pageshow', (e) => { const p = get().project; if (e.persisted && p) void flushSave().then((ok) => (ok ? Store.pickUp(p.id) : undefined)).catch(() => {}); });      // the page lived on after all
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); else void catchUp(); });
   addEventListener('beforeunload', (e) => {
     if (get().prefs.warnLeave && (get().save !== 'saved' || get().ai.busy)) e.preventDefault();
-    void flushSave();      // now, not at pagehide: a save reads the stored revision first, and a page that is closing does not live to see the answer
+    void flushSave();      // now, not only at pagehide: a save reads the stored revision first, which takes a moment
   });
 }
 
@@ -159,6 +164,7 @@ export async function openProject(id: string, view: View = 'code'): Promise<bool
     return true;
   }
   if (!(await safeToLeave())) return false;
+  await Store.pickUp(id).catch(() => {});
   const p = await Store.get(id).catch(() => undefined);
   if (!p || p.deletedAt) { toast('That project could not be opened.', 'bad'); void refreshList(); return false; }
   const target = detectTarget(p.files);

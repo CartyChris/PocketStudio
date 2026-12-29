@@ -179,6 +179,32 @@ export class StoreImpl {
     this.tell({ type: 'saved', id: c.id, rev: revOf(c) });
     return c;
   }
+  /** For a page that is going away: it does not live to see an answer, so a normal save (which reads the stored revision first) may
+      never finish. This only writes, next to the checkpoints, and nothing is overwritten; `pickUp` sorts it out when the project is opened again.
+      `was` is the time of the version these changes were made on. */
+  leave(p: Project, base: number, was: number): void {
+    if (this.mode !== 'idb' || !this.db || this.closed) return;
+    try { const t = this.db.transaction(['snapshots'], 'readwrite'); t.objectStore('snapshots').put({ id: 'left-' + p.id, projectId: p.id, at: p.updatedAt, label: 'Unsaved when the page closed', files: p.files, left: { p, base, was } }); t.commit?.(); }
+    catch { /* the normal save is still trying */ }
+  }
+  /** Puts back what `leave` kept: into the project when nobody saved it since, else as a checkpoint in its History. */
+  async pickUp(id: string): Promise<void> {
+    if (this.mode !== 'idb') return;
+    await this.tx(['projects', 'snapshots'], true, (t) => {
+      const projects = t.objectStore('projects'), snaps = t.objectStore('snapshots'), key = 'left-' + id;
+      snaps.get(key).onsuccess = (e) => {
+        const s = (e.target as IDBRequest<(Snapshot & { left: { p: Project; base: number; was: number } }) | undefined>).result; if (!s) return;
+        projects.get(id).onsuccess = (e2) => {
+          const now = (e2.target as IDBRequest<Project | undefined>).result, { left, ...plain } = s;
+          if (now && now.updatedAt !== left.p.updatedAt) {                        // equal: the normal save made it after all
+            if (!now.deletedAt && (revOf(now) === left.base || now.updatedAt === left.was)) projects.put({ ...left.p, rev: revOf(now) + 1 });
+            else snaps.put({ ...plain, id: uid() });
+          }
+          snaps.delete(key);
+        };
+      };
+    });
+  }
   /** Moves a project to Recently deleted. Its files and checkpoints stay. */
   async del(id: string, now = Date.now()): Promise<void> {
     const c = await this.change(id, (p) => (p && !p.deletedAt ? { ...p, rev: revOf(p) + 1, deletedAt: now } : null));
