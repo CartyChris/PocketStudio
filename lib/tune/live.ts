@@ -1,5 +1,6 @@
 /* Live playback: draws each note with voice.ts just before it is due and hands it to Web Audio with its exact time, so the
    beat never depends on how busy the page is. Edits are heard from the next step on. */
+import { wakeAudio } from '../audio/context';
 import { CHANNELS, DRUM_CH, type Tune } from './model';
 import { after, eventsAt, stepSeconds, type Place } from './render';
 import { LEVEL, RELEASE, draw, noteSeconds } from './voice';
@@ -13,7 +14,7 @@ export class Live {
   private bus: Bus | null = null; private keys: Bus | null = null;
   private meters: AnalyserNode[] = [];
   private timer: ReturnType<typeof setInterval> | undefined;
-  private at: Place | null = null; private next = 0; private pattern = false;
+  private at: Place | null = null; private next = 0; private pattern = false; private quiet = 0;
   private marks: Mark[] = []; private cache = new Map<string, AudioBuffer>();
   private held = new Map<string, { src: AudioBufferSourceNode; g: GainNode }>();
   mute = [false, false, false, false]; solo = [false, false, false, false];
@@ -25,7 +26,7 @@ export class Live {
   /** Call from a tap or key press: browsers keep sound off until then. */
   private wake(): AudioContext {
     const c = this.ctx || (this.ctx = this.make());
-    if (c.state !== 'running') void c.resume();
+    wakeAudio(c);
     if (!this.meters.length) this.meters = CHANNELS.map(() => { const m = c.createAnalyser(); m.fftSize = 512; return m; });
     return c;
   }
@@ -65,6 +66,8 @@ export class Live {
   /** Schedules everything due in the next moment. */
   pump(): void {
     const c = this.ctx, bus = this.bus; if (!c || !bus) return;
+    // After a phone call the tune goes on by itself where the browser allows it: asked about once a second.
+    if (c.state === 'running') this.quiet = 0; else if (++this.quiet % 40 === 0) wakeAudio(c);
     // A page that was asleep does not play what it missed all at once.
     if (this.at && this.next < c.currentTime - 0.05) this.next = c.currentTime + 0.03;
     while (this.at && this.next < c.currentTime + AHEAD) {

@@ -9,6 +9,7 @@ import { TuneRoll, type RollTool } from './TuneRoll';
 import { get, useS } from '@/lib/studio/state';
 import { checkpoint, flushSave, importInto, replaceFiles, toast } from '@/lib/studio/actions';
 import { download } from '@/lib/import/archive';
+import { makeAudio } from '@/lib/audio/context';
 import { encodeWav, safeName } from '@/lib/audio/sfx';
 import { ARTIFACT } from '@/lib/core/env';
 import { CHANNELS, DRUMS, DRUM_CH, History, LENGTHS, MAX, PRESETS, copyRange, emptyPattern, isEmpty, move, newTune, noteAt, parseTune, paste, patternName, prune, put, remove, saveTune, setLength, setPattern, setTrack, transpose, type Clip, type Instrument, type Note, type Tune } from '@/lib/tune/model';
@@ -32,7 +33,6 @@ function session(): History<Doc> {
   return hist = new History(d);
 }
 const keepDraft = (d: Doc) => { try { localStorage.setItem(DRAFT, JSON.stringify({ t: saveTune(d.t), path: d.path, project: d.project })); } catch { /* storage full or off: the tune is still here */ } };
-const makeContext = () => new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
 
 /** Computer keys as a piano: Z to M is one octave, Q to P the next. */
 const KEYS: Record<string, number> = { KeyZ: 0, KeyS: 1, KeyX: 2, KeyD: 3, KeyC: 4, KeyV: 5, KeyG: 6, KeyB: 7, KeyH: 8, KeyN: 9, KeyJ: 10, KeyM: 11, Comma: 12, KeyQ: 12, Digit2: 13, KeyW: 14, Digit3: 15, KeyE: 16, KeyR: 17, Digit5: 18, KeyT: 19, Digit6: 20, KeyY: 21, Digit7: 22, KeyU: 23, KeyI: 24, Digit9: 25, KeyO: 26, Digit0: 27, KeyP: 28 };
@@ -55,7 +55,7 @@ function Lab() {
   const [midi, setMidi] = useState('');
   const live = useRef<Live | null>(null), meters = useRef<(HTMLSpanElement | null)[]>([]), last = useRef({ tag: '', at: 0 }), draft = useRef<ReturnType<typeof setTimeout>>(undefined), pressed = useRef(new Map<string, { n: number; place: Place | null }>()), midiIn = useRef<HTMLInputElement>(null), midiPorts = useRef<MIDIAccess | null>(null);
   const h = session(), doc = h.now, t = doc.t, place = Math.min(at, t.order.length - 1), pat = t.order[place], pattern = t.patterns[pat], notes = pattern.tracks[ch], step = Math.min(cursor, pattern.len - 1);
-  if (!live.current) live.current = new Live(t, makeContext);
+  if (!live.current) live.current = new Live(t, makeAudio);
   const player = live.current;
 
   /* ----- changing the tune ----- */
@@ -95,7 +95,7 @@ function Lab() {
   };
   const hear = (n: number) => { if (!player.playing) try { player.tap(ch, n, vel); } catch { /* no sound here: editing still works */ } };
   useEffect(() => {
-    const l = live.current || (live.current = new Live(session().now.t, makeContext)); l.onEnd = () => { setPlaying(false); setHead(null); };
+    const l = live.current || (live.current = new Live(session().now.t, makeAudio)); l.onEnd = () => { setPlaying(false); setHead(null); };
     const hide = () => { if (document.hidden) stop(); };
     document.addEventListener('visibilitychange', hide);
     return () => { document.removeEventListener('visibilitychange', hide); l.close(); live.current = null; clearTimeout(draft.current); keepDraft(session().now); };
