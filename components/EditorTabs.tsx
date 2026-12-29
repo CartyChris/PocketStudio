@@ -41,7 +41,7 @@ export function EditorTabs() {
       {list.map((t, i) => (
         <button key={t} type="button" role="tab" data-tab={t} aria-selected={t === file} tabIndex={t === file || (!list.includes(file || '') && !i) ? 0 : -1} aria-keyshortcuts="Delete" className={'ftab' + (t === file ? ' on' : '') + (drag === t ? ' drag' : '')} title={t}
           onClick={() => openFile(t)} onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); shutTab(t); } }}
-          draggable onDragStart={(e) => { setDrag(t); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t); }} onDragEnd={() => setDrag('')}
+          draggable onDragStart={(e) => { setDrag(t); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-pf-tab', t); }} onDragEnd={() => setDrag('')}
           onDragOver={(e) => { if (!drag) return; e.preventDefault(); if (drag !== t) setSpaceOf(project.id, { tabs: moveTab(list, drag, i) }); }} onDrop={(e) => { if (drag) { e.preventDefault(); setDrag(''); } }}
           onKeyDown={(e) => {
             const by = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;

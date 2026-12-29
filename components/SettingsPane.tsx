@@ -82,6 +82,8 @@ export function SettingsPane() {
         <Switch checked={p.edLint} onChange={(v) => setPrefs({ edLint: v })} label="Show problems while typing" />
         <Switch checked={p.edMinimap} onChange={(v) => setPrefs({ edMinimap: v })} label="Minimap (Monaco)" />
 
+        <button type="button" className="btn small keys-link" onClick={() => set({ sheet: 'shortcuts' })}>Keyboard shortcuts</button>
+
         <h2 className="h2">Preview and AI</h2>
         <Switch checked={p.autoRun} onChange={(v) => setPrefs({ autoRun: v })} label="Run on every edit" />
         <Switch checked={p.loopGuard} onChange={(v) => setPrefs({ loopGuard: v })} label="Stop endless loops" hint="A loop that keeps the preview busy for 4 seconds is ended with an error that names its line" />

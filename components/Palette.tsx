@@ -7,6 +7,7 @@ import { Icon, type IconName } from './icons';
 import { bus, get, set, useS, type View } from '@/lib/studio/state';
 import { checkpoint, createFromTemplate, exportZip, flushSave, newFile, openFile, openProject, run, setPrefs, setView } from '@/lib/studio/actions';
 import { rank } from '@/lib/core/fuzzy';
+import { keysOf } from '@/lib/core/shortcuts';
 import { THEMES } from '@/lib/core/themes';
 import { TEMPLATES } from '@/lib/templates/bundle.generated';
 import { isBin } from '@/lib/core/paths';
@@ -37,12 +38,18 @@ function commands(query: string): Cmd[] {
     out.push({ id: 'new-file', group: 'Actions', label: 'New file', keywords: 'create add', icon: 'plus', run: () => { setView('code'); newFile(); } });
     out.push({ id: 'format', group: 'Actions', label: 'Format document', keywords: 'prettier beautify indent tidy', icon: 'wand', run: () => { setView('code'); setTimeout(() => bus.emit('editorCmd', { cmd: 'format' }), 60); } });
     out.push({ id: 'find', group: 'Actions', label: 'Find in file', keywords: 'search replace', icon: 'search', run: () => { setView('code'); setTimeout(() => bus.emit('editorCmd', { cmd: 'find' }), 60); } });
+    out.push({ id: 'search-all', group: 'Actions', label: 'Search in all files', keywords: 'find replace project everywhere grep', hint: keysOf('Mod+Shift+F', mac).join(mac ? '' : '+'), icon: 'search', run: () => set({ sheet: 'search' }) });
+    if (s.file && typeof p.files[s.file] === 'string') {
+      out.push({ id: 'goto-line', group: 'Actions', label: 'Go to line', keywords: 'number jump', hint: keysOf('Ctrl+G', mac).join(mac ? '' : '+'), icon: 'code', run: () => { setView('code'); set({ sheet: 'goto' }); } });
+      out.push({ id: 'goto-symbol', group: 'Actions', label: 'Go to symbol', keywords: 'function class label outline jump', hint: keysOf('Mod+Shift+O', mac).join(mac ? '' : '+'), icon: 'code', run: () => { setView('code'); set({ sheet: 'symbols' }); } });
+    }
     out.push({ id: 'checkpoint', group: 'Actions', label: 'Save a checkpoint', keywords: 'snapshot history version backup', icon: 'history', run: () => { checkpoint('Checkpoint'); } });
     out.push({ id: 'export-zip', group: 'Actions', label: 'Download project as ZIP', keywords: 'export archive backup', icon: 'download', run: () => { exportZip(); } });
     out.push({ id: 'console', group: 'Actions', label: s.consoleOpen ? 'Hide console' : 'Show console', keywords: 'logs errors output', icon: 'console', run: () => { setView('preview'); set({ consoleOpen: !get().consoleOpen }); } });
     const rom = Object.keys(p.files).find((f) => isBin(p.files[f]) && !!systemForPath(f) && !/(^|\/)(saves|bios|pf-emu)\//.test(f));
     if (rom) out.push({ id: 'romlab', group: 'Actions', label: 'Open ROM Lab', keywords: 'mod rom hex palette text cheats', hint: rom, icon: 'rom', run: () => set({ view: 'preview', sheet: 'romlab', romlab: rom }) });
   }
+  out.push({ id: 'shortcuts', group: 'Actions', label: 'Keyboard shortcuts', keywords: 'keys hotkeys help', hint: '?', icon: 'key', run: () => set({ sheet: 'shortcuts' }) });
   out.push({ id: 'ask-ai', group: 'AI', label: query.trim() ? 'Ask the AI: “' + query.trim().slice(0, 60) + '”' : 'Ask the AI…', keywords: 'ai chat prompt build change mod', hint: MOD + 'I', icon: 'spark', run: () => { setView('ai'); setTimeout(() => window.dispatchEvent(new CustomEvent('pf-ai-draft', { detail: query.trim() })), 40); } });
   out.push({ id: 'surprise', group: 'Create', label: 'Surprise me with an idea', keywords: 'random idea inspiration dice roll prompt', icon: 'dice', run: () => { setView('projects'); setTimeout(() => window.dispatchEvent(new CustomEvent('pf-idea', { detail: rollIdea() })), 40); } });
   out.push({ id: 'console-game', group: 'Create', label: 'New console game', keywords: 'snes genesis nes gba playstation n64 game boy rom homebrew example starter', icon: 'rom', run: () => set({ sheet: 'starters' }) });

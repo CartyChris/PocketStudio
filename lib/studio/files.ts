@@ -49,8 +49,8 @@ export async function applyMoves({ moves, taken }: Moves): Promise<void> {
     return file ? to.get(file) : undefined;
   };
   const one = moves.length === 1, file = get().file;
+  along(moves);                                                                             // first, so the editor finds the cursor's place under the new name
   if (!(await changeFiles(null, one ? 'Now ' + moves[0][1] + '.' : 'Moved ' + count(moves.length) + '.', edits, moves.find(([f]) => f === file)?.[1], () => along(back)))) return;
-  along(moves);
   pending = findRefs(get().project!.files, moves);
   if (pending.length) set({ sheet: 'refs' });
 }

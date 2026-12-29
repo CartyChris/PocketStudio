@@ -105,7 +105,7 @@ export function CodePane() {
   useEffect(() => {
     const a = bus.on('files', () => { const tf = textFiles(); ed.current?.sync(tf); const f = get().file; if (ed.current && f && tf[f] !== undefined) present(f, tf[f]); });
     const b = bus.on('reveal', (e) => { if (!ed.current) { early.current = e; return; } setTimeout(() => { const tf = textFiles(); if (ed.current && tf[e.path] !== undefined) { present(e.path, tf[e.path]); ed.current.reveal(e.line, e.col, e.len); } }, 30); });
-    const c = bus.on('editorCmd', (e) => { Promise.resolve(ed.current?.cmd(e.cmd as never)).catch((x: Error) => toast(x.message)); });
+    const c = bus.on('editorCmd', (e) => { if (e.cmd === 'focus') { ed.current?.focus(); return; } Promise.resolve(ed.current?.cmd(e.cmd as never)).catch((x: Error) => toast(x.message)); });
     return () => { a(); b(); c(); };
   }, []);
 

@@ -126,3 +126,20 @@ html[data-drag] iframe { pointer-events: none; }
   .ftab:is(.on, :hover, :focus-visible) .ftab-x { visibility: visible; }
   .ftab-x:hover { background: var(--panel-2); }
 }
+
+/* ----- shortcuts, go to ----- */
+.keys-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 4px 28px; }
+.keys-groups dl { margin: 0; }
+.keys-groups dl > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; border-top: 1px solid var(--border); }
+.keys-groups dt { min-width: 0; }
+.keys-groups dd { margin: 0; display: flex; flex: none; gap: 4px; }
+.keys-groups kbd { min-width: 24px; padding: 4px 7px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel-2); font: 600 .78rem/1.2 var(--mono); text-align: center; }
+.syms { list-style: none; margin: 0; padding: 0; }
+.syms:empty { display: none; }
+.syms li { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; border-radius: 9px; cursor: pointer; }
+.syms li:hover { background: var(--panel-2); }
+.syms li.on { background: var(--accent-soft); }
+.sym-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: .86rem; }
+.sym-kind { flex: none; color: var(--muted); font-size: .78rem; }
+.syms li.on :is(.sym-kind, .find-no) { color: var(--text); }
+@media (pointer: coarse) { .keys-link { display: none; } }

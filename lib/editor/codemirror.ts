@@ -18,6 +18,7 @@ import { extOf } from '../core/paths';
 import type { Place } from '../core/workspace';
 import type { Prefs } from '../core/prefs';
 import { diagnosticsFor } from './lint';
+import { extras } from './cm-extras';
 import { formatCode, minimalChange } from './format';
 import type { EditorEvents, EditorHost } from './types';
 
@@ -49,6 +50,10 @@ const chrome = EditorView.theme({
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--accent)', borderLeftWidth: '2px' },
   '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: 'var(--sel)' },
   '.cm-activeLine': { backgroundColor: 'var(--active-line)' },
+  '.cm-ind': { backgroundImage: 'repeating-linear-gradient(to right, var(--border) 0 1px, transparent 1px calc(var(--tab) * 1ch))', backgroundSize: 'calc(var(--ind) * 1ch) 100%', backgroundPosition: '6px 0', backgroundRepeat: 'no-repeat' },
+  '.cm-color': { position: 'relative', display: 'inline-block', width: '1em', height: '1em', margin: '0 .35em 0 0', verticalAlign: '-.12em', borderRadius: '4px', border: '1px solid var(--muted)', cursor: 'pointer' },
+  '.cm-color input': { position: 'absolute', inset: '-6px', width: 'calc(100% + 12px)', height: 'calc(100% + 12px)', opacity: '0', cursor: 'pointer' },
+  '.cm-color:focus-within': { outline: '2px solid var(--accent)', outlineOffset: '1px' },
   '.cm-gutters': { backgroundColor: 'var(--panel)', color: 'var(--faint)', border: 'none', borderRight: '1px solid var(--border)' },
   '.cm-activeLineGutter': { backgroundColor: 'var(--active-line)', color: 'var(--muted)' },
   '.cm-lineNumbers .cm-gutterElement': { padding: '0 6px 0 10px', minWidth: '2.4em' },
@@ -148,7 +153,7 @@ export class CodeMirrorHost implements EditorHost {
         { key: 'Mod-p', run: () => { this.ev.onFiles(); return true; } }
       ])),
       keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, ...lintKeymap, indentWithTab]),
-      c.wrap.of(x.wrap), c.tab.of(x.tab), language(path), c.lint.of(x.lint), errField, chrome, syntaxHighlighting(highlight),
+      c.wrap.of(x.wrap), c.tab.of(x.tab), language(path), extras(path), c.lint.of(x.lint), errField, chrome, syntaxHighlighting(highlight),
       EditorView.contentAttributes.of({ tabindex: '0', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', 'aria-label': 'Source code for ' + path }),
       EditorView.updateListener.of((u) => {
         if (u.docChanged && this.path && !u.transactions.some((tr) => tr.isUserEvent('external'))) this.ev.onChange(this.path, u.state.doc.toString());
