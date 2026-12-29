@@ -14,7 +14,7 @@ async function load(id, files) {
   await build({ stdin: { contents: files.map((f) => `export * from './templates/${id}/js/${f}.js';`).join('\n'), resolveDir: root, loader: 'js' }, bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'error' });
   return import(out);
 }
-const NEW = ['roguelike', 'budget', 'racer', 'towers', 'synth'];
+const NEW = ['roguelike', 'budget', 'racer', 'towers', 'synth', 'slides'];
 
 test('each new template is complete: card, page, files that exist, no outside address', () => {
   for (const id of NEW) {
@@ -250,4 +250,55 @@ test('Pocket Synth: the WAV file is a real one, and loud parts do not break', ()
   const left = M.joined([Float32Array.from([0, .5]), Float32Array.from([-.5, 3])]), right = Float32Array.from([0, 0, 1, -3]), b = M.wav([left, right], 48000), v = new DataView(b.buffer), str = (o, n) => String.fromCharCode(...b.slice(o, o + n));
   assert.equal(str(0, 4) + str(8, 8) + str(36, 4), 'RIFFWAVEfmt data'); assert.equal(b.length, 44 + 16); assert.equal(v.getUint32(4, true), b.length - 8); assert.equal(v.getUint16(22, true), 2); assert.equal(v.getUint32(24, true), 48000); assert.equal(v.getUint32(28, true), 192000); assert.equal(v.getUint32(40, true), 16);
   const at = (i, c) => v.getInt16(44 + i * 4 + c * 2, true); assert.equal(at(0, 0), 0); assert.ok(Math.abs(at(1, 0) - 16384) < 2); assert.ok(Math.abs(at(2, 0) + 16384) < 2); assert.ok(at(3, 0) > 32000 && at(3, 0) <= 32767); assert.ok(at(3, 1) < -32000); assert.equal(M.clock(65.4), '1:05');
+});
+
+/* ----- Slides from text ----- */
+const S = await load('slides', ['parse', 'themes', 'player', 'file', 'example']);
+const one = (t) => S.parse(t)[0].columns[0];
+
+test('Slides from text: slides, notes, columns and the lines they start on', () => {
+  const s = S.parse('# Hello\nthere\nNote: smile\nnotes: twice\n---\n## Two\n\n- a\n|||\n- b\n---\n');
+  assert.equal(s.length, 3); assert.deepEqual(s.map((x) => x.line), [0, 5, 11]); assert.deepEqual(s.map((x) => x.title), ['Hello', 'Two', '']);
+  assert.equal(s[0].lead, true); assert.equal(s[0].notes, 'smile\ntwice'); assert.doesNotMatch(s[0].columns[0], /smile/);
+  assert.equal(s[1].head, '<h2>Two</h2>'); assert.deepEqual(s[1].columns, ['<ul><li>a</li></ul>', '<ul><li>b</li></ul>']);
+  assert.equal(S.parse('').length, 1); assert.equal(S.parse('---\n# A').length, 1, 'a first empty slide is left out'); assert.equal(S.parse('a\r\n---\r\nb').length, 2);
+  const code = S.parse('```\nx\n---\nNote: no\n```\n---\nb'); assert.equal(code.length, 2); assert.equal(code[0].columns[0], '<pre><code>x\n---\nNote: no</code></pre>');
+  assert.equal(S.parse(S.EXAMPLE).length, 6); assert.match(S.slideHtml(s[1], 1, 3, .71), /class="slide two" style="--fit:0\.71".*2 \/ 3/);
+});
+
+test('Slides from text: marks, lists, tables, quotes', () => {
+  assert.equal(S.inline('**b** *i* ==m== `*c*` 2 * 3 * 4'), '<strong>b</strong> <em>i</em> <mark>m</mark> <code>*c*</code> 2 * 3 * 4');
+  assert.equal(one('- a\n  - b\n    - c\n- d'), '<ul><li>a<ul><li>b<ul><li>c</li></ul></li></ul></li><li>d</li></ul>');
+  assert.equal(one('1. a\n2) b'), '<ol><li>a</li><li>b</li></ol>'); assert.equal(one('+ a\n+ b'), '<ul><li data-later>a</li><li data-later>b</li></ul>');
+  assert.equal(one('> a\n> b'), '<blockquote>a<br>b</blockquote>'); assert.equal(one('| a | b |\n|--|--|\n| 1 | 2 |'), '<table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>');
+  assert.equal(one('line\nnext\n\nnew'), '<p>line<br>next</p><p>new</p>'); assert.match(one('```\nnever closed'), /never closed/);
+  for (const t of ['*', '**', '- ', '|', '#', '```', '![', '[a](', '> ', '1.', '\u0001', '+', '|||', '|||\n|||']) assert.ok(S.parse(t).length === 1, JSON.stringify(t));
+});
+
+test('Slides from text: nothing in the text can run as code', () => {
+  for (const t of ['<script>alert(1)</script>', '# <img src=x onerror=alert(1)>', '[x](javascript:alert(1))', '![a" onerror="alert(1)](https://x/y.png)', '`<b>`', '- <svg onload=1>', '| <i> | b |', '![x](javascript:1)', '[<b>](https://a.b/"onclick="x)'])
+    assert.doesNotMatch(S.slideHtml(S.parse(t)[0], 0, 1).replace(/<\/?(div|section|span|h1|p|code|ul|li|a|figure|img|table|tr|th|td)( class="[\w ]+"| style="[^"]*"| href="https?:[^"]*"| src="https:[^"]*"| alt="[^"]*"| target="_blank"| rel="noopener")*>/g, ''), /<|javascript:[^)]*"/, t);
+  assert.match(one('[site](https://a.b/c?d=1&e=2)'), /href="https:\/\/a\.b\/c\?d=1&amp;e=2"/); assert.match(S.parse('![A cat](picture-1)', (n) => (n === 'picture-1' ? 'data:image/png;base64,AA' : ''))[0].columns[0], /<img src="data:image\/png;base64,AA" alt="A cat">/); assert.match(one('![A](gone)'), /Picture not found: gone/);
+});
+
+test('Slides from text: the saved file stands alone and its player is complete', () => {
+  const html = S.deckFile(S.parse(S.EXAMPLE), 'night', 'A <b> & "c"', [1, .85]); assert.match(html, /<title>A &#60;b&#62; &#38; &#34;c&#34;<\/title>/); assert.equal((html.match(/class="frame"/g) || []).length, 6); assert.match(html, /--fit:0\.85/); assert.doesNotMatch(html, /https?:\/\/|<link|<img|import /); assert.equal((html.match(/<\/script>/g) || []).length, 1);
+  // No loops of the kind the studio's preview adds a check to: that check would be missing in the saved file.
+  const js = S.player.toString() + S.fitSlide.toString(); assert.doesNotMatch(js.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, ''), /\b(for|while|do)\b\s*[({]/);
+  // Played with stand-ins for the page: every point waits its turn, and going back shows them all.
+  const el = (later) => { const cls = new Set(); return { hidden: true, later: Array.from({ length: later }, () => ({ classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)) }, on: cls })), querySelectorAll() { return this.later; }, querySelector: () => null }; }, frames = [el(0), el(2), el(0)], heard = {};
+  const page = { document: { addEventListener: (t, f) => { heard[t] = f; }, removeEventListener: () => { heard.gone = true; } }, window: { addEventListener() {}, removeEventListener() {} } }, seen = [];
+  const run = new Function('document', 'window', 'return (' + S.player.toString() + ')')(page.document, page.window), p = run({ querySelectorAll: () => frames, addEventListener() {}, removeEventListener() {} }, { fit: () => 1, changed: (n, c) => seen.push(n + '/' + c) }), key = (k) => heard.keydown({ key: k, target: {}, preventDefault() {} });
+  key('ArrowRight'); key('ArrowRight'); key(' '); assert.equal(p.page, 1, 'two points first'); key('ArrowRight'); assert.equal(p.page, 2); key('ArrowRight'); assert.equal(p.page, 2, 'stays on the last'); key('ArrowLeft'); assert.equal(p.page, 1); key('Home'); assert.deepEqual(frames.map((f) => f.hidden), [false, true, true]); key('End'); assert.deepEqual(seen, ['0/3', '1/3', '2/3', '1/3', '0/3', '2/3']); p.stop(); assert.ok(heard.gone);
+});
+
+/* ----- colours that can be read ----- */
+const lum = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)); return .2126 * r + .7152 * g + .0722 * b; }, contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); }, full = (c) => (c.length === 4 ? '#' + [...c.slice(1)].map((x) => x + x).join('') : c);
+test('text can be read: at least 4.5 to 1 on the page and on panels, in every theme', () => {
+  for (const id of NEW) for (const m of readFileSync(join(root, 'templates', id, 'styles.css'), 'utf8').matchAll(/:root[^{]*\{([^}]*)\}/g)) {
+    const v = Object.fromEntries([...m[1].matchAll(/--([\w-]+):\s*(#[\da-f]{3,6})\b/gi)].map((x) => [x[1], full(x[2])]));
+    for (const text of ['text', 'muted', 'in', 'out', 'bad', 'gold']) for (const on of ['bg', 'panel']) if (v[text] && v[on]) assert.ok(contrast(v[text], v[on]) >= 4.5, id + ' --' + text + ' on --' + on + ': ' + contrast(v[text], v[on]).toFixed(2));
+    for (const [a, b] of [['on-accent', 'accent'], ['on-hot', 'hot']]) if (v[a]) assert.ok(contrast(v[a], v[b]) >= 4.5, id + ' ' + a);
+  }
+  for (const [id, t] of Object.entries(S.THEMES)) for (const bg of t.bg.match(/#[\da-f]{6}/g)) { for (const k of ['text', 'strong', 'soft']) assert.ok(contrast(t[k], bg) >= 4.5, id + ' ' + k + ' on ' + bg + ': ' + contrast(t[k], bg).toFixed(2)); assert.ok(contrast(t.ink, t.strong) >= 4.5, id + ' ink'); }
 });

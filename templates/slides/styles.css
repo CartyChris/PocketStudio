@@ -1,0 +1,24 @@
+[hidden] { display: none !important; }
+:root { color-scheme: light dark; --bg: #eef1f7; --panel: #ffffff; --line: #cfd6e4; --text: #1a2233; --muted: #525e76; --hot: #be123c; --on-hot: #ffffff; }
+@media (prefers-color-scheme: dark) { :root { --bg: #131826; --panel: #1d2435; --line: #3a4560; --text: #eef2fb; --muted: #b0bbd2; --hot: #fda4af; --on-hot: #3b0713; } }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+button, select, textarea { font: inherit; color: inherit; border: 1px solid var(--line); background: var(--panel); border-radius: 11px; min-width: 0; } button, select { min-height: 42px; padding: 0 13px; } button { cursor: pointer; touch-action: manipulation; }
+:focus-visible { outline: 3px solid var(--hot); outline-offset: 2px; }
+.app { height: 100%; display: flex; flex-direction: column; gap: 10px; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+.top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .top h1 { margin: 0; font-size: 1.15rem; flex: 1 1 140px; } .theme { color: var(--muted); display: flex; align-items: center; gap: 6px; } .theme select { color: var(--text); }
+.main { background: var(--hot); color: var(--on-hot); border-color: transparent; font-weight: 700; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .tabs [aria-pressed="true"] { border: 2px solid var(--hot); font-weight: 700; }
+.work { flex: 1; min-height: 0; display: grid; gap: 14px; } .write { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; } .tools, .foot { display: flex; gap: 6px; flex-wrap: wrap; }
+textarea { flex: 1; min-height: 120px; width: 100%; padding: 12px; font: 16px/1.55 ui-monospace, Menlo, Consolas, monospace; resize: none; } .say { margin: 0; min-height: 21px; color: var(--muted); font-size: 13.5px; }
+.slides { overflow-y: auto; min-height: 0; padding: 4px; } #list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; } #list button { width: 100%; padding: 0; border-radius: 10px; overflow: hidden; display: block; text-align: left; line-height: 1.4; } #list button.here { outline: 3px solid var(--hot); outline-offset: 1px; } #list .frame { pointer-events: none; } #list a { pointer-events: none; }
+.foot button { flex: 1 1 auto; }
+@media (max-width: 819px) { .work[data-tab="write"] .slides, .work[data-tab="slides"] .write { display: none; } }
+@media (min-width: 820px) { .tabs { display: none; } .work { grid-template-columns: minmax(0, 1fr) minmax(320px, 44%); } .foot { justify-content: flex-start; } .foot button { flex: none; } }
+.stage { position: fixed; inset: 0; background: #000; color: #fff; display: flex; flex-direction: column; z-index: 5; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.deck { flex: 1; min-height: 0; display: grid; place-items: center; container-type: size; touch-action: none; user-select: none; -webkit-user-select: none; } .deck .frame { width: min(100cqw, 177.78cqh); }
+.controls { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px; flex-wrap: wrap; } .controls button { background: #1c2230; border-color: #46506a; color: #fff; } #back, #next { width: 52px; font-size: 24px; padding: 0; } #where { min-width: 56px; text-align: center; } #where, #clock { font-variant-numeric: tabular-nums; } .controls [aria-pressed="true"] { border-color: #fda4af; }
+.notes { background: #1c2230; padding: 12px 16px; max-height: 34%; overflow-y: auto; font-size: 18px; } .notes p { margin: 0; white-space: pre-line; } .notes .next { color: #b8c2d8; font-size: 14px; margin-top: 8px; }
+#paper { position: fixed; left: -9999px; top: 0; width: 1280px; visibility: hidden; }
+@page { size: 13.333in 7.5in; margin: 0; }
+@media print { html, body { height: auto; background: none; } .app, .stage { display: none !important; } #paper { position: static; width: auto; visibility: visible; } #paper .frame { width: 13.333in; height: 7.5in; aspect-ratio: auto; break-after: page; } }

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Slides from text</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="app" id="app">
+    <header class="top">
+      <h1>Slides from text</h1>
+      <label class="theme">Theme <select id="theme"></select></label>
+      <button type="button" id="show" class="main">Present</button>
+    </header>
+    <div class="tabs" role="group" aria-label="View"><button type="button" id="tabWrite" aria-pressed="true">Write</button><button type="button" id="tabSlides" aria-pressed="false">Slides</button></div>
+    <div class="work" id="work" data-tab="write">
+      <section class="write" aria-label="Text">
+        <div class="tools"><button type="button" id="addSlide">New slide</button><button type="button" id="addPicture">Picture</button><button type="button" id="addNote">Note</button><input type="file" id="pictureFile" accept="image/*" hidden></div>
+        <textarea id="text" spellcheck="true" aria-label="The text of your slides" autocapitalize="sentences"></textarea>
+        <p class="say" id="say" role="status"></p>
+      </section>
+      <section class="slides" aria-label="Slides"><ol id="list"></ol></section>
+    </div>
+    <footer class="foot">
+      <button type="button" id="save">Save as HTML</button><button type="button" id="print">Print or PDF</button><button type="button" id="saveText">Save text</button><button type="button" id="openText">Open text</button><button type="button" id="fresh">Start empty</button><input type="file" id="textFile" accept=".md,.txt,text/plain,text/markdown" hidden>
+    </footer>
+  </main>
+  <section class="stage" id="stage" role="dialog" aria-modal="true" aria-label="Presentation" hidden>
+    <div class="deck" id="deck"></div>
+    <aside class="notes" id="notes" hidden><p id="noteText"></p><p class="next" id="nextText"></p></aside>
+    <div class="controls">
+      <button type="button" id="back" aria-label="Back">‹</button><span id="where"></span><button type="button" id="next" aria-label="Next">›</button>
+      <button type="button" id="clock" aria-label="Timer. Press to start again.">0:00</button>
+      <button type="button" id="notesButton" aria-pressed="false">Notes</button><button type="button" id="full">Full screen</button><button type="button" id="close">Close</button>
+    </div>
+  </section>
+  <div id="paper" aria-hidden="true"></div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
