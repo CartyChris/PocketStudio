@@ -184,8 +184,9 @@ Faults found by tests:
 - IndexedDB connections that Safari drops were not opened again.
 - Going to another view while a template was on its way was undone when the project opened (since the faster start). tests/artifact failed on it in one of two runs.
 - A reload within seconds of the last edits could still lose them all: the browser can call off a closing page's writes to IndexedDB. The unsaved version now also goes to localStorage, which takes it in at once (up to 2 MB of text).
+- Two runs close together could leave the first page in the preview and say after 8 seconds that the frame did not start: a page being written ends the loading of the next one. Loads are numbered now, and one that was ended is done again. The AI test said "Found problems" and "No problems seen" at once when there were only console errors; it lists them now.
 
-State of the tests on GitHub at commit 7a3db2e: every job passes. Unit 472, and two more since (9 skipped in `check` for want of the Rust fixtures, none in `preview`), Firefox 26 of 26, WebKit 26 of 26, and the faster start's two browser tests. The React Native web test skips itself there, because react-native-web is not installed.
+State of the tests on GitHub at commit 7a3db2e: every job passes. Unit 472, and three more since (9 skipped in `check` for want of the Rust fixtures, none in `preview`), Firefox 26 of 26, WebKit 26 of 26, and the faster start's two browser tests. The React Native web test skips itself there, because react-native-web is not installed.
 
 Not verified:
 - The faster start in Firefox and Safari with a failed download or without a connection: tests/e2e/faststart.test.mjs runs in Chromium only.

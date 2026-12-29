@@ -59,7 +59,8 @@ export class PreviewHost {
   private stopped = false;       // another project may be open by now, so late storage writes are dropped
   private firstError = false;
   private lastSave = 0;
-  private waitLoader: ((ok: boolean) => void) | null = null;
+  private waitLoader: { id: number; tries: number; done(ok: boolean): void } | null = null;
+  private loads = 0;
   private listener = (ev: MessageEvent) => this.onMessage(ev);
 
   constructor(private frame: HTMLIFrameElement, private ev: HostEvents) {
@@ -88,11 +89,11 @@ export class PreviewHost {
     const spot = keep + '\n' + r.page; if (spot !== this.keep) { this.keep = spot; this.place = [0, 0]; }
     if (keep && (this.place[0] || this.place[1])) r.cfg.scroll = this.place;
     r.notes.forEach((n) => this.log('warn', n, null));
-    const ready = new Promise<boolean>((res) => { this.waitLoader = res; setTimeout(() => res(false), 8000); });
-    this.leaving = true; this.frame.srcdoc = kit.loaderHtml();
+    const ready = new Promise<boolean>((res) => { this.waitLoader = { id: 0, tries: 5, done: res }; setTimeout(() => res(false), 8000); });
+    this.leaving = true; this.load();
     const ok = await ready;
+    if (id !== this.runId) return null;                     // the newer run waits for its own page now
     this.waitLoader = null;
-    if (id !== this.runId) return null;
     if (!ok) { this.log('error', 'The preview frame did not start.', null); this.ev.onStatus('Failed'); return r; }
     const files: Record<string, { text?: string; blob?: Blob; type: string }> = {};
     for (const [k, f] of Object.entries(r.files)) files[k] = f.blob ? { blob: f.blob, type: f.type } : { text: f.text ?? '', type: f.type };
@@ -100,6 +101,8 @@ export class PreviewHost {
     this.ev.onStatus('Running…');
     return r;
   }
+  /** Puts an empty page into the frame that waits for the project. */
+  private load() { const w = this.waitLoader; if (!w || !this.kit || w.tries-- <= 0) return; w.id = ++this.loads; this.frame.srcdoc = this.kit.loaderHtml(w.id); }
   /** Swaps edited stylesheets into the running page. False when it has to start again instead. */
   swapCss(files: FileMap): boolean {
     if (!this.live || !this.result || !this.kit || !this.frame.contentWindow) return false;
@@ -108,7 +111,7 @@ export class PreviewHost {
     this.frame.contentWindow.postMessage({ __pf: BRIDGE_MARK, type: 'css', sheets }, '*');
     return true;
   }
-  stop() { this.runId++; this.leaving = this.stopped = true; this.live = false; this.frame.removeAttribute('srcdoc'); this.frame.src = 'about:blank'; this.ev.onStatus('Stopped'); }
+  stop() { this.runId++; this.waitLoader = null; this.leaving = this.stopped = true; this.live = false; this.frame.removeAttribute('srcdoc'); this.frame.src = 'about:blank'; this.ev.onStatus('Stopped'); }
   /** Starts or stops the element picker inside the running preview. */
   pick(on: boolean) {
     this.frame.contentWindow?.postMessage({ __pf: BRIDGE_MARK, type: 'pick', on }, '*');
@@ -163,8 +166,10 @@ export class PreviewHost {
     if (!this.frame.contentWindow || ev.source !== this.frame.contentWindow) return;
     const d = ev.data;
     if (!d || typeof d !== 'object') return;
-    if (d.__pf === LOADER_MARK && d.type === 'loader-ready') { this.leaving = this.stopped = false; this.waitLoader?.(true); return; }
+    if (d.__pf === LOADER_MARK && d.type === 'loader-ready') { if (this.waitLoader && d.id === this.waitLoader.id) { this.leaving = this.stopped = false; this.waitLoader.done(true); } return; }
     if (d.__pf !== BRIDGE_MARK) return;
+    // The page of the run before was just being written, and writing a page ends the loading of the next one. So load it again.
+    if (this.leaving && d.type === 'ready') { this.load(); return; }
     if (this.leaving && ['ready', 'logs', 'console-clear', 'net', 'perf', 'scroll', 'error', 'warn', 'nav', 'external'].includes(d.type)) return;   // emulators throw as they shut down
     switch (d.type) {
       case 'probe-result': this.probes.get(Number(d.id))?.({ ok: d.ok === true, data: d.data }); break;

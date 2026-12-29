@@ -14,11 +14,12 @@
 export { BRIDGE_MARK, LOADER_MARK } from './marks';
 
 /** The loader document assigned to iframe.srcdoc. */
-export function loaderHtml(): string {
-  return '<!doctype html><html><head><meta charset="utf-8"><script>(' + pfLoader.toString() + ')();<\/script></head><body></body></html>';
+/** @param id says which load this is, so its answer is not mistaken for another's */
+export function loaderHtml(id = 0): string {
+  return '<!doctype html><html><head><meta charset="utf-8"><script>(' + pfLoader.toString() + ')(' + id + ');<\/script></head><body></body></html>';
 }
 
-function pfLoader() {
+function pfLoader(id: number) {
   'use strict';
   var MARK = 'pf-loader-v3';
   var parentWin = window.parent;
@@ -53,7 +54,7 @@ function pfLoader() {
     document.write(sub(String(d.html || '')));
     document.close();
   });
-  parentWin.postMessage({ __pf: MARK, type: 'loader-ready' }, '*');
+  parentWin.postMessage({ __pf: MARK, type: 'loader-ready', id: id }, '*');
 }
 
 /* Resolves project paths at runtime: fetch(), XMLHttpRequest, Image / Audio /

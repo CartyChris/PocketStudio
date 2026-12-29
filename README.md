@@ -382,7 +382,7 @@ npm run test:emulator    # real EmulatorJS with self-hosted mGBA + FCEUmm: input
 cd rust/pf-core && cargo test --features ffi-check   # 18 Rust tests
 ```
 
-`npm test` ran 474 tests on GitHub on 2026-12-29: 465 passed and 9 were skipped because they need the Rust fixtures. The `preview` job makes those first, and there all 474 passed. The first screen loaded 252.9 kB of JavaScript, gzipped, out of 1,365 kB for the whole studio.
+`npm test` ran 475 tests on GitHub on 2026-12-29: 466 passed and 9 were skipped because they need the Rust fixtures. The `preview` job makes those first, and there all 475 passed. The first screen loaded 252.9 kB of JavaScript, gzipped, out of 1,365 kB for the whole studio.
 
 ### Browsers tested
 

@@ -85,3 +85,24 @@ test('the assembler finds them in tags and in stylesheets', { skip: !acorn && 'a
   const r = await A.assemble({ files: { 'index.html': '<link rel="stylesheet" href="m.css"><img src="hero%20(1).png"><i style="background:url(&quot;hero (1).png&quot;)">', 'm.css': "a{background:url('hero (1).png')}b{background:url( hero.png )}", 'hero (1).png': 'x', 'hero.png': 'y' }, mode: 'preview', vendor: 'http://x/', getBlob: async () => undefined });
   const mark = '__PFURL__(hero (1%29.png)'; assert.ok(r.html.includes('src="' + mark + '"')); assert.ok(r.html.includes('url(&quot;' + mark)); assert.match(r.files['@css/m.css'].text, /url\("__PFURL__\(hero \(1%29\.png\)"\).*url\("__PFURL__\(hero\.png\)"\)/); assert.deepEqual(r.notes, []);
 });
+
+test('two runs at once: only the frame page of the latest run is started, also when the older page got in first', async () => {
+  const { PreviewHost } = await load('preview-host', "export { PreviewHost } from './lib/preview/host'");
+  const heard = new Set(), was = globalThis.window, posts = [], loads = [], logs = [], win = { postMessage: (m) => posts.push(m) };
+  globalThis.window = { addEventListener: (_t, f) => heard.add(f), removeEventListener: (_t, f) => heard.delete(f) };
+  const frame = { contentWindow: win, setAttribute() {}, removeAttribute() {}, set srcdoc(v) { loads.push(v); } }, none = () => {};
+  const say = (data) => heard.forEach((f) => f({ source: win, data })), up = (id) => say({ __pf: 'pf-loader-v3', type: 'loader-ready', id }), page = () => say({ __pf: 'pf-bridge-v3', type: 'ready' }), tick = () => new Promise((r) => setTimeout(r, 5));
+  const booted = () => posts.filter((m) => m.type === 'boot').map((m) => m.html);
+  try {
+    const host = new PreviewHost(frame, { onLog: (e) => logs.push(e.text), onStatus: none, onKv: none, onNav: none });
+    host.kit = { loaderHtml: (id) => id, assemble: async (i) => ({ page: 'index.html', notes: [], cfg: {}, files: {}, sheets: {}, html: i.name }) };
+    const run = (name) => host.run({ files: {}, name });
+    const a = run('A'); await tick(); const b = run('B'); await tick(); assert.deepEqual(loads, [1, 2]);
+    up(1); await tick(); assert.deepEqual(booted(), [], 'the older page is not mistaken for the new one');
+    up(2); await Promise.all([a, b].slice(1)); assert.deepEqual(booted(), ['B']);
+    page(); assert.equal(loads.length, 2, 'a page that starts normally loads nothing again');
+    const c = run('C'); await tick(); up(3); await c; const d = run('D'); await tick(); page(); assert.deepEqual(loads, [1, 2, 3, 4, 5], 'C started after D was asked for and stopped its loading');
+    up(4); up(5); await d; assert.deepEqual(booted(), ['B', 'C', 'D']); assert.deepEqual(logs, []);
+    const e = run('E'); await tick(); host.stop(); page(); assert.equal(loads.length, 6, 'nothing starts again after Stop'); host.dispose(); void e;
+  } finally { globalThis.window = was; }
+});
