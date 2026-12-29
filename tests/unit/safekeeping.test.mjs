@@ -49,6 +49,12 @@ test('revision rules: a save needs the revision it started from; old records cou
   assert.equal(why(p, null), 'newer', 'a new project never replaces one');
 });
 
+test('changes are saved after a pause, and at the latest after five seconds when they never pause', () => {
+  assert.equal(S.saveIn(NOW, NOW), 600); assert.equal(S.saveIn(NOW, NOW + 4700), 300); assert.equal(S.saveIn(NOW, NOW + 9000), 0);
+  let since = NOW, due = NOW + S.saveIn(since, NOW); for (let t = NOW + 16; t < due; t += 16) due = t + S.saveIn(since, t);      // a game that stores its score every frame
+  assert.ok(due <= NOW + 5000 + 16);
+});
+
 test('Recently deleted: 30 days, and a wrong clock never removes early', () => {
   assert.equal(S.daysLeft(NOW, NOW), 30); assert.equal(S.daysLeft(NOW - 29.5 * DAY, NOW), 1); assert.equal(S.daysLeft(NOW - 40 * DAY, NOW), 0);
   assert.equal(S.expired(NOW - 30 * DAY + 1, NOW), false); assert.equal(S.expired(NOW - 30 * DAY, NOW), true); assert.equal(S.expired(NOW + 90 * DAY, NOW), false);

@@ -116,9 +116,11 @@ export function PreviewPane() {
       onReady: (i) => { setCanRecord(i.rec); setRecording(0); picture(latestRun); },
       onEmuSave: async ({ kind, game, data }) => {
         // A safety check must never touch your saves: the changed game is not trusted yet.
-        const p = get().project; if (!p || safetyRunning) return;
-        const same = alreadyRan(), path = 'saves/' + game + (kind === 'state' ? '.state' : '.srm'), id = uid();
+        const of = get().project?.id; if (!of || safetyRunning) return;
+        const path = 'saves/' + game + (kind === 'state' ? '.state' : '.srm'), id = uid();
         await Store.putBlob(id, new Blob([data as BlobPart]));
+        const p = get().project; if (p?.id !== of) return;      // read after the wait: the AI may have written files, or another project was opened
+        const same = alreadyRan();
         p.files = { ...p.files, [path]: { bin: true, id, size: data.length, mime: 'application/octet-stream' } };
         set({ project: { ...p } }); markDirty(); if (same) ran.rev = get().rev;
         toast((kind === 'state' ? 'Save state' : 'In-game save') + ' stored in ' + path + '.', 'ok');

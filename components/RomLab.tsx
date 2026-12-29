@@ -57,7 +57,8 @@ export function RomLab() {
       if (r.errors.length) { toast(r.errors[0], 'bad'); return; }
     }
     if (!(await secure(label))) return;
-    replaceFiles({ ...p.files, [modPath]: next });
+    if (get().project?.id !== p.id) return;
+    replaceFiles({ ...get().project!.files, [modPath]: next });
     toast('Added to ' + modPath + '. Running the modded game…', 'ok');
     set({ page: path });
     bus.emit('run', { reason: 'mod' });
