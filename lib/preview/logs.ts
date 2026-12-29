@@ -52,6 +52,8 @@ export function cleanLog(d: unknown, at: number, locOf: (file: unknown, line: un
   const o = d as Record<string, unknown>, level = LEVELS.find((l) => l === o.l);
   if (!level || !Array.isArray(o.p)) return null;
   const left = { n: 600 }, parts = o.p.slice(0, 60).map((p) => cleanNode(p, 6, left)), place = Array.isArray(o.at) ? o.at : [];
+  // Error stacks name our own copies of the scripts ("pf:@inline/1.js:6:15"): show the file and line the person wrote.
+  for (const p of parts) if (p.t === 'e') p.v = p.v.replace(/pf:([^\s:()]+):(\d+):(\d+)/g, (all, f, l, c) => { const at = locOf(f, Number(l), Number(c)); return at ? at.file + ':' + at.line + ':' + at.col : all; });
   const e: LogEntry = { level, text: partsText(parts), loc: place.length ? locOf(place[0], place[1], place[2]) : null, at };
   if (parts.some((p) => p.t !== 's' || p.css)) e.parts = parts;
   if (int(o.n, 1e9) > 1) e.n = int(o.n, 1e9);

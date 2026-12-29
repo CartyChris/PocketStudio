@@ -94,7 +94,7 @@ test('games: NES and GBA start in PocketCore, a mod is applied, and EmulatorJS s
 test('Python runs in the preview with Pyodide handed over as project files', { skip, timeout: 120000 }, async () => {
   const { page, errors } = await open();
   await page.click('.tpl:has-text("Python")');
-  await page.waitForFunction(() => /Shortest path/.test(document.querySelector('.pane-preview iframe.frame')?.contentDocument?.body?.innerText || ''), null, { timeout: 90000 }).catch(() => {});
+  await page.frameLocator('.pane-preview iframe.frame').locator('#out', { hasText: 'Shortest path' }).waitFor({ timeout: 90000 }).catch(() => {});
   const out = await page.frameLocator('.pane-preview iframe.frame').locator('#out').innerText();
   assert.match(out, /Shortest path: \d+ cells/);
   assert.deepEqual(errors, []);

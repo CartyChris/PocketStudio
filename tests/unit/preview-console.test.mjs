@@ -35,7 +35,7 @@ test('format strings: %s %d %i %f %o %c %%', () => {
 
 test('errors keep their stack, cause and place', () => {
   const p = page(), e = new TypeError('bad', { cause: new Error('why') }); e.stack = 'TypeError: bad\n    at f (pf:src/a.js:3:7)'; p.c.error('oops', e);
-  const [l] = p.logs(); assert.deepEqual(l.loc, { file: 'src/a.js', line: 3, col: 7 }); assert.match(l.text, /^oops TypeError: bad\n[\s\S]*pf:src\/a\.js:3:7[\s\S]*\ncause: Error: why/); assert.equal(l.level, 'error');
+  const [l] = p.logs(); assert.deepEqual(l.loc, { file: 'src/a.js', line: 3, col: 7 }); assert.match(l.text, /^oops TypeError: bad\n[\s\S]*\(src\/a\.js:3:7\)[\s\S]*\ncause: Error: why/); assert.equal(l.level, 'error');
   p.con.error('boom', { file: 'b.js', line: 1, col: 2 }); const last = p.logs().at(-1); assert.ok(last.uncaught); assert.equal(last.loc.file, 'b.js');
 });
 
