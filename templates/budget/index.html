@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Where It Goes</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="app">
+    <header class="top">
+      <h1>Where It Goes</h1>
+      <label class="pick"><span class="sr">Currency</span><select id="currency"></select></label>
+      <label class="pick"><span class="sr">Colours</span><select id="theme"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    </header>
+    <nav class="months" aria-label="Month">
+      <button type="button" id="prev" aria-label="Month before">‹</button>
+      <h2 id="month" aria-live="polite"></h2>
+      <button type="button" id="next" aria-label="Month after">›</button>
+    </nav>
+    <div class="cols">
+      <div class="col">
+        <section class="sums" aria-label="This month">
+          <div><span>In</span><b id="sumIn"></b></div><div><span>Out</span><b id="sumOut"></b></div><div><span>Left</span><b id="sumLeft"></b></div>
+        </section>
+        <button type="button" class="add" id="add">Add an entry</button>
+        <section class="panel" aria-labelledby="hCats"><h3 id="hCats">By category</h3><ul id="cats" class="cats"></ul><p class="quiet" id="noCats" hidden>Nothing spent this month.</p><p class="quiet small">Tap a category to see its entries or set a monthly limit.</p></section>
+        <section class="panel" aria-labelledby="hChart"><h3 id="hChart">Last months</h3><div id="chart"></div><p class="legend"><i class="in"></i>In <i class="out"></i>Out</p></section>
+      </div>
+      <div class="col">
+        <section class="panel" aria-labelledby="hList">
+          <div class="listhead"><h3 id="hList">Entries</h3><button type="button" class="chip" id="only" hidden></button></div>
+          <input type="search" id="search" placeholder="Search all months" aria-label="Search all months" autocomplete="off">
+          <div id="limitRow" class="limit" hidden><label>Monthly limit <input id="limit" type="text" inputmode="decimal" placeholder="none"></label></div>
+          <ul id="list" class="list"></ul>
+          <p class="quiet" id="empty" hidden></p>
+          <button type="button" class="wide" id="more" hidden>Show more</button>
+        </section>
+        <section class="panel" aria-labelledby="hFiles"><h3 id="hFiles">Your data</h3>
+          <p class="quiet">Everything stays in this browser. Save a copy now and then.</p>
+          <div class="row"><button type="button" id="save">Save as CSV</button><button type="button" id="open">Open a CSV</button><input type="file" id="file" accept=".csv,text/csv,text/plain" hidden></div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <div class="note" id="note" role="status" hidden><span id="noteText"></span><button type="button" id="undo">Undo</button></div>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+    <div class="form" id="form">
+      <h2 id="sheetTitle">Add an entry</h2>
+      <div class="two" role="group" aria-label="Kind"><button type="button" id="kindOut" aria-pressed="true">Money out</button><button type="button" id="kindIn" aria-pressed="false">Money in</button></div>
+      <label>Amount <input id="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00"></label>
+      <p class="bad" id="bad" role="alert" hidden></p>
+      <div id="picks" class="picks" role="group" aria-label="Category"></div>
+      <label>Note <input id="text" type="text" maxlength="200" autocomplete="off" placeholder="What was it?"></label>
+      <label>Date <input id="date" type="date"></label>
+      <div class="row"><button type="button" id="del" class="danger" hidden>Delete</button><button type="button" id="cancel">Cancel</button><button type="button" id="ok" class="main">Save</button></div>
+    </div>
+  </div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

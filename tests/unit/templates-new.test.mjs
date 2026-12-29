@@ -14,7 +14,7 @@ async function load(id, files) {
   await build({ stdin: { contents: files.map((f) => `export * from './templates/${id}/js/${f}.js';`).join('\n'), resolveDir: root, loader: 'js' }, bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'error' });
   return import(out);
 }
-const NEW = ['roguelike'];
+const NEW = ['roguelike', 'budget'];
 
 test('each new template is complete: card, page, files that exist, no outside address', () => {
   for (const id of NEW) {
@@ -102,4 +102,45 @@ test('Deep Below: a careful player wins some runs and loses some', { timeout: 12
 test('Deep Below: pictures are 8 by 8 and there is one for everything', () => {
   for (const [name, rows] of Object.entries(R.ART)) assert.ok(rows.length === 8 && rows.every((r) => r.length === 8), name);
   for (const k of [...Object.keys(R.MONSTERS), ...Object.keys(R.ITEMS)]) assert.ok(R.SPRITES.includes(k), k);
+});
+
+/* ----- Where It Goes ----- */
+const B = await load('budget', ['config', 'money', 'csv', 'ledger', 'chart']);
+
+test('Where It Goes: amounts in every common way of writing them', () => {
+  const same = { '12.50': 1250, '12,50': 1250, '12,5': 1250, '1,234.56': 123456, '1.234,56': 123456, '1 234,56': 123456, '1\u00a0234,56 €': 123456, "1'234.50": 123450, '1,234': 123400, '1.234.567': 123456700, '-5': -500, '(5.00)': -500, '$ 0.07': 7, '\u22123,10': -310, '19.99': 1999, '.5': 50, '7': 700 };
+  for (const [t, c] of Object.entries(same)) assert.equal(B.parseAmount(t), c, t);
+  for (const t of ['', 'abc', '-', null, undefined]) assert.equal(B.parseAmount(t), null);
+  assert.equal(B.plain(-705), '-7.05'); assert.equal(B.plain(123456), '1234.56');
+});
+
+test('Where It Goes: what is saved as CSV comes back the same, quotes, commas and line breaks included', () => {
+  const notes = ['plain', 'a, b', 'say "hi"', '"', 'two\nlines', 'semi;colon', '=1+1', '-5 discount', "'quoted'", ' ', 'Straße, "Café" 日本', ''];
+  const list = notes.map((note, i) => ({ id: 'x' + i, date: '2026-0' + (1 + (i % 9)) + '-1' + (i % 10), cents: 1 + i * 997, kind: i % 4 ? 'out' : 'in', category: i % 4 ? B.CATEGORIES[i % B.CATEGORIES.length].name : B.INCOME, note: note.trim() }));
+  const csv = B.toCsv(list), r = B.readEntries('\uFEFF' + csv);
+  assert.equal(r.skipped, 0); assert.equal(r.unsure, false); assert.deepEqual(r.entries, list.map(({ id, ...e }) => e));
+  assert.ok(!/(^|,)=1/m.test(csv), 'no cell a spreadsheet would run');
+  assert.equal(B.merge(list, r.entries).added, 0, 'opening your own file again adds nothing');
+});
+
+test('Where It Goes: bank files with their own headings, separators and dates', () => {
+  const de = B.readEntries('Konto 123\n\nDatum;Verwendungszweck;Betrag\n31.01.2026;Stadt Bakery;-3,20\n01.02.2026;Lohn;2.500,00\nSaldo;;\n');
+  assert.deepEqual(de.entries.map((e) => [e.date, e.cents, e.kind, e.category]), [['2026-01-31', 320, 'out', 'Groceries'], ['2026-02-01', 250000, 'in', 'Income']]); assert.equal(de.skipped, 1);
+  const us = B.readEntries('Posting Date,Description,Debit,Credit\n01/31/2026,"Taxi, airport",45.00,\n02/03/2026,Refund,,12.00\n');
+  assert.deepEqual(us.entries.map((e) => [e.date, e.cents, e.kind, e.category]), [['2026-01-31', 4500, 'out', 'Transport'], ['2026-02-03', 1200, 'in', 'Income']]);
+  assert.equal(B.readEntries('Date,Amount\n3/4/2026,-1\n', true).entries[0].date, '2026-04-03'); assert.equal(B.readEntries('Date,Amount\n3/4/2026,-1\n').unsure, true);
+  assert.equal(B.readEntries('Date,Amount\n2026-02-30,-1\n').skipped, 1, 'a day that does not exist'); assert.match(B.readEntries('hello\nworld').problem, /headings/);
+});
+
+test('Where It Goes: months, sums, search and the double coffee', () => {
+  assert.equal(B.shiftMonth('2026-01', -1), '2025-12'); assert.equal(B.shiftMonth('2025-12', 1), '2026-01'); assert.equal(B.shiftMonth('2026-06', -18), '2024-12');
+  const e = (date, cents, kind, category, note) => ({ id: B.newId(), date, cents, kind, category, note });
+  const list = [e('2026-01-02', 1000, 'out', 'Fun', 'Cinema'), e('2026-01-03', 250, 'out', 'Eating out', 'coffee'), e('2026-01-03', 5000, 'in', 'Income', ''), e('2026-02-01', 99, 'out', 'Fun', 'song')];
+  const jan = B.inMonth(list, '2026-01'); assert.equal(B.sum(jan, 'out'), 1250); assert.equal(B.sum(jan, 'in'), 5000); assert.deepEqual(B.byCategory(jan).map((c) => c.name), ['Fun', 'Eating out']);
+  assert.deepEqual(B.months(list, '2026-02', 3).map((m) => [m.month, m.out]), [['2025-12', 0], ['2026-01', 1250], ['2026-02', 99]]);
+  assert.equal(B.search(list, 'fun 2026-01').length, 1); assert.equal(B.search(list, '2.50')[0].note, 'coffee');
+  const coffee = { date: '2026-03-01', cents: 250, kind: 'out', category: 'Eating out', note: 'coffee' };
+  const m = B.merge([], [coffee, coffee]); assert.equal(m.added, 2); assert.equal(B.merge(m.list, [coffee, coffee, coffee]).added, 1); assert.ok(m.list.every(B.isEntry));
+  const svg = B.barChart(B.months(list, '2026-02', 6), (c) => String(c), (x) => x, '2026-02'); assert.equal((svg.match(/<rect/g) || []).length, 12); assert.doesNotMatch(svg, /NaN|undefined/);
+  for (const [c, t] of [[0, 10000], [1, 1], [240, 250], [990, 1000], [120000, 200000]]) assert.equal(B.niceTop(c), t);
 });
