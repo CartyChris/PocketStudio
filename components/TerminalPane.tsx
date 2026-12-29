@@ -7,7 +7,7 @@ import '@xterm/xterm/css/xterm.css';
 import { Icon } from './icons';
 import { IconBtn, Menu } from './ui';
 import { get, set, useS } from '@/lib/studio/state';
-import { checkpoint, flushSave, replaceFiles, toast } from '@/lib/studio/actions';
+import { secure, flushSave, replaceFiles, toast } from '@/lib/studio/actions';
 import { connectAny, FileBridge, type AnyEndpoint, type Connection } from '@/lib/terminal/client';
 import { addFiles } from '@/lib/import/archive';
 import { isBin } from '@/lib/core/paths';
@@ -204,7 +204,7 @@ function Term({ box, onEnd }: { box: Box; onEnd(): void }) {
       // Only changed or new files are taken; files deleted in the sandbox stay in the project.
       const enc = new TextEncoder(), changed = got.filter((f) => { const e = p.files[f.path]; if (e === undefined) return true; if (isBin(e)) return e.size !== f.bytes.length; const t = enc.encode(e); return t.length !== f.bytes.length || t.some((x, k) => x !== f.bytes[k]); });
       if (!changed.length) { toast('Already up to date.'); setSyncing(''); return; }
-      await checkpoint('Before pulling from the terminal');
+      if (!(await secure('Before pulling from the terminal'))) { setSyncing(''); return; }
       const r = await addFiles(p.files, changed);
       replaceFiles(r.files);
       toast('Pulled ' + changed.length + ' changed file' + (changed.length > 1 ? 's' : '') + (truncated ? ' (list truncated)' : '') + '.', 'ok');

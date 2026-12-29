@@ -3,6 +3,8 @@
    (version history used by AI edits and "Save version"). */
 import type { FileMap } from './paths';
 import { isBin, LIMITS } from './paths';
+import { expired, nextRecord, revOf } from './safekeeping';
+import { Tabs, type TabMessage } from './tabs';
 
 export interface Project {
   id: string; name: string; template: string | null;
@@ -11,6 +13,9 @@ export interface Project {
   lastFile?: string;
   chat?: ChatMessage[];              // AI conversation for this project
   emu?: Record<string, { system?: string; core?: string; resume?: boolean; mods?: boolean }>;   // per-game emulator choices
+  rev?: number;                      // counts saves, so a tab never overwrites a newer version (older records have none: 0)
+  deletedAt?: number;                // in Recently deleted since then
+  origin?: string;                   // the id it had in the backup it was restored from
 }
 export interface ChatMessage { role: 'user' | 'assistant' | 'system'; content: string; at: number; model?: string; applied?: string; /** Last screenshot of an agent run. */ shot?: string; }
 export interface Snapshot { id: string; projectId: string; at: number; label: string; files: FileMap; }
@@ -27,12 +32,15 @@ export function uid(): string {
 
 export function explain(e: unknown): string {
   const n = (e as { name?: string })?.name || '';
-  if (n === 'QuotaExceededError') return 'Storage is full. Export a backup and delete unused projects or large files.';
+  if (n === 'QuotaExceededError') return 'Storage is full. Delete projects or large files you no longer need, then empty Recently deleted.';
   if (n === 'InvalidStateError' || n === 'NotFoundError') return 'Storage is unavailable in this window.';
   return (e as Error)?.message || 'Unknown storage error.';
 }
 
-class StoreImpl {
+/** An error in words, that still says whether storage is full. */
+export class StorageError extends Error { full: boolean; constructor(e: unknown) { super(explain(e)); this.name = 'StorageError'; this.full = (e as { name?: string })?.name === 'QuotaExceededError' || (e as { full?: boolean })?.full === true; } }
+
+export class StoreImpl {
   mode: StoreMode = 'checking';
   lastError = '';
   private db: IDBDatabase | null = null;
@@ -42,6 +50,12 @@ class StoreImpl {
   // (saves are debounced), so the collector leaves them for the next session.
   private sessionBlobs = new Set<string>();
   private noBlobs = false;
+  private tabs: Tabs | null = null;
+  private closed = '';                                   // why this tab may not write any more
+  /** Called when another tab changed something. */
+  onOther: (m: TabMessage) => void = () => {};
+  /** File maps that live only in this tab (the open project with its unsaved changes): clean-up keeps their files. */
+  holds: () => FileMap[] = () => [];
 
   init(): Promise<StoreMode> {
     return new Promise((resolve) => {
@@ -58,62 +72,139 @@ class StoreImpl {
         if (!d.objectStoreNames.contains('blobs')) d.createObjectStore('blobs');
         if (!d.objectStoreNames.contains('snapshots')) d.createObjectStore('snapshots', { keyPath: 'id' }).createIndex('projectId', 'projectId');
       };
+      let settled = false, wait: ReturnType<typeof setTimeout> | undefined;
       req.onsuccess = () => {
-        this.db = req.result;
-        this.db.onversionchange = () => { try { this.db?.close(); } catch { /* closing */ } this.mode = 'memory'; this.lastError = 'Storage was upgraded in another tab. Reload to continue saving.'; };
+        clearTimeout(wait);
+        if (settled) { req.result.close(); return; }     // too late: this tab already works in memory
+        settled = true;
+        this.adopt(req.result);
         this.mode = 'idb';
+        if (!this.tabs) this.tabs = new Tabs((m) => this.onOther(m));
         resolve(this.mode);
       };
       req.onerror = () => { this.mode = 'memory'; this.lastError = 'Local storage failed: ' + explain(req.error); resolve(this.mode); };
-      req.onblocked = () => { this.mode = 'memory'; this.lastError = 'Storage is blocked by another open copy of this app. Close other tabs and reload.'; resolve(this.mode); };
+      // Another tab still has the old version open. It closes its connection when asked (onversionchange), so give it a moment.
+      req.onblocked = () => { wait = setTimeout(() => { settled = true; this.mode = 'memory'; this.lastError = 'Storage is blocked by another open copy of this app. Close other tabs and reload.'; resolve(this.mode); }, 4000); };
     });
   }
+  private adopt(db: IDBDatabase): void {
+    this.db = db;
+    // Let the newer tab go ahead. From here every save fails with this message, so nothing looks saved that is not.
+    db.onversionchange = () => { this.closed = 'PocketStudio was updated in another tab. Download a ZIP of unsaved work, then reload this page.'; db.close(); };
+    db.onclose = () => { if (this.db === db) this.db = null; };        // Safari sometimes drops the connection: the next use opens it again
+  }
+  private reopen(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME);
+      req.onsuccess = () => { this.adopt(req.result); resolve(); };
+      req.onerror = () => reject(new StorageError(req.error));
+    });
+  }
+  private tell(m: TabMessage): void { if (this.mode === 'idb') this.tabs?.tell(m); }
 
   private tx<T>(stores: string[], write: boolean, fn: (t: IDBTransaction) => IDBRequest | void): Promise<T> {
+    if (this.closed) return Promise.reject(new Error(this.closed));
+    if (!this.db) return this.reopen().then(() => this.tx<T>(stores, write, fn));
     return new Promise((resolve, reject) => {
       let t: IDBTransaction; let req: IDBRequest | void;
       try { t = this.db!.transaction(stores, write ? 'readwrite' : 'readonly'); }
-      catch (e) { return reject(new Error(explain(e))); }
-      try { req = fn(t); } catch (e) { try { t.abort(); } catch { /* aborted */ } return reject(new Error(explain(e))); }
+      catch (e) { return reject(new StorageError(e)); }
+      try { req = fn(t); } catch (e) { try { t.abort(); } catch { /* aborted */ } return reject(new StorageError(e)); }
       t.oncomplete = () => resolve(req ? (req.result as T) : (undefined as T));
-      t.onerror = () => reject(new Error(explain(t.error || (req && req.error))));
-      t.onabort = () => reject(new Error(explain(t.error)));
+      t.onerror = () => reject(new StorageError(t.error || (req && req.error)));
+      t.onabort = () => reject(new StorageError(t.error));
     });
+  }
+  /** Reads one project and stores what `next` makes of it, in one transaction, so no other tab can write in between. */
+  private async change(id: string, next: (stored: Project | undefined) => Project | null): Promise<Project | null> {
+    let out: Project | null = null, why: unknown = null;
+    if (this.mode !== 'idb') {
+      out = next(this.mem.projects.get(id));
+      if (out) { out = this.clone(out); this.mem.projects.set(id, out); }
+      return out && this.clone(out);
+    }
+    try {
+      await this.tx(['projects'], true, (t) => {
+        const s = t.objectStore('projects'), g = s.get(id);
+        g.onsuccess = () => { try { out = next(g.result as Project | undefined); if (out) s.put(out); } catch (e) { why = e; t.abort(); } };
+      });
+    } catch (e) { throw !why ? e : (why as Error).name === 'ConflictError' ? why : new StorageError(why); }
+    return out;
   }
   private clone<T>(v: T): T { return typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)); }
 
-  async list(): Promise<Project[]> {
+  private async all(): Promise<Project[]> {
     const rows = this.mode === 'idb' ? await this.tx<Project[]>(['projects'], false, (t) => t.objectStore('projects').getAll())
       : Array.from(this.mem.projects.values()).map((p) => this.clone(p));
-    return (rows || []).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    return rows || [];
   }
+  /** The projects, and the ones in Recently deleted, newest first. */
+  async shelves(): Promise<{ live: Project[]; trash: Project[] }> {
+    const rows = await this.all();
+    return { live: rows.filter((p) => !p.deletedAt).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)), trash: rows.filter((p) => p.deletedAt).sort((a, b) => b.deletedAt! - a.deletedAt!) };
+  }
+  async list(): Promise<Project[]> { return (await this.shelves()).live; }
+  async trash(): Promise<Project[]> { return (await this.shelves()).trash; }
+  /** Reads a project, also one in Recently deleted (look at deletedAt). */
   async get(id: string): Promise<Project | undefined> {
     if (this.mode === 'idb') return this.tx<Project | undefined>(['projects'], false, (t) => t.objectStore('projects').get(id));
     const p = this.mem.projects.get(id); return p ? this.clone(p) : undefined;
   }
-  async put(p: Project): Promise<Project> {
-    const c = this.clone(p);
-    if (this.mode === 'idb') { await this.tx(['projects'], true, (t) => t.objectStore('projects').put(c)); return c; }
-    this.mem.projects.set(c.id, c); return c;
+  /** Saves a project. `base` is the revision this tab last read or wrote; null for a new project.
+      Throws ConflictError, and changes nothing, when another tab saved or deleted it meanwhile. */
+  async put(p: Project, base: number | null): Promise<Project> {
+    const mine = this.clone(p); delete mine.deletedAt;
+    const c = (await this.change(p.id, (stored) => nextRecord(stored, mine, base)))!;
+    this.tell({ type: 'saved', id: c.id, rev: revOf(c) });
+    return c;
   }
-  async del(id: string): Promise<void> {
-    if (this.mode === 'idb') {
+  /** Moves a project to Recently deleted. Its files and checkpoints stay. */
+  async del(id: string, now = Date.now()): Promise<void> {
+    const c = await this.change(id, (p) => (p && !p.deletedAt ? { ...p, rev: revOf(p) + 1, deletedAt: now } : null));
+    if (c) this.tell({ type: 'deleted', id, rev: revOf(c) });
+  }
+  async restore(id: string): Promise<Project | null> {
+    const c = await this.change(id, (p) => { if (!p?.deletedAt) return null; const q = { ...p, rev: revOf(p) + 1 }; delete q.deletedAt; return q; });
+    if (c) this.tell({ type: 'restored', id, rev: revOf(c) });
+    return c;
+  }
+  /** Removes projects for good with their checkpoints. Only what is in Recently deleted can go, unless `force`.
+      Returns what gcBlobs returns: -1 when their space is freed later, because another tab is open. */
+  async purge(ids: string[], force = false): Promise<number> {
+    for (const id of ids) {
       const snaps = await this.snapshots(id);
-      await this.tx(['projects', 'snapshots'], true, (t) => { t.objectStore('projects').delete(id); snaps.forEach((s) => t.objectStore('snapshots').delete(s.id)); });
-    } else {
-      this.mem.projects.delete(id);
-      for (const [k, s] of this.mem.snapshots) if (s.projectId === id) this.mem.snapshots.delete(k);
+      let gone: Project | null = null;
+      if (this.mode === 'idb') {
+        await this.tx(['projects', 'snapshots'], true, (t) => {
+          const s = t.objectStore('projects'), g = s.get(id);
+          g.onsuccess = () => { const p = g.result as Project | undefined; if (!p || !(p.deletedAt || force)) return; gone = p; s.delete(id); snaps.forEach((x) => t.objectStore('snapshots').delete(x.id)); };
+        });
+      } else {
+        const p = this.mem.projects.get(id);
+        if (p && (p.deletedAt || force)) { gone = p; this.mem.projects.delete(id); snaps.forEach((x) => this.mem.snapshots.delete(x.id)); }
+      }
+      if (!gone) continue;
+      // These files were saved with the project, so they no longer need the protection of files not saved yet.
+      for (const files of [(gone as Project).files, ...snaps.map((x) => x.files)]) for (const e of Object.values(files)) if (isBin(e)) this.sessionBlobs.delete(e.id);
+      this.tell({ type: 'purged', id, rev: revOf(gone) });
     }
-    await this.gcBlobs();
+    return ids.length ? this.gcBlobs() : 0;
+  }
+  async purgeExpired(now = Date.now()): Promise<number> {
+    const old = (await this.trash()).filter((p) => expired(p.deletedAt!, now)).map((p) => p.id);
+    await this.purge(old);
+    return old.length;
   }
   async clearAll(): Promise<void> {
     if (this.mode === 'idb') await this.tx(['projects', 'blobs', 'snapshots'], true, (t) => { t.objectStore('projects').clear(); t.objectStore('blobs').clear(); t.objectStore('snapshots').clear(); });
     else { this.mem.projects.clear(); this.mem.blobs.clear(); this.mem.snapshots.clear(); }
     this.blobCache.clear();
+    this.tell({ type: 'cleared' });
   }
 
   /* ----- Binary bodies ----- */
   async putBlob(id: string, blob: Blob): Promise<void> {
+    await this.tabs?.ready;
     if (this.mode === 'idb') {
       const put = (v: unknown) => this.tx(['blobs'], true, (t) => t.objectStore('blobs').put(v, id)), plain = async () => put({ type: blob.type, data: await blob.arrayBuffer() });
       // Safari's engine refuses Blobs in private windows and in some in-app browsers; the same bytes as a buffer are fine everywhere.
@@ -130,23 +221,38 @@ class StoreImpl {
     if (b) this.blobCache.set(id, b);
     return b;
   }
-  /** Mark-and-sweep: deletes blobs no project or snapshot references. */
+  /** Forgets files that never made it into a project (an import that failed half way). */
+  async dropBlobs(ids: string[]): Promise<void> {
+    if (this.mode === 'idb') await this.tx(['blobs'], true, (t) => { ids.forEach((k) => t.objectStore('blobs').delete(k)); });
+    ids.forEach((k) => { this.mem.blobs.delete(k); this.blobCache.delete(k); this.sessionBlobs.delete(k); });
+  }
+  /** Mark-and-sweep: deletes blobs no project, deleted project or snapshot references. Files another open tab has not saved
+      yet look just the same as unused ones, so this runs only while this is the only tab (lib/core/tabs.ts); otherwise it returns -1. */
   async gcBlobs(): Promise<number> {
-    const live = new Set<string>();
-    const mark = (files: FileMap) => { for (const k in files) { const e = files[k]; if (isBin(e)) live.add(e.id); } };
-    (await this.list()).forEach((p) => mark(p.files));
-    (await this.allSnapshots()).forEach((s) => mark(s.files));
     let removed = 0;
-    if (this.mode === 'idb') {
-      const keys = await this.tx<IDBValidKey[]>(['blobs'], false, (t) => t.objectStore('blobs').getAllKeys());
-      const dead = keys.filter((k) => !live.has(String(k)) && !this.sessionBlobs.has(String(k)));
-      if (dead.length) await this.tx(['blobs'], true, (t) => { dead.forEach((k) => t.objectStore('blobs').delete(k)); });
-      removed = dead.length;
-      dead.forEach((k) => this.blobCache.delete(String(k)));
-    } else {
-      for (const k of Array.from(this.mem.blobs.keys())) if (!live.has(k) && !this.sessionBlobs.has(k)) { this.mem.blobs.delete(k); this.blobCache.delete(k); removed++; }
+    const dead = (keys: string[], maps: FileMap[]) => {
+      const live = new Set(this.sessionBlobs);
+      for (const files of [...maps, ...this.holds()]) for (const k in files) { const e = files[k]; if (isBin(e)) live.add(e.id); }
+      const out = keys.filter((k) => !live.has(k));
+      out.forEach((k) => this.blobCache.delete(k)); removed = out.length;
+      return out;
+    };
+    if (this.mode !== 'idb') {
+      dead([...this.mem.blobs.keys()], [...this.mem.projects.values(), ...this.mem.snapshots.values()].map((x) => x.files)).forEach((k) => this.mem.blobs.delete(k));
+      return removed;
     }
-    return removed;
+    // One transaction, so a save cannot slip in between looking and deleting.
+    const sweep = (until: number) => this.tx<void>(['projects', 'snapshots', 'blobs'], true, (t) => {
+      const maps: FileMap[] = [], blobs = t.objectStore('blobs');
+      t.objectStore('projects').getAll().onsuccess = (e) => {
+        ((e.target as IDBRequest<Project[]>).result || []).forEach((p) => maps.push(p.files));
+        t.objectStore('snapshots').getAll().onsuccess = (e2) => {
+          ((e2.target as IDBRequest<Snapshot[]>).result || []).forEach((x) => maps.push(x.files));
+          blobs.getAllKeys().onsuccess = (e3) => { if (Date.now() < until) dead((e3.target as IDBRequest<IDBValidKey[]>).result.map(String), maps).forEach((k) => blobs.delete(k)); };
+        };
+      };
+    });
+    return this.tabs && (await this.tabs.alone(sweep)) ? removed : -1;
   }
 
   /* ----- Snapshots (version history) ----- */
@@ -156,21 +262,19 @@ class StoreImpl {
       : Array.from(this.mem.snapshots.values()).filter((s) => s.projectId === projectId).map((s) => this.clone(s));
     return (rows || []).sort((a, b) => b.at - a.at);
   }
-  private async allSnapshots(): Promise<Snapshot[]> {
-    if (this.mode === 'idb') return (await this.tx<Snapshot[]>(['snapshots'], false, (t) => t.objectStore('snapshots').getAll())) || [];
-    return Array.from(this.mem.snapshots.values());
-  }
-  async addSnapshot(projectId: string, label: string, files: FileMap): Promise<Snapshot> {
-    const s: Snapshot = { id: uid(), projectId, at: Date.now(), label: String(label).slice(0, 120), files: this.clone(files) };
+  async addSnapshot(projectId: string, label: string, files: FileMap, at = Date.now()): Promise<Snapshot> {
+    const s: Snapshot = { id: uid(), projectId, at, label: String(label).slice(0, 120), files: this.clone(files) };
     if (this.mode === 'idb') await this.tx(['snapshots'], true, (t) => t.objectStore('snapshots').put(s));
     else this.mem.snapshots.set(s.id, s);
-    const all = await this.snapshots(projectId);
-    const extra = all.slice(LIMITS.snapshotsPerProject);
-    if (extra.length) {
-      if (this.mode === 'idb') await this.tx(['snapshots'], true, (t) => { extra.forEach((x) => t.objectStore('snapshots').delete(x.id)); });
-      else extra.forEach((x) => this.mem.snapshots.delete(x.id));
-      await this.gcBlobs();
-    }
+    // The checkpoint is saved. Trimming old ones is housekeeping: if it fails, the next one does it.
+    try {
+      const extra = (await this.snapshots(projectId)).slice(LIMITS.snapshotsPerProject);
+      if (extra.length) {
+        if (this.mode === 'idb') await this.tx(['snapshots'], true, (t) => { extra.forEach((x) => t.objectStore('snapshots').delete(x.id)); });
+        else extra.forEach((x) => this.mem.snapshots.delete(x.id));
+        await this.gcBlobs();
+      }
+    } catch { /* next time */ }
     return s;
   }
 

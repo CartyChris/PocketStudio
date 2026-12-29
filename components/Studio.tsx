@@ -17,6 +17,7 @@ import SoundLab from './SoundLab';
 import PixelStudio from './PixelStudio';
 import EngineLab from './EngineLab';
 import { MOD, Palette, togglePalette } from './Palette';
+import { SaveBar, Safekeeping } from './Safekeeping';
 import { get, set, useS, type View } from '@/lib/studio/state';
 import { flushSave, init, openFile, replaceFiles, run, setView, toast } from '@/lib/studio/actions';
 
@@ -27,6 +28,7 @@ export default function Studio() {
   const view = useS((s) => s.view);
   const name = useS((s) => s.project?.name);
   const save = useS((s) => s.save);
+  const unsafe = useS((s) => !!s.saveErr || !!s.conflict);
   const aiBusy = useS((s) => s.ai.busy);
   const errors = useS((s) => s.errorsSinceRun);
   const proposal = useS((s) => !!s.ai.proposal);
@@ -82,18 +84,19 @@ export default function Studio() {
   return (
     <div className="app" data-view={view}>
       <h1 className="sr-only">PocketStudio</h1>
-      <header className="top">
+      <header className={'top' + (unsafe ? ' has-savebar' : '')}>
         <button type="button" className="brand" onClick={() => setView('projects')} aria-label="PocketStudio projects">
           <img src={asset('icons/icon.svg')} alt="" width={30} height={30} />
           <span className="brand-text">
             <span className="brand-name">{name || 'PocketStudio'}</span>
-            {name ? <span className={'save-dot ' + save} aria-label={save === 'saved' ? 'Saved' : save === 'error' ? 'Not saved' : 'Saving'} /> : null}
+            {name ? <span className={'save-dot ' + (unsafe ? 'error' : save)} aria-label={unsafe || save === 'error' ? 'Not saved' : save === 'saved' ? 'Saved' : 'Saving'} /> : null}
           </span>
         </button>
         <div className="grow" />
         <button type="button" className="ibtn" aria-label={'Search and commands (' + MOD + 'K)'} title={'Search and commands (' + MOD + 'K)'} onClick={() => togglePalette()}><Icon name="search" /></button>
         {name ? <button type="button" className="btn primary run top-run" onClick={() => { run(); if (innerWidth < 1000 && get().view !== 'preview') setView('preview'); }}><Icon name="play" size={16} />Run</button> : null}
         <button type="button" className={'ibtn' + (view === 'settings' ? ' on' : '')} aria-label="Settings" title="Settings" onClick={() => setView(view === 'settings' ? (get().project ? 'code' : 'projects') : 'settings')}><Icon name="settings" /></button>
+        <SaveBar />
       </header>
       <nav className="nav" aria-label="Main">
         {NAV.map(([v, label, icon]) => (
@@ -122,6 +125,7 @@ export default function Studio() {
       <EngineLab />
       <StarterSheet />
       <PortSheet />
+      <Safekeeping />
       <Palette />
       <DialogHost />
       <Toasts />

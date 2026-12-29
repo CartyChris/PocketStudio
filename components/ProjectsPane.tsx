@@ -2,9 +2,11 @@
 import { InstallCard } from './InstallCard';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
+import { BackupNudge } from './BackupCard';
+import { TrashRow } from './Safekeeping';
 import { Menu, Sheet, Switch, ago, Empty } from './ui';
 import { set, useS } from '@/lib/studio/state';
-import { createFromTemplate, deleteProject, duplicateProject, exportZip, flushSave, importRepos, importZipFile, newProjectFromIncoming, openProject, renameProject, toast } from '@/lib/studio/actions';
+import { createFromTemplate, deleteProject, duplicateProject, exportZip, safeToLeave, importRepos, importZipFile, newProjectFromIncoming, openProject, renameProject, toast } from '@/lib/studio/actions';
 import { TEMPLATES } from '@/lib/templates/bundle.generated';
 import { fmtBytes } from '@/lib/core/paths';
 import { fromFileList, repoList } from '@/lib/import/archive';
@@ -62,7 +64,7 @@ export function ProjectsPane() {
     const text = idea.trim();
     if (!text) return;
     if (!connected) { set({ view: 'ai' }); toast('Pick an AI first (free options included). Your idea is kept in the box.'); return; }
-    await flushSave();
+    if (!(await safeToLeave())) return;
     set({ project: null, file: null, view: 'ai' });
     setIdea('');
     await askAI(text);
@@ -146,6 +148,7 @@ export function ProjectsPane() {
             {projects.length > 5 ? <input className="search" type="search" placeholder="Filter" aria-label="Filter projects" value={q} onChange={(e) => setQ(e.target.value)} /> : null}
           </div>
           {storeNote ? <p className="note warn">{storeNote}</p> : null}
+          <BackupNudge />
           {!projects.length ? (
             <Empty icon="projects" title="No projects yet">
               <p className="muted">Describe an app above, pick a template, or import a repo. Everything is saved in this browser.</p>
@@ -169,6 +172,7 @@ export function ProjectsPane() {
               ))}
             </ul>
           )}
+          <TrashRow />
         </div>
       </div>
       <GitHubSheet />

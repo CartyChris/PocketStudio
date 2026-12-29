@@ -1,0 +1,28 @@
+/* Not saved, changed in another tab, recently deleted, backups (components/Safekeeping.tsx). */
+.top.has-savebar { flex-wrap: wrap; }
+.top.has-savebar .brand { flex: 0 1 auto; max-width: calc(100% - 190px); }
+.savebar { flex: 1 0 100%; box-sizing: border-box; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; border-radius: var(--r-2); background: var(--panel-2); border: 1px solid color-mix(in srgb, var(--danger) 55%, var(--border)); }
+.savebar p { flex: 1 1 230px; min-width: 0; margin: 0; font-size: .9rem; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.savebar strong { color: var(--danger); }
+.savebar .row, .safe .row { flex-wrap: wrap; }
+.savebar .btn.small, .safe .btn.small, .safe-row { min-height: 40px; }
+.safe { display: flex; flex-direction: column; gap: 12px; }
+.safe p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.safe-choice { display: flex; flex-direction: column; gap: 3px; width: 100%; min-height: 56px; padding: 12px 14px; text-align: left; border-radius: var(--r-2); border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font: inherit; }
+.safe-choice.first { border-color: var(--accent); }
+.safe-choice strong { font-weight: 650; }
+.safe-choice span { color: var(--muted); font-size: .88rem; line-height: 1.45; overflow-wrap: anywhere; }
+.safe-choice:hover:not(:disabled) { background: var(--panel-3); }
+.safe-choice:disabled { opacity: .6; }
+.safe-row { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; margin-top: 8px; padding: 0 8px; border: 0; border-radius: 10px; background: none; color: var(--muted); font: inherit; font-size: .9rem; }
+.safe-row:hover { color: var(--text); background: var(--panel-2); }
+.trash { list-style: none; margin: 0; padding: 0; }
+.trash li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.trash li:first-child { border-top: 0; }
+.trash-name { flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.trash-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.trash-name span { color: var(--muted); font-size: .82rem; }
+.safe-nudge { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 0; color: var(--muted); font-size: .88rem; }
+.safe-nudge span { flex: 1 1 220px; min-width: 0; }
+.safe-nudge .btn.small { min-height: 40px; }
+.safe .report { margin: 0; padding-left: 20px; line-height: 1.55; font-size: .9rem; overflow-wrap: anywhere; }

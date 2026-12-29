@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from './icons';
 import { Empty, Sheet } from './ui';
 import { bus, get, set, useS } from '@/lib/studio/state';
-import { checkpoint, createFromTemplate, flushSave, importZipFile, newProjectFromIncoming, replaceFiles, safeName, toast } from '@/lib/studio/actions';
+import { secure, createFromTemplate, flushSave, importZipFile, newProjectFromIncoming, replaceFiles, safeName, toast } from '@/lib/studio/actions';
 import { Store, uid } from '@/lib/core/store';
 import { baseName, fmtBytes, isBin, type FileMap } from '@/lib/core/paths';
 import { vendorBase } from '@/lib/core/env';
@@ -81,7 +81,7 @@ function PackEditor({ path, onClose }: { path: string; onClose: () => void }) {
     try {
       let out = buildPack(state.pack);
       if (state.compressed) out = await gzip(out);          // the loader asks for the original name; the preview unpacks by content
-      await checkpoint('Before pack edit');
+      if (!(await secure('Before pack edit'))) return;
       const id = uid(), prev = get().project!.files[state.path];
       await Store.putBlob(id, new Blob([out as BlobPart], { type: 'application/octet-stream' }));
       replaceFiles({ ...get().project!.files, [state.path]: { bin: true, id, size: out.length, mime: isBin(prev) ? prev.mime : 'application/octet-stream' } });
