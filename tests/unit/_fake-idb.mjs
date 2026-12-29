@@ -32,7 +32,7 @@ export function fakeIDB() {
       const copy = (v) => (v instanceof Blob ? v : structuredClone(v));
       return {
         get: (k) => ask(() => copy(m.get(k))), getAll: () => ask(() => [...m.values()].map(copy)), getAllKeys: () => ask(() => [...m.keys()]),
-        put: (v, key) => { const c = copy(v); return ask(() => { if (world.refuse?.(name, c)) throw new DOMException('full', 'QuotaExceededError'); const k = st.keyPath ? c[st.keyPath] : key; save(k); m.set(k, c); return k; }); },
+        put: (v, key) => { if (world.refuse === 'at once') throw new DOMException('full', 'QuotaExceededError'); const c = copy(v); return ask(() => { if (typeof world.refuse === 'function' && world.refuse(name, c)) throw new DOMException('full', 'QuotaExceededError'); const k = st.keyPath ? c[st.keyPath] : key; save(k); m.set(k, c); return k; }); },
         delete: (k) => ask(() => { save(k); m.delete(k); }), clear: () => ask(() => { for (const k of [...m.keys()]) { save(k); m.delete(k); } }),
         index: (f) => ({ getAll: (v) => ask(() => [...m.values()].filter((x) => x[f] === v).map(copy)) })
       };

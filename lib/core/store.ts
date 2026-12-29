@@ -128,7 +128,7 @@ export class StoreImpl {
         const s = t.objectStore('projects'), g = s.get(id);
         g.onsuccess = () => { try { out = next(g.result as Project | undefined); if (out) s.put(out); } catch (e) { why = e; t.abort(); } };
       });
-    } catch (e) { throw why || e; }
+    } catch (e) { throw !why ? e : (why as Error).name === 'ConflictError' ? why : new StorageError(why); }
     return out;
   }
   private clone<T>(v: T): T { return typeof structuredClone === 'function' ? structuredClone(v) : JSON.parse(JSON.stringify(v)); }

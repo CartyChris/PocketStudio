@@ -233,7 +233,7 @@ export async function restoreProject(id: string, open = false): Promise<void> {
   await refreshList();
   if (!p) { toast('That project is no longer in Recently deleted.', 'bad'); return; }
   toast('"' + p.name + '" is back.', 'ok');
-  if (open) await openProject(id, get().view);
+  if (open && !get().project) await openProject(id, get().view);
 }
 /** Removes projects in Recently deleted for good, after asking. */
 export async function emptyTrash(only?: string): Promise<void> {
@@ -336,8 +336,8 @@ export async function settle(how: 'both' | 'mine' | 'theirs'): Promise<void> {
     let mine: Project = p, from: number | null = null;
     if (how === 'both') mine = { ...p, id: uid(), name: await uniqueName(p.name.slice(0, 45) + ' (this tab)'), createdAt: Date.now() };
     else if (stored) {
-      if (stored.deletedAt) stored = (await Store.restore(p.id)) || stored;
       await Store.addSnapshot(p.id, 'The other tab\'s version', stored.files);
+      if (stored.deletedAt) stored = (await Store.restore(p.id)) || stored;
       from = revOf(stored);
     }
     mine.updatedAt = Date.now();

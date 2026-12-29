@@ -151,6 +151,7 @@ test('storage full: the save fails, says so, and the stored version stays', asyn
   b.idb.refuse = (store) => store === 'projects';
   await assert.rejects(s.put(proj('a', { x: 'y' }), 1), (e) => e.name === 'StorageError' && e.full && /Storage is full/.test(e.message));
   assert.deepEqual(Object.keys((await s.get('a')).files), ['index.html']);
+  b.idb.refuse = 'at once'; await assert.rejects(s.put(proj('a', { x: 'y' }), 1), (e) => e.name === 'StorageError' && e.full, 'also when the browser refuses straight away');
   b.idb.refuse = (store) => store === 'snapshots';
   await assert.rejects(s.addSnapshot('a', 'cp', {}), (e) => e.full);
   b.end();
