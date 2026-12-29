@@ -38,6 +38,7 @@ function commands(query: string): Cmd[] {
     out.push({ id: 'format', group: 'Actions', label: 'Format document', keywords: 'prettier beautify indent tidy', icon: 'wand', run: () => { setView('code'); setTimeout(() => bus.emit('editorCmd', { cmd: 'format' }), 60); } });
     out.push({ id: 'find', group: 'Actions', label: 'Find in file', keywords: 'search replace', icon: 'search', run: () => { setView('code'); setTimeout(() => bus.emit('editorCmd', { cmd: 'find' }), 60); } });
     out.push({ id: 'checkpoint', group: 'Actions', label: 'Save a checkpoint', keywords: 'snapshot history version backup', icon: 'history', run: () => { checkpoint('Checkpoint'); } });
+    out.push({ id: 'share', group: 'Actions', label: 'Share project', keywords: 'link qr code phone send github save html zip', icon: 'share', run: () => set({ sheet: 'share' }) });
     out.push({ id: 'export-zip', group: 'Actions', label: 'Download project as ZIP', keywords: 'export archive backup', icon: 'download', run: () => { exportZip(); } });
     out.push({ id: 'console', group: 'Actions', label: s.consoleOpen ? 'Hide console' : 'Show console', keywords: 'logs errors output', icon: 'console', run: () => { setView('preview'); set({ consoleOpen: !get().consoleOpen }); } });
     const rom = Object.keys(p.files).find((f) => isBin(p.files[f]) && !!systemForPath(f) && !/(^|\/)(saves|bios|pf-emu)\//.test(f));

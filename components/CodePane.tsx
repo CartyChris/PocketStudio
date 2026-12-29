@@ -115,6 +115,7 @@ export function CodePane() {
           isText ? { label: 'Toggle comment', icon: 'code', run: () => cmd('comment') } : null,
           file ? { label: 'Rename or move', icon: 'pencil', run: () => renameFile(file) } : null,
           { label: 'Make ROM patch', icon: 'rom', run: () => set({ sheet: 'patch' }) },
+          { label: 'Share project', icon: 'share', run: () => set({ sheet: 'share' }) },
           { label: 'History', icon: 'history', run: () => set({ sheet: 'history' }) },
           file ? { label: 'Delete file', icon: 'trash', danger: true, run: () => deleteFile(file) } : null
         ]} />

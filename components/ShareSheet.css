@@ -1,0 +1,32 @@
+/* Share a project, open one from a link, save to GitHub (components/ShareSheet.tsx). */
+@media (max-width: 379.98px) { .top .share-top { display: none; } }
+.top.has-savebar .share-top { display: none; }
+.sh { display: flex; flex-direction: column; gap: 20px; }
+.sh section { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sh h3 { margin: 0; font: 650 1rem var(--display); }
+.sh p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.sh .row { flex-wrap: wrap; }
+.sh .btn, .sh .btn.small { min-height: 40px; }
+.sh .note { margin: 0; }
+.sh .note p + p, .sh .note .row { margin-top: 8px; }
+.sh .field { margin: 0; }
+.sh .field input, .sh .field select { width: 100%; min-width: 0; box-sizing: border-box; }
+.sh a { color: var(--accent-text); overflow-wrap: anywhere; }
+.sh summary { display: flex; align-items: center; min-height: 40px; cursor: pointer; font-weight: 600; font-size: .92rem; }
+.sh summary::before { content: '›'; width: 18px; color: var(--muted); }
+.sh details[open] > summary::before { content: '⌄'; }
+.sh .sh-list { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; border: 1px solid var(--border); border-radius: var(--r-2); }
+.sh .sh-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 12px; border-top: 1px solid var(--border); font-size: .9rem; }
+.sh .sh-list li:first-child { border-top: 0; }
+.sh .sh-list .grow { flex: 1 1 160px; overflow-wrap: anywhere; }
+/* White whatever the theme: a scanner needs dark on light. */
+.sh .sh-qr { align-self: flex-start; width: min(100%, 320px); height: auto; aspect-ratio: 1; background: #fff; border-radius: 8px; }
+.sh .sh-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
+.sh .sh-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: .92rem; }
+.sh .sh-steps li { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.sh .sh-steps li.on { color: var(--text); }
+.sh .sh-steps svg { flex: none; }
+.sh .sh-steps i { width: 16px; height: 16px; flex: none; box-sizing: border-box; border: 2px solid var(--muted); border-radius: 50%; }
+.sh .sh-steps .on i { border-color: var(--accent); }
+.sh .sh-steps .bad i { border-color: var(--danger); }
+.sh .btn[aria-disabled='true'] { opacity: .75; cursor: default; }

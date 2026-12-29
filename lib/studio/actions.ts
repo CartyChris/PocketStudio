@@ -157,7 +157,7 @@ async function uniqueName(name: string): Promise<string> {
   while (names.has(n.toLowerCase())) n = base + ' ' + i++;
   return n;
 }
-export async function createProject(name: string, files: FileMap, template: string | null, view: View = 'code', more: Partial<Pick<Project, 'chat' | 'kv' | 'emu' | 'lastFile'>> = {}): Promise<Project | null> {
+export async function createProject(name: string, files: FileMap, template: string | null, view: View = 'code', more: Partial<Pick<Project, 'chat' | 'kv' | 'emu' | 'lastFile' | 'shared'>> = {}): Promise<Project | null> {
   if (get().projects.length >= LIMITS.projects) { toast('You have ' + LIMITS.projects + ' projects. Delete some first.', 'bad'); return null; }
   if (!(await safeToLeave())) return null;
   const now = Date.now();
@@ -206,7 +206,7 @@ export async function renameProject(id: string): Promise<void> {
 export async function duplicateProject(id: string): Promise<void> {
   if (!(await safeToLeave())) return;
   const p = await Store.get(id); if (!p) return;
-  if (!(await createProject(p.name.slice(0, 50) + ' copy', { ...p.files }, p.template, 'projects', { chat: p.chat || [], kv: p.kv || {}, emu: p.emu, lastFile: p.lastFile }))) return;
+  if (!(await createProject(p.name.slice(0, 50) + ' copy', { ...p.files }, p.template, 'projects', { chat: p.chat || [], kv: p.kv || {}, emu: p.emu, lastFile: p.lastFile, shared: p.shared }))) return;
   set({ view: 'projects' });
   toast('Duplicated.', 'ok');
 }
@@ -425,6 +425,14 @@ export async function newProjectFromIncoming(name: string, incoming: Incoming[],
   if (!r.added) { toast('No usable files found.', 'bad'); return; }
   const p = await createProject(name, r.files, template, 'preview');
   if (p) { bus.emit('run', { reason: 'import' }); toast('Imported ' + r.added + ' files' + (r.skipped.length ? ' (' + r.skipped.length + ' skipped)' : '') + '.', 'ok'); }
+}
+/** A project from a link, after the person said yes. It opens on its code and is never started by itself (`shared`). */
+export async function openShared(name: string, incoming: Incoming[]): Promise<boolean> {
+  const r = await addFiles({}, incoming).catch((e) => { toast('Could not open the project: ' + explain(e), 'bad'); return null; });
+  if (!r?.added || !(await createProject(name, r.files, 'Shared link', 'projects', { shared: true }))) return false;
+  set({ view: 'code', sheet: null });
+  toast('Opened as a new project. Press Run when you are ready.', 'ok');
+  return true;
 }
 export async function importZipFile(file: File, intoCurrent = false): Promise<void> {
   try {

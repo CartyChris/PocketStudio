@@ -18,7 +18,7 @@ import { ARTIFACT } from '@/lib/core/env';
 type Rec = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null; onerror: ((e: { error: string }) => void) | null; onend: (() => void) | null };
 const speechCtor = (): (new () => Rec) | null => typeof window === 'undefined' ? null : ((window as unknown as Record<string, unknown>).SpeechRecognition || (window as unknown as Record<string, unknown>).webkitSpeechRecognition || null) as (new () => Rec) | null;
 
-const GH_KEY = 'pforge.gh.token';
+export const GH_KEY = 'pforge.gh.token';
 export const ghToken = () => { try { return localStorage.getItem(GH_KEY); } catch { return null; } };
 
 export function ProjectsPane() {
@@ -173,6 +173,7 @@ export function ProjectsPane() {
                     { label: 'Open preview', icon: 'play', run: () => openProject(p.id, 'preview') },
                     { label: 'Rename', icon: 'pencil', run: () => renameProject(p.id) },
                     { label: 'Duplicate', icon: 'copy', run: () => duplicateProject(p.id) },
+                    { label: 'Share', icon: 'share', run: async () => { if (await openProject(p.id, 'projects')) set({ sheet: 'share' }); } },
                     { label: 'Download ZIP', icon: 'download', run: async () => { if (await openProject(p.id, 'projects')) exportZip(); } },
                     { label: 'Delete', icon: 'trash', danger: true, run: () => deleteProject(p.id) }
                   ]} />

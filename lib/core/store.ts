@@ -19,6 +19,7 @@ export interface Project {
   emu?: Record<string, { system?: string; core?: string; resume?: boolean; mods?: boolean }>;   // per-game emulator choices
   rev?: number;                      // counts saves, so a tab never overwrites a newer version (older records have none: 0)
   deletedAt?: number;                // in Recently deleted since then
+  shared?: true;                     // came from a link and has not been run here yet: only the Run button starts it
   origin?: string;                   // the id it had in the backup it was restored from
 }
 export interface ChatMessage { role: 'user' | 'assistant' | 'system'; content: string; at: number; model?: string; applied?: string; /** Last screenshot of an agent run. */ shot?: string; /** What the model thought, shortened. */ thought?: string; usage?: Usage; /** Cut off before the end. */ cut?: boolean }
