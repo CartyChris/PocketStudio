@@ -23,14 +23,14 @@ jobs:
         with: { name: built, path: /tmp/built.tgz, retention-days: 1, compression-level: 0 }
   suite:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os || 'ubuntu-latest' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         include:
           - { name: app, browsers: chromium, run: 'node --test --test-concurrency=1 tests/e2e/app.test.mjs tests/e2e/palette.test.mjs' }
-          - { name: ai, browsers: chromium, run: 'node --test --test-concurrency=1 tests/e2e/providers.test.mjs tests/e2e/agent.test.mjs' }
+          - { name: ai, browsers: chromium, run: 'npm run test:rom && node --test --test-concurrency=1 tests/e2e/providers.test.mjs tests/e2e/agent.test.mjs' }
           - { name: making, browsers: chromium, run: 'node --test --test-concurrency=1 tests/e2e/templates.test.mjs tests/e2e/engines.test.mjs tests/e2e/forge.test.mjs' }
           - { name: safekeeping, browsers: chromium, run: 'node --test --test-concurrency=1 tests/e2e/safekeeping.test.mjs tests/e2e/ai-resilience.test.mjs' }
           - { name: tools, browsers: chromium, run: 'node --test --test-concurrency=1 tests/e2e/preview-tools.test.mjs tests/e2e/level.test.mjs tests/e2e/tune.test.mjs' }
@@ -38,8 +38,8 @@ jobs:
           - { name: emulator, browsers: chromium, run: 'node --test tests/e2e/emulator.test.mjs' }
           - { name: consoles, browsers: chromium, run: 'npm run test:rom' }
           - { name: preview, browsers: chromium, run: 'npm run test:prepare && npm test && npm run test:browser' }
-          - { name: artifact, browsers: chromium, setup: 'pip install --user py7zr', run: 'npm run test:artifact' }
-          - { name: safari-engine, setup: 'sudo apt-get update -q && sudo apt-get install -yq webkit2gtk-driver xvfb', run: 'npm run test:webkit' }
+          - { name: artifact, browsers: chromium, setup: 'sudo pip install --break-system-packages py7zr', run: 'npm run test:artifact' }
+          - { name: safari-engine, os: ubuntu-24.04, setup: 'sudo apt-get update -q && sudo apt-get install -yq webkit2gtk-driver xvfb', run: 'npm run test:webkit' }
           - { name: tour, browsers: chromium, run: 'node tests/tour/tour.mjs' }
     name: ${{ matrix.name }}
     steps:
@@ -64,5 +64,6 @@ jobs:
             tests/.out/**/*.jpg
             tests/.out/**/*.webp
             tests/.out/**/*.json
+          include-hidden-files: true   # tests/.out starts with a dot
           if-no-files-found: ignore
           retention-days: 7

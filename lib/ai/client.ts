@@ -134,7 +134,8 @@ async function request(id: ProviderId, model: string, messages: Msg[], h: Stream
   const most = opts.maxTokens && (id === 'openai' || p.wire) ? Math.max(8000, opts.maxTokens) : opts.maxTokens;
   const body = JSON.stringify(p.wire === 'anthropic' ? claudeBody(model, messages, { maxTokens: most, info: cache.get(id)?.find((m) => m.id === model) })
     : { model, messages: messages.map(({ role, content }) => ({ role, content })), stream: true, ...(p.counts ? { stream_options: { include_usage: true } } : {}), ...(most ? { [id === 'openai' ? 'max_completion_tokens' : 'max_tokens']: most } : {}) });
-  const relay = () => fetch('/api/ai/chat', { method: 'POST', body, signal, headers: { 'content-type': 'application/json', 'x-pf-provider': id, ...(key ? { 'x-pf-key': key } : {}) } });
+  const relay = () => fetch('/api/ai/chat', { method: 'POST', body, signal, headers: { 'content-type': 'application/json', 'x-pf-provider': id, ...(key ? { 'x-pf-key': key } : {}) } })
+    .catch((e) => { throw signal.aborted ? e : new AIError('The connection to ' + p.name + ' broke off.', 0); });   // worth another try: a phone changing networks, or this page being reloaded
   const why = async (r: Response) => { try { const raw = await r.json(), j = Array.isArray(raw) ? raw[0] : raw; return String(j.error?.message || (typeof j.error === 'string' ? j.error : '') || j.message || '') + (j.error?.code === 'insufficient_quota' ? ' (insufficient_quota)' : ''); } catch { return ''; /* not JSON */ } };
   let res: Response, msg: string | null = null;
   if (p.direct && base && !noDirect(id)) {

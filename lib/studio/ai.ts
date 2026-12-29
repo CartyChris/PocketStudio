@@ -45,6 +45,8 @@ export async function send(prompt: string, opts: SendOpts = {}): Promise<void> {
     if (!project) return;
   }
   await flushSave();
+  project = get().project;                                                      // a new project was read back from storage: write to that copy, not to the one it was made from
+  if (!project) return;
   const model = get().prefs.aiModel, provider = get().prefs.aiProvider;
   const images = opts.images ?? get().ai.images;
   const errors = opts.fix ? recentErrors() : [];

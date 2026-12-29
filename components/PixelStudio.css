@@ -1,5 +1,5 @@
 /* Pixel Studio sheet (components/PixelStudio.tsx) */
-.px { display: grid; gap: 12px; }
+.px { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .px-top { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .px-tools { display: flex; gap: 4px; padding: 4px; border-radius: var(--r-2); background: var(--panel-2); border: 1px solid var(--border); }
 .px-tool { display: grid; place-items: center; width: var(--hit); height: var(--hit); border: 0; border-radius: 10px; background: transparent; color: var(--muted); }
@@ -8,8 +8,8 @@
 .px-txt { font-size: 1.3rem; font-weight: 700; line-height: 1; }
 .px-board { width: 100%; max-width: 480px; aspect-ratio: 1; justify-self: center; display: block; border-radius: var(--r-2); border: 1px solid var(--border); image-rendering: pixelated; touch-action: none; cursor: crosshair; }
 .px-board.tool-pick { cursor: copy; }
-.px-palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 6px; }
-.px-swatch { position: relative; height: 38px; border-radius: 9px; border: 2px solid var(--border); padding: 0; }
+.px-palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 6px; }
+.px-swatch { position: relative; height: 40px; border-radius: 9px; border: 2px solid var(--border); padding: 0; }
 .px-swatch.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--accent); }
 .px-custom { display: block; overflow: hidden; cursor: pointer; background-image: conic-gradient(red, yellow, lime, cyan, blue, magenta, red) !important; }
 .px-custom input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }

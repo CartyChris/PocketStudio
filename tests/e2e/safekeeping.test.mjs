@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { onFail } from '../onfail.mjs';
 const { chromium } = await import('playwright');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PORT = 3260, URL0 = 'http://localhost:' + PORT, PHONE = { width: 390, height: 844 }, LAPTOP = { width: 1366, height: 768 };
@@ -15,6 +16,7 @@ before(async () => {
   browser = await chromium.launch();
 });
 after(async () => { await browser?.close(); server?.kill(); });
+onFail(() => browser, 'safekeeping');
 async function context(viewport = LAPTOP) {
   const ctx = await browser.newContext({ viewport, isMobile: viewport.width < 600, hasTouch: viewport.width < 600, acceptDownloads: true });
   await ctx.addInitScript(() => {
@@ -137,7 +139,7 @@ test('backup: one file brings everything back in another browser; the reminder a
   await page.click('.safe-nudge button:has-text("Back up")');
   await page.waitForSelector('.pane-settings button:has-text("Back up everything")');
   const [d] = await Promise.all([page.waitForEvent('download'), page.click('button:has-text("Back up everything")')]);
-  assert.match(d.suggestedFilename(), /^pocketstudio-backup-\d{4}-\d\d-\d\d\.zip$/); const file = await d.path();
+  assert.match(d.suggestedFilename(), /^pocketstudio-backup-\d{4}-\d\d-\d\d\.zip$/); const file = join(root, 'tests', '.out', 'backup-e2e.zip'); await d.saveAs(file);   // the download itself goes when its browser context closes
   await page.waitForSelector('.pane-settings:has-text("Last backup: today")');
   await page.click('.nav-btn:has-text("Projects")'); assert.equal(await page.locator('.safe-nudge').count(), 0);
   await page.click('[aria-label="Actions for Blank page 2"]'); await page.click('.menu button:has-text("Duplicate")'); await page.waitForSelector('.pname:has-text("Blank page 2 copy")');

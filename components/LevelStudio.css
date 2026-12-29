@@ -48,6 +48,7 @@
 .lv-field input, .lv-field select { width: 100%; min-width: 0; min-height: max(40px, var(--hit)); padding: 6px 10px; border-radius: var(--r-2); border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 16px; font-weight: 400; }
 .lv-field input[type='color'] { padding: 4px; cursor: pointer; }
 .lv-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 10px; }
+.lv-pair:has(.lv-anchor) { grid-template-columns: repeat(auto-fit, minmax(124px, 1fr)); }
 .lv-more { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0; border: 0; background: none; color: var(--accent-text); font-weight: 600; text-align: left; }
 .lv-group { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
 .lv-arts { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; }

@@ -214,7 +214,7 @@ await safe('standalone export', async () => {
   await p2.close();
 });
 
-check('harness page has no unexpected errors', pageErrors.filter((m) => !/pfIntentional|pf-intentional/.test(m)).length === 0, pageErrors.join(' | '));
+check('harness page has no unexpected errors', pageErrors.filter((m) => !/pfIntentional|pf-intentional|This loop ran for 4 seconds/.test(m)).length === 0, pageErrors.join(' | '));
 
 const engines = await (async () => {
   const { build } = await import('esbuild');

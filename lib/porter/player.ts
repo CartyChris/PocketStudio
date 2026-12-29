@@ -33,16 +33,19 @@ class Screen {
   canvas!: HTMLCanvasElement; private gl: WebGL2RenderingContext | null = null; private g: CanvasRenderingContext2D | null = null;
   private programs = new Map<string, WebGLProgram>(); private tw = 0; private th = 0; private off = document.createElement('canvas'); private last: Picture | null = null;
   constructor(private stage: HTMLElement, private title: string, private system: string, private core: number, public filter: FilterId, public shape: Shape, public whole: boolean) { this.make(true); }
+  /** Without a graphics chip WebGL is drawn by the processor, which slows the game to a crawl: a plain canvas is used then, unless the chosen filter needs WebGL. */
+  private slow = false; private get plain() { return this.filter === 'sharp' || this.filter === 'smooth'; }
   private make(webgl: boolean) {
     this.canvas?.remove(); this.canvas = el('canvas', { role: 'img', 'aria-label': this.title + ' game picture' }) as HTMLCanvasElement; this.stage.prepend(this.canvas);
-    this.gl = webgl ? attempt(() => this.canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'low-power' }), null) : null;
+    this.gl = webgl ? attempt(() => this.canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'low-power', failIfMajorPerformanceCaveat: this.plain }), null) : null;
     if (this.gl) {
       this.gl.bindTexture(this.gl.TEXTURE_2D, this.gl.createTexture());
       for (const [k, v] of [[this.gl.TEXTURE_MIN_FILTER, this.gl.LINEAR], [this.gl.TEXTURE_MAG_FILTER, this.gl.LINEAR], [this.gl.TEXTURE_WRAP_S, this.gl.CLAMP_TO_EDGE], [this.gl.TEXTURE_WRAP_T, this.gl.CLAMP_TO_EDGE]]) this.gl.texParameteri(this.gl.TEXTURE_2D, k, v);
-      this.canvas.addEventListener('webglcontextlost', () => { this.fallback(); });
-    } else this.g = this.canvas.getContext('2d', { alpha: false });
+      const mine = this.canvas; mine.addEventListener('webglcontextlost', () => { if (mine === this.canvas) this.fallback(); });
+    } else { if (webgl && this.plain) this.slow = true; this.g = this.canvas.getContext('2d', { alpha: false }); }
   }
   private fallback() { this.make(false); this.fit(); }
+  use(f: FilterId) { this.filter = f; if (this.slow) { this.programs.clear(); this.tw = this.th = 0; this.make(true); this.fit(); } }
   private program(): WebGLProgram | null {
     const gl = this.gl!; let p = this.programs.get(this.filter); if (p) return p;
     p = gl.createProgram()!;
@@ -348,7 +351,7 @@ async function boot() {
       act('Pause and step', () => { closeMenu(); hold(); }), act('Restart game', () => { const now = m.saveState(); undo = { label: 'Undo restart', run: () => { m.loadState(now); draw(); say('Back to where you were.'); } }; m.reset(); attempt(cheat, undefined); ring.length = 0; closeMenu(true); say('Restarted.'); })),
     fold('Saved states', slotList, undoRow, el('div', { className: 'grid' }, act('Export all saves', () => download([exportSaves()], base + '-saves.json', 'application/json')), act('Export save file', () => { const d = m.save(); download([(d || m.saveState()) as BlobPart], base + (d ? '.sav' : '.state'), 'application/octet-stream'); }), act('Import save file', () => file.click())), lastingNote, file),
     h3('Speed'), pick('Speed', [[0.5, '0.5x'], [1, '1x'], [2, '2x'], [4, '4x']], () => speed, (v) => { speed = v; }),
-    h3('Picture'), pick('Picture filter', FILTERS.map((f): [FilterId, string] => [f.id, f.name]), () => screen.filter, (v) => { screen.filter = v; draw(); keep(); }),
+    h3('Picture'), pick('Picture filter', FILTERS.map((f): [FilterId, string] => [f.id, f.name]), () => screen.filter, (v) => { screen.use(v); draw(); keep(); }),
     h3('Shape'), pick<Shape>('Picture shape', [['real', 'Original'], ['square', 'Square pixels'], ['fill', 'Fill']], () => screen.shape, (v) => { screen.shape = v; refit(); keep(); }), el('div', { className: 'grid' }, flip('Whole steps only', () => screen.whole, (v) => { screen.whole = v; refit(); keep(); })),
     ...(mono ? [h3('Colours'), pick('Colours', [['', 'Grey'], ...PALETTES.map((p): [string, string] => [p.id, p.name])], () => palette, (v) => { palette = v; draw(); keep(); }, 'grid')] : []),
     h3('Sound'), el('div', { className: 'row' }, mute, volume),
@@ -365,7 +368,7 @@ async function boot() {
   // Tab stays inside the menu, also where the browser has no real dialogs.
   menu.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !menu.showModal) { e.preventDefault(); closeMenu(); } if (e.key !== 'Tab') return;
-    const list = [...menu.querySelectorAll<HTMLElement>('button,input,textarea,summary,[tabindex="0"]')].filter((x) => x.getClientRects().length && !(x as HTMLButtonElement).disabled), end = e.shiftKey ? list[0] : list[list.length - 1];
+    const list = [...menu.querySelectorAll<HTMLElement>('button,input,textarea,summary,[tabindex="0"]')].filter((x) => (x.checkVisibility ? x.checkVisibility() : x.getClientRects().length) && !(x as HTMLButtonElement).disabled), end = e.shiftKey ? list[0] : list[list.length - 1];
     if (document.activeElement === end || !menu.contains(document.activeElement)) { e.preventDefault(); (e.shiftKey ? list[list.length - 1] : list[0]).focus(); }
   });
 

@@ -292,6 +292,11 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
   .emubar { gap: 8px; padding: 6px 8px; }
   .emubar .status-text { display: none; }
 }
+/* Beside the code or the chat the preview is narrow on a small laptop too. */
+@media (min-width: 1000px) and (max-width: 1240px) {
+  .app[data-view='code'] .pane-preview > .bar .pill, .app[data-view='ai'] .pane-preview > .bar .pill { display: none; }
+}
+@media (min-width: 641px) { .pane-preview > .bar .page-select { min-width: 72px; } }
 @media (max-width: 350px) { .pane-preview > .bar .page-select { display: none; } .nav-ico { width: 44px; } }
 .stage { position: relative; flex: 1 1 auto; min-height: 0; display: flex; align-items: stretch; justify-content: center; background: var(--panel-2); overflow: auto; }
 /* Shown while a build takes a moment: a small note over the running app, or the whole stage when there is nothing to show yet. */
@@ -321,8 +326,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .repl input { flex: 1; min-height: 38px; border: 0; background: transparent; font-family: var(--mono); font-size: 14px; outline: none; }
 
 /* ----- AI ----- */
-.model-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--border); background: var(--panel-2); font-size: .85rem; font-weight: 600; max-width: 70vw; }
-.model-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-btn { min-width: 0; display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--border); background: var(--panel-2); font-size: .85rem; font-weight: 600; max-width: 70vw; }
+.model-btn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-btn svg:first-child { color: var(--spark); flex: none; }
 .chat { padding: 14px var(--pad) 18px; display: flex; flex-direction: column; gap: 14px; }
 .chat-empty { margin: auto 0; padding: 12px 4px; max-width: 560px; }
@@ -597,3 +602,11 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .install { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; margin: 14px 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--r-2); background: var(--panel); color: var(--text); }
 .install img { flex: none; border-radius: 10px; }
 .install-text { flex: 1 1 200px; display: grid; gap: 2px; line-height: 1.45; }
+
+/* Fingers need room: small controls grow on touch screens. */
+@media (pointer: coarse) {
+  .btn.small, .run, .top-run, .brand, .seg button, .chip, .ftab, .model-btn, .agent-toggle, .page-select, .emubar select, .repl input, .palette input { min-height: 40px !important; }
+  .toast-x { width: 40px; height: 40px; }
+  .accents > * { width: 40px; height: 40px; }
+  .emubar .check { min-height: 40px; }
+}

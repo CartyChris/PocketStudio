@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { build } from 'esbuild';
+import { onFail } from '../onfail.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = await import('playwright');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..'), out = join(root, 'tests', '.out');
@@ -27,6 +28,7 @@ before(async () => {
   browser = await chromium.launch();
 });
 after(async () => { await browser?.close(); server?.kill(); });
+onFail(() => browser, 'engines');
 
 test('Godot build: engine card, pack editor edit + save, preview loads the edited pack', { timeout: 120000 }, async () => {
   const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
@@ -61,7 +63,7 @@ test('Godot build: engine card, pack editor edit + save, preview loads the edite
   const saved = await page.evaluate(async () => { const f = window.PocketStudio.files ? window.PocketStudio.files() : []; return f; });
   assert.ok(saved.includes('index.pck'));
   // run: the frame loads the pack (same size as before: "99" vs "3" adds one byte) with the GDPC magic intact
-  await page.click('button:has-text("Back")');
+  await page.click('.el-bar button:has-text("Back")');
   await page.click('button:has-text("Run in Preview")');
   const frame = async () => page.frames().find((f) => f !== page.mainFrame());
   let text = '';

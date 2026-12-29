@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { onFail } from '../onfail.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = await import('playwright');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -20,6 +21,7 @@ before(async () => {
   browser = await chromium.launch({ args: ['--autoplay-policy=user-gesture-required'] });
 });
 after(async () => { await browser?.close(); server?.kill(); });
+onFail(() => browser, 'tune');
 async function open(viewport) {
   const touch = viewport.width < 600, ctx = await browser.newContext({ viewport, isMobile: touch, hasTouch: touch });
   await ctx.addInitScript(() => { try { if (!localStorage.getItem('pforge.cloud.prefs.v1')) localStorage.setItem('pforge.cloud.prefs.v1', '{"aiAgent":false}'); } catch { /* a sandboxed preview frame */ } });

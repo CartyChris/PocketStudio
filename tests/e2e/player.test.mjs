@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { onFail } from '../onfail.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = await import('playwright');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -21,6 +22,7 @@ before(async () => {
   browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
 });
 after(async () => { await browser?.close(); server?.kill(); });
+onFail(() => browser, 'player');
 
 /** Opens the NES example and waits for its player. */
 async function game(viewport) {
@@ -48,7 +50,7 @@ test('laptop: a new key, a shared keyboard, pause and next frame, all by keyboar
 test('phone: slots with undo, a typed cheat, bigger buttons for the left hand', { timeout: 120000 }, async () => {
   const { ctx, page, frame, errors, menu, said } = await game({ width: 390, height: 844 }), open = () => frame.locator('#pp-bar button:has-text("Menu")').tap();
   await open(); await menu.locator('summary', { hasText: 'Saved states' }).tap(); for (const s of [1, 2]) { await menu.getByRole('button', { name: 'Save to slot 1' }).tap(); await said(/State saved in slot 1/); if (s === 2) await menu.getByRole('button', { name: 'Undo overwrite of slot 1' }).tap(); } await said(/Slot 1 is back as it was/);
-  assert.match(await menu.innerText(), /may not store anything/, 'the preview frame has no storage and says so');
+  assert.match(await menu.innerText(), /Progress is kept on this device/, 'the preview keeps the saves with the project');
   await menu.locator('summary', { hasText: 'Cheats' }).tap(); await menu.getByLabel('Code').fill('07F0:63'); await menu.getByRole('button', { name: 'Add cheat' }).tap(); await said(/added and switched on/);
   await menu.locator('summary', { hasText: 'Touch buttons' }).tap(); await menu.getByRole('button', { name: 'Swap left and right' }).tap(); await menu.getByRole('button', { name: 'Resume' }).tap(); await frame.waitForFunction(() => window.PocketPlayer.machine.read(0x7f0, 1)[0] === 0x63);
   const [d, f, c] = await Promise.all(['#pp-dpad', '#pp-face', '#pp-stage canvas'].map((s) => frame.locator(s).boundingBox())); assert.ok(d.x > f.x, 'the direction pad is on the right'); assert.ok(c.y + c.height <= Math.min(d.y, f.y) + 1, 'nothing over the picture');

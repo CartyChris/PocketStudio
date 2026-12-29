@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { onFail } from '../onfail.mjs';
 const require = createRequire(import.meta.url); const { chromium } = await import('playwright');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..'), out = join(root, 'tests', '.out'), PORT = 3221, URL0 = process.env.E2E_URL || 'http://localhost:' + PORT;
 let server, browser; mkdirSync(out, { recursive: true });
@@ -15,6 +16,7 @@ before(async () => {
   browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 });
 after(async () => { await browser?.close(); server?.kill(); });
+onFail(() => browser, 'agent');
 const phone = async () => { const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }), page = await ctx.newPage(), errors = []; page.on('pageerror', (e) => errors.push(e.message)); return { ctx, page, errors }; };
 async function player(page, seconds = 60, system = '') { for (let i = 0; i < seconds * 2; i++) { for (const f of page.frames()) { try { if (await f.evaluate((want) => window.PocketPlayer?.running && window.PocketPlayer.machine.frames > 60 && (!want || JSON.parse(document.getElementById('pp-meta').textContent).system === want), system)) return f; } catch { /* loading */ } } await page.waitForTimeout(500); } return null; }
 

@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { onFail } from '../onfail.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = await import('playwright');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -20,6 +21,7 @@ before(async () => {
   browser = await chromium.launch();
 });
 after(async () => { await browser?.close(); server?.kill(); });
+onFail(() => browser, 'preview-tools');
 const PHONE = { width: 390, height: 844 }, LAPTOP = { width: 1366, height: 768 };
 async function open(viewport, prefs = {}) {
   const phone = viewport.width < 600, ctx = await browser.newContext({ viewport, isMobile: phone, hasTouch: phone, acceptDownloads: true });
@@ -29,8 +31,8 @@ async function open(viewport, prefs = {}) {
 const frame = (page) => page.frameLocator('.pane-preview iframe.frame');
 /** Starts a project whose page is `html`, shows the preview and waits for `ready` inside it. */
 async function show(page, html, ready) {
-  await page.click('.tpl:has-text("Blank page")'); await page.waitForSelector('.brand-name');
-  await page.evaluate((h) => window.PocketStudio.setFile('index.html', h), html);
+  await page.click('.tpl:has-text("Blank page")'); await page.waitForSelector('.brand-name:has-text("Blank page")');
+  assert.equal(await page.evaluate((h) => window.PocketStudio.setFile('index.html', h), html), true, 'the project is open');
   await page.locator('.nav-btn:visible', { hasText: 'Preview' }).first().click();
   await page.click('.pane-preview .run'); await frame(page).locator(ready).waitFor({ timeout: 15000 });
 }
@@ -82,7 +84,7 @@ for (const [name, viewport] of [['phone', PHONE], ['laptop', LAPTOP]]) test('scr
 });
 
 test('run on every edit: a stylesheet is swapped in, and the page keeps its state', { timeout: 90000 }, async () => {
-  const page = await open(LAPTOP, { autoRun: true }); await page.click('.tpl:has-text("Multi-file site")'); await page.waitForSelector('.brand-name');
+  const page = await open(LAPTOP, { autoRun: true }); await page.click('.tpl:has-text("Multi-file site")'); await page.waitForSelector('.brand-name:has-text("Multi-file site")');
   await page.locator('.nav-btn:visible', { hasText: 'Preview' }).first().click(); const body = frame(page).locator('body'); await body.waitFor({ timeout: 15000 });
   await page.waitForFunction(() => /^Running/.test(document.querySelector('.pane-preview .pill')?.textContent || ''));
   await body.evaluate(() => { window.stay = 1; });

@@ -10,6 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { onFail } from '../onfail.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = await import('playwright');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -30,6 +31,7 @@ before(async () => {
   browser = await chromium.launch();
 });
 after(async () => { await browser?.close(); server?.kill(); files?.close(); host?.close(); });
+onFail(() => browser, 'level');
 
 const PHONE = { width: 390, height: 844 }, LAPTOP = { width: 1366, height: 768 };
 async function open(viewport) {

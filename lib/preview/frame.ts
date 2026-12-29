@@ -185,9 +185,10 @@ export function pfBridge(cfg: any, con: any, tools: any) {
     return null;
   }
   function locOf(filename: string, line: number, col: number, stack?: string) {
-    var f = fileOf(filename), m;
-    if (f && line > 0) return { file: f, line: line | 0, col: col | 0 };
-    if (stack && (m = /pf:([^\s:()]+):(\d+):(\d+)/.exec(String(stack)))) return { file: m[1], line: +m[2], col: +m[3] };
+    var f = fileOf(filename), m, re = /pf:([^\s:()]+):(\d+):(\d+)/g;
+    if (f && f.indexOf('@rt/') !== 0 && line > 0) return { file: f, line: line | 0, col: col | 0 };
+    // Thrown by our own runtime (the endless-loop guard): the first place in the user's code is further down the stack.
+    while (stack && (m = re.exec(String(stack)))) if (m[1].indexOf('@rt/') !== 0) return { file: m[1], line: +m[2], col: +m[3] };
     return null;
   }
   window.addEventListener('error', function (ev: any) {
