@@ -61,7 +61,7 @@ async function moves(f, what) {
   const look = () => f.evaluate(() => { const p = window.PocketPlayer.machine.picture(), px = new Uint32Array(p.data.buffer, p.data.byteOffset, p.w * p.h); let h = 0; for (const v of px) h = (Math.imul(h, 31) + v) | 0; return { h, colours: new Set(px).size, frames: window.PocketPlayer.machine.frames }; });
   const first = await look(), seen = new Set([first.h]); let most = first.colours, last = first;
   for (let i = 0; i < 80 && (seen.size < 2 || most < 3); i++) {
-    await f.waitForTimeout(250); if (i % 16 === 8 && seen.size < 2) await f.evaluate(async () => { const key = (t) => dispatchEvent(new KeyboardEvent(t, { code: 'Enter', key: 'Enter', bubbles: true })); key('keydown'); await new Promise((r) => setTimeout(r, 300)); key('keyup'); });
+    await f.waitForTimeout(250); if (i % 16 === 8 && seen.size < 2) for (const t of ['keydown', 'keyup']) { await f.evaluate((type) => { dispatchEvent(new KeyboardEvent(type, { code: 'Enter', key: 'Enter', bubbles: true })); }, t); await f.waitForTimeout(300); }
     last = await look(); seen.add(last.h); most = Math.max(most, last.colours);
   }
   assert.ok(last.frames > first.frames, what + ' goes on: frame ' + last.frames); assert.ok(most >= 3, what + ' draws ' + most + ' colours'); assert.ok(seen.size > 1, what + ' draws a picture that changes');
@@ -102,7 +102,8 @@ for (const [size, viewport] of SIZES) {
   });
 
   it('console, network list, and an endless loop that is stopped with its line', 120000, async (page) => {
-    await show(page, `<!doctype html><html><body><h1 id="up">up</h1><button id="go">go</button><script>
+    await show(page, `<!doctype html><html><body><h1 id="up">up</h1>
+<button id="go">go</button><script>
 console.log('plain words');
 console.error(new Error('no more lives'));
 fetch('data/missing.json').catch(() => {}); fetch('index.html');
@@ -111,11 +112,11 @@ while (true) {}
 }, 50);
 </script></body></html>`);
     await page.click('.ibtn[aria-label="Console"]'); const con = page.locator('.console'), row = (t) => con.locator('.log', { hasText: t }).first();
-    await row('no more lives').waitFor(); assert.match(await row('plain words').locator('.loc').innerText(), /^index\.html:2$/, 'the line of a log is found in this engine\'s stack'); assert.match(await row('no more lives').locator('.loc').innerText(), /^index\.html:3$/);
+    await row('no more lives').waitFor(); assert.match(await row('plain words').locator('.loc').innerText(), /^index\.html:3$/, 'the line of a log is found in this engine\'s stack'); assert.match(await row('no more lives').locator('.loc').innerText(), /^index\.html:4$/);
     await page.fill('.repl input', 'Promise.resolve(6 * 7)'); await page.keyboard.press('Enter'); await con.locator('.log.result', { hasText: '42' }).waitFor();
     await con.getByRole('button', { name: /^Network/ }).click(); await con.locator('.cv-net li.bad', { hasText: 'This file is not in the project.' }).waitFor(); await con.locator('.cv-net li', { hasText: 'Project file' }).first().waitFor();
     await con.getByRole('button', { name: /^Console/ }).click(); await frame(page).locator('#go').click();
-    const loop = page.locator('.log.error', { hasText: 'This loop ran for 4 seconds without stopping' }); await loop.waitFor({ timeout: 30000 }); assert.equal(await loop.locator('.loc').innerText(), 'index.html:6'); assert.equal(await frame(page).locator('#up').innerText(), 'up');
+    const loop = page.locator('.log.error', { hasText: 'This loop ran for 4 seconds without stopping' }); await loop.waitFor({ timeout: 30000 }); assert.equal(await loop.locator('.loc').innerText(), 'index.html:7'); assert.equal(await frame(page).locator('#up').innerText(), 'up');
   });
 
   it('a page with sessionStorage, cookies and IndexedDB', 60000, async (page) => {

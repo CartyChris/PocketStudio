@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { onFail } from '../onfail.mjs';
 const { chromium } = await import('playwright');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PORT = 3268, URL0 = 'http://localhost:' + PORT, PHONE = { width: 390, height: 844 }, LAPTOP = { width: 1366, height: 768 };
@@ -14,6 +15,7 @@ before(async () => {
   for (let i = 0; i < 60; i++) { try { if ((await fetch(URL0)).ok) break; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 500)); }
   browser = await chromium.launch();
 });
+onFail(() => browser, 'home');
 after(async () => { await browser?.close(); server?.kill(); });
 
 const ready = async (page) => { await page.waitForSelector('.forge-label'); await page.waitForSelector('.splash', { state: 'detached' }); };

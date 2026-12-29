@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const out = join(root, 'tests', '.out', 'devtools.mjs');
-await build({ stdin: { contents: "export * from './lib/preview/devtools'; export * from './lib/preview/logs'", resolveDir: root, loader: 'ts' }, bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'error' });
+await build({ stdin: { contents: "export * from './lib/preview/devtools'; export * from './lib/preview/logs'; export { pfNames } from './lib/preview/frame'", resolveDir: root, loader: 'ts' }, bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'error' });
 const D = await import(out);
 const wait = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const src = (f) => (0, eval)('(' + f.toString() + ')');
@@ -37,6 +37,12 @@ test('errors keep their stack, cause and place', () => {
   const p = page(), e = new TypeError('bad', { cause: new Error('why') }); e.stack = 'TypeError: bad\n    at f (pf:src/a.js:3:7)'; p.c.error('oops', e);
   const [l] = p.logs(); assert.deepEqual(l.loc, { file: 'src/a.js', line: 3, col: 7 }); assert.match(l.text, /^oops TypeError: bad\n[\s\S]*\(src\/a\.js:3:7\)[\s\S]*\ncause: Error: why/); assert.equal(l.level, 'error');
   p.con.error('boom', { file: 'b.js', line: 1, col: 2 }); const last = p.logs().at(-1); assert.ok(last.uncaught); assert.equal(last.loc.file, 'b.js');
+});
+
+test('stacks of Firefox and Safari: a script is known by its blob address', () => {
+  globalThis.window = { __pfReverse: { 'blob:null/a1': '@c/js/app.js', 'blob:null/b2': '@inline/1.js', 'blob:null/c3': '@rt/boot.js' } }; const names = src(D.pfNames)(); delete globalThis.window;
+  assert.equal(names('P@blob:null/c3:1:85\nglobal code@blob:null/a1:2:2\n@blob:null/b2:10:4'), 'P@blob:null/c3:1:85\nglobal code@pf:js/app.js:2:2\n@pf:@inline/1.js:10:4');
+  assert.equal(names('blob:null/a1'), 'pf:js/app.js'); assert.equal(names('blob:null/zz'), 'blob:null/zz'); assert.equal(names(undefined), ''); assert.equal(names('    at f (pf:js/app.js:3:7)'), '    at f (pf:js/app.js:3:7)');
 });
 
 test('groups, count, time, assert, table, trace, clear', () => {

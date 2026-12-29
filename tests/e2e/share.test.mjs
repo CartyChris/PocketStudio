@@ -9,6 +9,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
+import { onFail } from '../onfail.mjs';
 const { chromium } = await import('playwright');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PORT = 3266, URL0 = 'http://localhost:' + PORT;
@@ -20,6 +21,7 @@ before(async () => {
   for (let i = 0; i < 60; i++) { try { if ((await fetch(URL0)).ok) break; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 500)); }
   browser = await chromium.launch();
 });
+onFail(() => browser, 'share');
 after(async () => { await browser?.close(); server?.kill(); });
 const LAPTOP = { width: 1366, height: 768 }, PHONE = { width: 390, height: 844 };
 async function open(viewport, { url = URL0, prefs = { aiAgent: false } } = {}) {

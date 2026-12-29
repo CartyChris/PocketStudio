@@ -74,7 +74,7 @@ export class PreviewHost {
     this.firstError = false;
     this.ev.onStatus('Building…');
     let r: AssembleResult;
-    try { r = await assemble({ ...input, mode: 'preview', kv: this.kv }); }
+    try { r = await assemble({ ...input, mode: 'preview', kv: this.kv, apart: /Firefox|AppleWebKit/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent) }); }
     catch (e) { this.log('error', 'The preview could not be built: ' + ((e as Error).message || e), null); this.ev.onStatus('Build failed'); return null; }
     if (id !== this.runId) return null;                     // a newer run started
     this.result = r;

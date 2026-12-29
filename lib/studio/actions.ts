@@ -9,6 +9,7 @@ import { keepProjects } from '../core/browser';
 import { applyTheme, themeById } from '../core/themes';
 import { detectTarget } from '../preview/runtimes';
 import { addLogs, type LogEntry } from '../preview/logs';
+import { forgetThumbs } from '../preview/thumbs';
 import { loadCore } from '../wasm/patch';
 import { finishOAuth } from '../ai/openrouter';
 import { houseInfo, modelsFor, liveDefault } from '../ai/client';
@@ -267,7 +268,7 @@ export async function emptyTrash(only?: string): Promise<void> {
 export async function deleteEverything(): Promise<void> {
   if (!(await confirm('Delete everything?', 'All projects, files and history in this browser will be removed, Recently deleted too. This cannot be undone.', 'Delete everything', true, true))) return;
   try { await Store.clearAll(); } catch (e) { toast('Could not delete: ' + explain(e), 'bad'); return; }
-  forgetProjects(); set(CLOSED); await refreshList(); toast('All local data deleted.');
+  forgetProjects(); await forgetThumbs(); set(CLOSED); await refreshList(); toast('All local data deleted.');
 }
 
 /* ----- saving ----- */

@@ -140,5 +140,8 @@ test('in a project: page scripts, modules and workers are guarded; your files, e
   assert.match(t('@w/w.js'), /^const __pfN=.*__pfL\("w\.js:1"\)/); assert.match(t('@w/sub/mod.js'), /from "__PFURL__\(@w\/dep\.js\)"/); assert.match(t('@w/dep.js'), /__pfL\("dep\.js:1"\)/);
   assert.match(t('@rt/boot.js'), /^const __pfN=/); assert.ok(!/__pf[NL]/.test(t('a.js') + t('w.js')), 'the files the page can read are untouched');
   const col = t('@c/a.js').split('\n')[0].indexOf('break') + 1; assert.deepEqual(asm.mapLocation(r, 'a.js', 1, col), { file: 'a.js', line: 1, col: 10 });
+  const own = await make({ 'index.html': '<body>\n<script defer id="s" async="">\nlet z = 0; while (z < 3) z++;\n</script><script type="module" async>\nlet q;\n</script>' }, { apart: true });
+  assert.match(own.html, /<script id="s" src="__PFURL__\(@inline\/1\.js\)">\n\n<\/script><script type="module" async src="__PFURL__\(@inline\/2\.js\)">/); assert.match(own.files['@inline/1.js'].text, /^\nlet z = 0; while \(z < 3\).*__pfL\("index\.html:3"\)/);
+  assert.deepEqual(asm.mapLocation(own, '@inline/1.js', 2, 1), { file: 'index.html', line: 3, col: 1 }); assert.deepEqual(asm.mapLocation(own, '@inline/2.js', 2, 1), { file: 'index.html', line: 5, col: 1 });
   const off = await make(files, { guard: false }), exp = await make(files, { mode: 'export' }); for (const x of [off, exp]) assert.ok(!/__pf[NL]\b/.test(JSON.stringify(x.files) + x.html));
 });

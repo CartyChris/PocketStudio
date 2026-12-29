@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { onFail } from '../onfail.mjs';
 const { chromium } = await import('playwright');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..'), out = join(root, 'tests', '.out');
 const PORT = 3269, URL0 = 'http://localhost:' + PORT;
@@ -16,6 +17,7 @@ before(async () => {
   for (let i = 0; i < 60; i++) { try { if ((await fetch(URL0)).ok) break; } catch { /* starting */ } await new Promise((r) => setTimeout(r, 500)); }
   browser = await chromium.launch();
 });
+onFail(() => browser, 'templates-new');
 after(async () => { await browser?.close(); server?.kill(); });
 const SIZES = [['phone', { width: 390, height: 844 }], ['laptop', { width: 1366, height: 768 }]];
 
@@ -27,6 +29,7 @@ async function open(name, viewport, ready) {
   page.on('request', (r) => { const u = new URL(r.url()); if (/^https?:$/.test(u.protocol) && u.origin !== URL0 && u.hostname !== 'pocketforge.invalid') outside.push(r.url()); });
   await page.goto(URL0); await page.waitForSelector('.forge-label'); await page.click('.tpl:has-text("' + name + '")');
   const f = page.frameLocator('.pane-preview iframe.frame'); await f.locator(ready).first().waitFor({ timeout: 30000 });
+  if (/slides|text/.test(ready)) await until('the script of the page', () => f.locator('body').evaluate(() => !!window.__game));      // its text box is there before that
   return { page, f, errors, outside, ctx, phone, game: (key) => f.locator('body').evaluate((_, k) => window.__game[k], key) };
 }
 const until = async (what, fn, ms = 30000) => { const t = Date.now(); let v; while (Date.now() - t < ms) { v = await fn(); if (v) return v; await new Promise((r) => setTimeout(r, 100)); } assert.fail(what + ' did not happen, last seen: ' + v); };

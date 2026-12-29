@@ -18,7 +18,7 @@ import { ENTRY, isBin, mimeOf, extOf, resolveRef, dirOf, type FileMap } from '..
 import { compileModule, needsCompile } from './compile';
 import { GUARD_JS, applyEdits, guardable, loopEdits, unshift, type Edit, type Shift } from './loopguard';
 import { SourceMap } from './sourcemap';
-import { BRIDGE_MARK, pfAssets, pfBridge } from './frame';
+import { BRIDGE_MARK, pfAssets, pfBridge, pfNames } from './frame';
 import { pfIdb, pfStandins } from './shims';
 import { LOCAL_REACT, localReact, onlyLocalReact } from './npm-local';
 import { PROBE_JS } from './probe';
@@ -38,6 +38,7 @@ export interface AssembleInput {
   decompress?: (bytes: Uint8Array, kind: 'br' | 'gz') => Promise<Uint8Array>;
   patchPath?: string;
   /** Endless-loop guard in project scripts (preview only). On unless false. */ guard?: boolean;
+  /** Firefox and Safari count the lines of a script inside a page their own way, and Safari hides its errors: there each one becomes a file of its own. */ apart?: boolean;
   emuHtml?: string;                      // emulator host page from lib/emu/page.ts
 }
 export interface AssembleResult {
@@ -108,6 +109,7 @@ export class Assembler {
   /** The text of every project stylesheet the page uses, so that an edit can be swapped in (cssUpdate). */
   sheets: Record<string, string> = {};
   private guard: boolean;
+  private apart = false;
   private building = new Set<string>();
   private noted = new Set<string>();
   private deps: Record<string, string> = {};
@@ -346,6 +348,12 @@ export class Assembler {
         const vname = '@inline/' + (++this.inlineN) + '.js';
         this.virtual[vname] = { file: page, lineOffset: lineAt - 1, map: null };
         const code = isModule || this.guard || /\b(import|Worker)\s*\(/.test(body) ? await this.rewrite(body, page, isModule, vname, (l) => page + ':' + (lineAt - 1 + l)) : body;
+        if (this.apart) {
+          this.out[vname] = { text: code + '\n//# sourceURL=pf:' + vname, type: 'text/javascript' };
+          // On a script inside the page, async and defer mean nothing (except for modules); on a file they would change the order.
+          const own = isModule ? attrs : attrs.replace(/\s(async|defer)(\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?(?=\s|$)/gi, '');
+          return '<script' + own + ' src="' + ph(vname) + '">' + body.replace(/[^\n]/g, '') + '<\/script>';
+        }
         return '<script' + attrs + '>' + code.replace(/<\/script/gi, '<\\/script') + '\n//# sourceURL=pf:' + vname + '\n<\/script>';
       })() });
     }
@@ -410,6 +418,7 @@ export class Assembler {
     const files = this.input.files;
     const target = this.input.target || detectTarget(files, this.input.page);
     if (target.kind !== 'web' && target.kind !== 'app') this.guard = false;      // emulators and Python bring their own long loops
+    else this.apart = !!this.input.apart && this.input.mode === 'preview';
     this.target = target;
     // 1. Every project file, once.
     for (const p of Object.keys(files)) {
@@ -457,8 +466,8 @@ export class Assembler {
     const boot = '(function(){var pf=window.__pf||{};var cfg=pf.cfg||{};(' + pfAssets.toString() + ')(cfg,pf.urls||{});' +
       (this.input.mode === 'preview' ? 'var post=function(m){try{m.__pf="' + BRIDGE_MARK + '";window.parent.postMessage(m,"*")}catch(e){}};var saved=(' + pfStandins.toString() + ')(cfg,window,post);' +
         (cfg.idb ? '(' + pfIdb.toString() + ')(window,saved,post);' : '') +
-        'var con=(' + pfConsole.toString() + ')(window,post,function(s){var m=/pf:([^\\s:()]+):(\\d+):(\\d+)/.exec(s);return m?{file:m[1],line:+m[2],col:+m[3]}:null});' +
-        'var tools=(' + pfTools.toString() + ')(window,cfg,post);(' + pfBridge.toString() + ')(cfg,con,tools);' + PROBE_JS : '') + '})();';
+        'var names=(' + pfNames.toString() + ')();var con=(' + pfConsole.toString() + ')(window,post,function(s){var m=/pf:([^\\s:()]+):(\\d+):(\\d+)/.exec(s);return m?{file:m[1],line:+m[2],col:+m[3]}:null},names);' +
+        'var tools=(' + pfTools.toString() + ')(window,cfg,post);(' + pfBridge.toString() + ')(cfg,con,tools,names);' + PROBE_JS : '') + '})();';
     this.out['@rt/boot.js'] = { text: (this.guard ? GUARD_JS : '') + boot, type: 'text/javascript' };
     const prefix = (this.input.mode === 'preview' ? '<base href="' + PREVIEW_ROOT + dirOf(page) + '">' : '') +
       '<script src="' + ph('@rt/boot.js') + '"><\/script>' +

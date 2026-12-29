@@ -3,8 +3,9 @@
    checked again in logs.ts, because the page's own code can send anything it likes. */
 
 /** Console. Values are sent as small trees (see LogNode in logs.ts), in batches, with a limit on how many a second. */
-export function pfConsole(w: any, post: (msg: any) => void, locOf: (stack: string) => any) {
+export function pfConsole(w: any, post: (msg: any) => void, locOf: (stack: string) => any, names?: (text: any) => string) {
   'use strict';
+  var named = names || String;
   var PER_SECOND = 400, queue: any[] = [], timer: any = 0, lastFlush = 0, second = 0, calls = 0, dropped = 0, depth = 0, last = '';
   var timers: Record<string, number> = Object.create(null), counts: Record<string, number> = Object.create(null), con = w.console;
   function now() { return w.performance.now(); }
@@ -36,7 +37,7 @@ export function pfConsole(w: any, post: (msg: any) => void, locOf: (stack: strin
     try {
       if (path.indexOf(v) >= 0) return { t: 'c', v: '(the same ' + cls(v) + ' again)' };
       if (v instanceof Error || Object.prototype.toString.call(v) === '[object Error]') {
-        var head = v.name + ': ' + v.message, st = String(v.stack || ''), err: any = { t: 'e', v: (st.indexOf(v.message) >= 0 ? st : head + (st ? '\n' + st : '')).slice(0, 4000) };
+        var head = v.name + ': ' + v.message, st = named(v.stack || ''), err: any = { t: 'e', v: (st.indexOf(v.message) >= 0 ? st : head + (st ? '\n' + st : '')).slice(0, 4000) };
         if (v.cause !== undefined && deep > 0) err.e = [['cause', node(v.cause, deep - 1, left, path.concat([v]))]];
         return err;
       }
@@ -81,8 +82,8 @@ export function pfConsole(w: any, post: (msg: any) => void, locOf: (stack: strin
   /** @param own calls between this function and the page's own code are found by their "pf:" names, so none need counting */
   function emit(level: string, args: ArrayLike<any>, more?: any) {
     var e: any = { l: level, p: parts(args), g: depth }, loc: any = null, i;
-    for (i = 0; i < args.length && !loc; i++) if (args[i] instanceof Error) loc = locOf(String(args[i].stack || ''));
-    if (!loc && level !== 'result') loc = locOf(String(new Error().stack || ''));
+    for (i = 0; i < args.length && !loc; i++) if (args[i] instanceof Error) loc = locOf(named(args[i].stack || ''));
+    if (!loc && level !== 'result') loc = locOf(named(new Error().stack || ''));
     if (loc) e.at = [loc.file, loc.line, loc.col];
     if (more) Object.keys(more).forEach(function (k) { e[k] = more[k]; });
     add(e);
@@ -106,7 +107,7 @@ export function pfConsole(w: any, post: (msg: any) => void, locOf: (stack: strin
   function label(a: any) { return a[0] === undefined ? 'default' : String(a[0]).slice(0, 100); }
   function rest(a: any, from: number) { return Array.prototype.slice.call(a, from); }
   wrap('dir', function (a) { emit('log', [a[0]]); }); wrap('dirxml', function (a) { emit('log', a); });
-  wrap('trace', function (a) { var st = String(new Error().stack || '').split('\n').map(function (l) { var m = /(?:at (\S+) \(|^(\S*?)@)?pf:([^\s()]+:\d+):\d+/.exec(l); return m ? '  ' + (m[1] || m[2] || '(page)') + ' ' + m[3] : ''; }).filter(Boolean).slice(0, 12); emit('log', (a.length ? rest(a, 0) : ['Trace']).concat(st.length ? ['\n' + st.join('\n')] : [])); });
+  wrap('trace', function (a) { var st = named(new Error().stack || '').split('\n').map(function (l) { var m = /(?:at (\S+) \(|^(\S*?)@)?pf:([^\s()]+:\d+):\d+/.exec(l); return m ? '  ' + (m[1] || m[2] || '(page)') + ' ' + m[3] : ''; }).filter(Boolean).slice(0, 12); emit('log', (a.length ? rest(a, 0) : ['Trace']).concat(st.length ? ['\n' + st.join('\n')] : [])); });
   wrap('assert', function (a) { if (!a[0]) emit('error', ['Assertion failed' + (a.length > 1 ? ':' : '')].concat(rest(a, 1))); });
   wrap('table', function (a) { if (a[0] && typeof a[0] === 'object') emit('log', [], { k: 'table', tb: table(a[0], a[1]) }); else emit('log', a); });
   wrap('group', function (a) { emit('log', a.length ? a : ['Group'], { k: 'group' }); if (depth < 20) depth++; }, true);
@@ -161,7 +162,7 @@ export function pfTools(w: any, cfg: any, post: (msg: any) => void) {
   // Pictures, scripts, styles, fonts and media, as the browser reports them.
   try {
     new w.PerformanceObserver(function (l: any) { l.getEntries().forEach(function (r: any) {
-      if (r.initiatorType === 'fetch' || r.initiatorType === 'xmlhttprequest' || /^data:/.test(r.name) || /^@rt\//.test(reverse[r.name] || '')) return;
+      if (r.initiatorType === 'fetch' || r.initiatorType === 'xmlhttprequest' || /^data:/.test(r.name) || /^@(rt|inline)\//.test(reverse[r.name] || '')) return;
       var e: any = describe(r.name, 'GET'); if (/^blob:/.test(e.u)) return; e.via = String(r.initiatorType || 'other').slice(0, 12); e.s = r.responseStatus || -2; e.ms = r.duration; if (r.encodedBodySize || r.decodedBodySize) e.b = r.decodedBodySize || r.encodedBodySize; note(e);
     }); }).observe({ type: 'resource', buffered: true });
   } catch (e) { /* not in this browser */ }

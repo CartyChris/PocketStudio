@@ -169,26 +169,33 @@ export function pfAssets(cfg: any, urls: Record<string, string>) {
   // srcset and CSS set from scripts are the documented gaps.
 }
 
+/** Chrome names a script by its sourceURL ("pf:js/app.js") in errors and stacks; Safari, and Firefox in error events, by its
+    blob: address. This gives such text the names, so one way of reading them works everywhere. Our own runtime keeps its address. */
+export function pfNames(): (text: any) => string {
+  var reverse: Record<string, string> = (window as any).__pfReverse || {};
+  return function (text: any) { return String(text || '').replace(/blob:[^\s()]+?(?=:\d+:\d|$)/g, function (u: string) { var p = reverse[u]; return p && p.indexOf('@rt/') !== 0 ? 'pf:' + p.replace(/^@[cmw]\//, '') : u; }); };
+}
+
 /* Preview-only: error capture with file:line, link navigation between pages,
    element picker. Storage and history: shims.ts. Console: devtools.ts. */
-export function pfBridge(cfg: any, con: any, tools: any) {
+export function pfBridge(cfg: any, con: any, tools: any, names: (text: any) => string) {
   'use strict';
   var MARK = 'pf-bridge-v3';
   var parentWin = window.parent, page = cfg.page || 'index.html';
   var reverse: Record<string, string> = (window as any).__pfReverse || {};
   function post(msg: any) { try { msg.__pf = MARK; parentWin.postMessage(msg, '*'); } catch (e) { /* closed */ } }
   function fileOf(filename: string): string | null {
-    if (!filename) return null;
+    filename = names(filename); if (!filename) return null;
     if (filename.indexOf('pf:') === 0) return filename.slice(3);
     if (reverse[filename]) return reverse[filename];
     if (/^about:srcdoc/.test(filename)) return page;
     return null;
   }
   function locOf(filename: string, line: number, col: number, stack?: string) {
-    var f = fileOf(filename), m, re = /pf:([^\s:()]+):(\d+):(\d+)/g;
+    stack = names(stack); var f = fileOf(filename), m, re = /pf:([^\s:()]+):(\d+):(\d+)/g;
     if (f && f.indexOf('@rt/') !== 0 && line > 0) return { file: f, line: line | 0, col: col | 0 };
     // Thrown by our own runtime (the endless-loop guard): the first place in the user's code is further down the stack.
-    while (stack && (m = re.exec(String(stack)))) if (m[1].indexOf('@rt/') !== 0) return { file: m[1], line: +m[2], col: +m[3] };
+    while (stack && (m = re.exec(stack))) if (m[1].indexOf('@rt/') !== 0) return { file: m[1], line: +m[2], col: +m[3] };
     return null;
   }
   window.addEventListener('error', function (ev: any) {
