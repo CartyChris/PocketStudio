@@ -48,6 +48,7 @@ function commands(query: string): Cmd[] {
   out.push({ id: 'port-html', group: 'Create', label: 'Game to HTML file', keywords: 'port rom export single file emulator offline convert', icon: 'download', run: () => set({ sheet: 'port' }) });
   out.push({ id: 'soundlab', group: 'Create', label: 'Sound Lab', keywords: 'sound effects sfx audio wav retro chiptune coin laser jump', icon: 'music', run: () => set({ sheet: 'soundlab' }) });
   out.push({ id: 'pixel', group: 'Create', label: 'Pixel Studio', keywords: 'sprite pixel art draw paint animation png image', icon: 'grid', run: () => set({ sheet: 'pixel' }) });
+  out.push({ id: 'level', group: 'Create', label: 'Level Studio', keywords: 'level map tile tilemap editor platformer world design', icon: 'image', run: () => set({ sheet: 'level', level: '' }) });
   out.push({ id: 'engines', group: 'Create', label: 'Game engines: Unity, Godot, WebAssembly', keywords: 'unity godot bevy macroquad wasm wasi pck data pack game build web export swift react native', icon: 'rom', run: () => set({ sheet: 'engine' }) });
   out.push({ id: 'ai-model', group: 'AI', label: 'Choose AI model', keywords: 'llm provider switch', icon: 'spark', run: () => { setView('ai'); set({ sheet: 'models' }); } });
   out.push({ id: 'ai-providers', group: 'AI', label: 'AI providers and keys', keywords: 'openrouter gemini groq key connect free', icon: 'key', run: () => { setView('ai'); set({ sheet: 'providers' }); } });

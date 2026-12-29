@@ -1,0 +1,28 @@
+[hidden] { display: none !important; }
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #0b1020; color: #eef2ff; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.game { height: 100%; display: flex; flex-direction: column; max-width: 1100px; margin: 0 auto; padding: 10px; gap: 10px; }
+.hud { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.hud .k { color: #b3bfdc; font-size: 13px; }
+.hud strong { font-size: 18px; }
+.pill-btn { min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid #44527c; background: #19213d; color: #eef2ff; font: inherit; font-weight: 600; cursor: pointer; }
+#mute { margin-left: auto; }
+.stage { position: relative; flex: 1; min-height: 0; border-radius: 14px; overflow: hidden; background: #19213d; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated; touch-action: none; user-select: none; -webkit-user-select: none; }
+.sign { position: absolute; left: 12px; right: 12px; top: 12px; width: fit-content; max-width: 420px; margin: 0 auto; padding: 8px 14px; border-radius: 12px; background: rgba(11, 16, 32, .92); border: 1px solid #44527c; text-align: center; overflow-wrap: anywhere; }
+.overlay { position: absolute; inset: 0; margin: auto; width: min(340px, 92%); height: fit-content; max-height: 100%; overflow: auto; text-align: center; background: rgba(11, 16, 32, .94); border: 1px solid #44527c; border-radius: 18px; padding: 20px 16px; }
+.overlay h1 { font-size: 1.5rem; line-height: 1.2; margin: 0 0 8px; overflow-wrap: anywhere; }
+.overlay p { color: #d6def5; margin: 0 0 14px; }
+.overlay .hint { font-size: 13px; color: #b3bfdc; margin: 12px 0 0; }
+.big { min-height: 52px; padding: 0 30px; border-radius: 14px; border: 0; background: #ffd84d; color: #221a00; font: inherit; font-weight: 800; font-size: 17px; cursor: pointer; }
+.big:disabled { background: #44527c; color: #eef2ff; cursor: default; }
+.pad { display: flex; gap: 8px; flex: none; }
+.pad-btn { flex: 1 1 0; min-width: 0; min-height: 64px; padding: 0; border-radius: 16px; border: 1px solid #44527c; background: #19213d; color: #eef2ff; font: 700 18px system-ui, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.pad-btn.on { background: #34437a; border-color: #a9b8ee; }
+.pad-btn.jump { flex: 1.7 1 0; background: #1c4a2c; border-color: #6fcf7f; }
+.pad-btn.jump.on { background: #2b7a45; }
+button:focus-visible { outline: 3px solid #ffd84d; outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .pad { display: none; } }
+@media (max-height: 460px) { .pad-btn { min-height: 48px; } .overlay { padding: 10px; } .overlay .hint { display: none; } }

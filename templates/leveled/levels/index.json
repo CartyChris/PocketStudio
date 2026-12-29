@@ -1,0 +1,4 @@
+{
+  "title": "Level pack platformer",
+  "levels": ["levels/one.level.json", "levels/two.level.json", "levels/three.level.json"]
+}
