@@ -61,19 +61,20 @@ await safe('classic multi-file site', async () => {
   check('fetch() of a project JSON file', (await f.textContent('#out')) === 'n=7');
   check('<img> resolves to the stored Blob', (await f.$eval('#logo', (i) => i.naturalWidth)) === 24);
   check('CSS @import inlined and url() resolved', (await f.evaluate(() => [getComputedStyle(document.body).color, getComputedStyle(document.body).backgroundImage].join('|'))).startsWith('rgb(1, 2, 3)|url("blob:'));
-  const L = await logs();
+  // The frame sends its messages in batches, so they may arrive a moment after the page is ready.
+  const L = (await waitFor(async () => { const l = await logs(); return l.some((x) => x.loc === 'app.js:3') && l.some((x) => x.loc === 'index.html:12') && l; })) || await logs();
   check('external script error -> app.js:3', L.some((l) => l.loc === 'app.js:3'), JSON.stringify(L.filter((l) => l.level === 'error')));
   check('inline script error -> index.html:12 (page lines preserved)', L.some((l) => l.loc === 'index.html:12'));
   check('localStorage writes reach the studio', (await page.evaluate(() => window.H.kv())).k === 'v');
   await f.click('#sb'); await page.waitForTimeout(200);
-  check('unhandled form submit is held and noted', /form was submitted without preventDefault/.test(JSON.stringify(await logs())) && (await frame().$('#out')) !== null);
+  check('unhandled form submit is held and noted', !!(await waitFor(async () => /form was submitted without preventDefault/.test(JSON.stringify(await logs())))) && (await frame().$('#out')) !== null);
   await frame().click('#ab'); await page.waitForTimeout(150);
   check('link to a project page reports navigation', (await page.evaluate(() => window.H.nav())).includes('about.html'));
   await frame().click('#ex'); await page.waitForTimeout(150);
-  check('external link is blocked with a note', /Blocked a link to https:\/\/example\.com/.test(JSON.stringify(await logs())));
+  check('external link is blocked with a note', !!(await waitFor(async () => /Blocked a link to https:\/\/example\.com/.test(JSON.stringify(await logs())))));
   await page.evaluate(() => window.H.eval('6*7'));
   await page.waitForTimeout(150);
-  check('console REPL evaluates inside the sandbox', (await logs()).some((l) => l.level === 'result' && l.text === '42'));
+  check('console REPL evaluates inside the sandbox', !!(await waitFor(async () => (await logs()).some((l) => l.level === 'result' && l.text === '42'))));
   await page.evaluate(() => window.postMessage({ __pf: 'pf-bridge-v3', type: 'error', text: 'FORGED', file: 'app.js', line: 1 }, '*'));
   await page.waitForTimeout(100);
   check('messages forged by the studio window are ignored', !JSON.stringify(await logs()).includes('FORGED'));

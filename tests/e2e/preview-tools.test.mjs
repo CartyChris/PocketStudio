@@ -58,7 +58,7 @@ for (const [name, viewport] of [['phone', PHONE], ['laptop', LAPTOP]]) test('con
   const con = page.locator('.console'), row = (t) => con.locator('.log', { hasText: t });
   await row('no more lives').first().waitFor();
   assert.equal(await row('low on time').locator('.log-n').textContent().then((t) => t.replace(/\D/g, '')), '4', 'repeated lines are joined');
-  assert.match(await row('plain words').locator('.loc').innerText(), /^index\.html:2$/);
+  assert.match(await row('plain words').locator('.loc').textContent(), /^index\.html:2$/);
   await row('hero').locator('.cv-btn').first().click(); await con.locator('.cv-kids .cv-btn', { hasText: 'hero' }).click(); await con.locator('.cv-kids', { hasText: 'Mo' }).first().waitFor();
   await con.locator('.is-group .cv-btn').click(); await row('inside the group').waitFor({ state: 'detached' });
   await con.getByRole('button', { name: /^Errors/ }).click(); await row('plain words').waitFor({ state: 'detached' }); assert.ok(await row('no more lives').count());
