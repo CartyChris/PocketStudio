@@ -204,7 +204,7 @@ function Lab() {
     if (!p) { toast('Open or make a project first, or download the tune file below.', 'bad'); setPanel('files'); return; }
     let path = d.project === p.id ? d.path : '';
     if (!path) { const base = 'music/' + safeName(d.t.title, 'tune'); let i = 1; path = base + '.tune.json'; while (p.files[path] !== undefined) path = base + '-' + ++i + '.tune.json'; }
-    else if (!backedUp.has(p.id + path)) { backedUp.add(p.id + path); await checkpoint('Before saving ' + path); }
+    else if (!backedUp.has(p.id + path) || (p.files[path] !== undefined && (!saved || p.files[path] !== saveTune(saved)))) {      // the AI, History or another tab wrote it since backedUp.add(p.id + path); await checkpoint('Before saving ' + path); }
     replaceFiles({ ...get().project!.files, [path]: saveTune(d.t) }); saved = d.t;
     if (d.path !== path || d.project !== p.id) { session().set({ ...d, path, project: p.id }, true); }
     show(); await flushSave(); toast('Saved ' + path, 'ok');
