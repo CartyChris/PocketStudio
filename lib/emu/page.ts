@@ -1,10 +1,11 @@
 /* The page that hosts EmulatorJS inside the sandboxed preview. Project files are
    referenced as __PFURL__(path) and become blob: URLs in the frame. Saves go back
    to the studio over postMessage, so they live in the project (saves/ folder). */
+import { fileMark } from '../core/paths';
 import type { PageOpts } from './prepare';
 
 const STYLE = '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:dark}html,body{margin:0;height:100%;background:#000;color:#e7eaf3;font:15px/1.5 system-ui,sans-serif}#game{width:100%;height:100%}</style>';
-const url = (p?: string) => (p ? '__PFURL__(' + p + ')' : undefined);
+const url = (p?: string) => (p ? fileMark(p) : undefined);
 
 function boot(o: { core: string; saveKey: string; state?: string; srm?: string; threads: boolean; stored?: boolean }) {
   var w: any = window, MARK = 'pf-bridge-v3', last: Uint8Array | null = null;
