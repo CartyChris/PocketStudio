@@ -4,6 +4,7 @@ import { BackupCard } from './BackupCard';
 import { TrashRow } from './Safekeeping';
 import { useEffect, useState } from 'react';
 import { engineName } from '@/lib/wasm/patch';
+import { SettingsJump } from './SettingsJump';
 import { Icon } from './icons';
 import { Seg, Switch } from './ui';
 import { set, useS } from '@/lib/studio/state';
@@ -46,7 +47,7 @@ export function SettingsPane() {
   }, [visible, ready.join()]);
   return (
     <section className="pane pane-settings" aria-label="Settings">
-      <div className="scroll"><div className="settings">
+      <div className="scroll"><SettingsJump /><div className="settings">
         <h2 className="h2">Look</h2>
         <div className="themes" role="radiogroup" aria-label="Theme">
           {THEMES.map((raw) => themeById(raw.id)).map((t) => (
@@ -80,6 +81,8 @@ export function SettingsPane() {
         <Switch checked={p.edBrackets} onChange={(v) => setPrefs({ edBrackets: v })} label="Close brackets and quotes" />
         <Switch checked={p.edLint} onChange={(v) => setPrefs({ edLint: v })} label="Show problems while typing" />
         <Switch checked={p.edMinimap} onChange={(v) => setPrefs({ edMinimap: v })} label="Minimap (Monaco)" />
+
+        <button type="button" className="btn small keys-link" onClick={() => set({ sheet: 'shortcuts' })}>Keyboard shortcuts</button>
 
         <h2 className="h2">Preview and AI</h2>
         <Switch checked={p.autoRun} onChange={(v) => setPrefs({ autoRun: v })} label="Run on every edit" />

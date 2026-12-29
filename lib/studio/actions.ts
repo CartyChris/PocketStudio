@@ -15,6 +15,7 @@ import { providerById, type ProviderId } from '../ai/providers';
 import { TEMPLATES, type TemplateDef } from '../templates/bundle.generated';
 import { addFiles, download, fetchRepo, readZip, repoFolder, zipProject, type Incoming } from '../import/archive';
 import { bus, get, set, type DialogReq, type Meta, type View } from './state';
+import { forgetProjects } from './workspace';
 
 /* ----- toasts and dialogs ----- */
 let toastId = 0;
@@ -249,7 +250,7 @@ export async function emptyTrash(only?: string): Promise<void> {
 export async function deleteEverything(): Promise<void> {
   if (!(await confirm('Delete everything?', 'All projects, files and history in this browser will be removed, Recently deleted too. This cannot be undone.', 'Delete everything', true, true))) return;
   try { await Store.clearAll(); } catch (e) { toast('Could not delete: ' + explain(e), 'bad'); return; }
-  set(CLOSED); await refreshList(); toast('All local data deleted.');
+  forgetProjects(); set(CLOSED); await refreshList(); toast('All local data deleted.');
 }
 
 /* ----- saving ----- */
@@ -396,10 +397,7 @@ export async function renameFile(path: string): Promise<void> {
   if (!to) { toast('That file name is not allowed.', 'bad'); return; }
   if (to === path) return;
   if (p.files[to] !== undefined && !(await confirm('Replace ' + to + '?', 'A file with that name exists. You can bring it back from History.', 'Replace', true) && await secure('Before replacing ' + to))) return;
-  const next: FileMap = {};
-  for (const k of Object.keys(p.files)) if (k !== path) next[k] = p.files[k];
-  next[to] = p.files[path];
-  replaceFiles(next, to);
+  await (await import('./files')).applyMoves({ moves: [[path, to]], taken: [] });      // also offers to update references to it
 }
 export async function deleteFile(path: string): Promise<void> {
   const p = get().project; if (!p || p.files[path] === undefined) return;
@@ -492,11 +490,11 @@ export function pushLogs(list: LogEntry[]): void {
 export const pushLog = (e: LogEntry): void => pushLogs([e]);
 export function clearLogs(): void { set({ logs: [], errorsSinceRun: 0 }); }
 export function run(): void { flushSave(); bus.emit('run', { reason: 'user' }); }
-export function reveal(path: string, line: number, col: number, message?: string): void {
+export function reveal(path: string, line: number, col: number, message?: string, len = 0): void {
   const p = get().project;
   if (!p || typeof p.files[path] !== 'string') return;
   set({ view: 'code', file: path, rtErr: message ? { path, line, col, message } : get().rtErr });
-  bus.emit('reveal', { path, line, col });
+  bus.emit('reveal', { path, line, col, len });
 }
 export function recentErrors(): string[] {
   return get().logs.filter((l) => l.level === 'error').slice(-10).map((l) => (l.loc ? l.loc.file + ':' + l.loc.line + ' ' : '') + l.text.slice(0, 600));

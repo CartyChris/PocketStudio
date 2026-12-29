@@ -1,6 +1,6 @@
 'use client';
 import { ARTIFACT, asset } from '@/lib/core/env';
-import { useEffect } from 'react';
+import { useEffect, type CSSProperties } from 'react';
 import { Icon, type IconName } from './icons';
 import { DialogHost, Toasts } from './ui';
 import { ProjectsPane } from './ProjectsPane';
@@ -12,6 +12,7 @@ import { AIPane } from './AIPane';
 import { TerminalPane } from './TerminalPane';
 import { SettingsPane } from './SettingsPane';
 import { HistorySheet } from './HistorySheet';
+import { SearchSheet } from './SearchSheet';
 import { RomLab } from './RomLab';
 import SoundLab from './SoundLab';
 import TuneLab from './TuneLab';
@@ -19,11 +20,29 @@ import PixelStudio from './PixelStudio';
 import LevelStudio from './LevelStudio';
 import EngineLab from './EngineLab';
 import { MOD, Palette, togglePalette } from './Palette';
+import { PaneDividers, PaneToggles, useThree } from './PaneToggles';
+import { isWide, setSpace, showOnly, space, useSpace, useWide } from '@/lib/studio/workspace';
+import { find as findShortcut } from '@/lib/core/shortcuts';
+import { MAC, ShortcutsSheet } from './ShortcutsSheet';
+import { GoSheet } from './GoSheet';
+import { stepTab } from './EditorTabs';
+import { FILES_FROM, WIDE } from '@/lib/core/workspace';
 import { SaveBar, Safekeeping } from './Safekeeping';
-import { get, set, useS, type View } from '@/lib/studio/state';
+import { bus, get, set, useS, type View } from '@/lib/studio/state';
 import { flushSave, init, openFile, replaceFiles, run, setView, toast } from '@/lib/studio/actions';
 
 const NAV: [View, string, IconName][] = [['projects', 'Projects', 'projects'], ['code', 'Code', 'code'], ['preview', 'Preview', 'play'], ['ai', 'AI', 'spark'], ['terminal', 'Terminal', 'terminal']];
+
+/** Shows a view and puts the keyboard into it. */
+function goPane(view: View) {
+  setView(view); set({ sheet: null });
+  if ((view === 'code' || view === 'ai') && space().only[view] === 'preview') showOnly('both');
+  setTimeout(() => {
+    if (view === 'code') { bus.emit('editorCmd', { cmd: 'focus' }); return; }
+    const pane = document.querySelector('.pane-' + view), el = pane?.querySelector<HTMLElement>(view === 'preview' ? '.run' : view === 'terminal' ? '.xterm textarea, button, input' : 'textarea') || pane?.querySelector<HTMLElement>('button');
+    el?.focus({ preventScroll: true });
+  }, 60);
+}
 
 export default function Studio() {
   const boot = useS((s) => s.boot);
@@ -34,6 +53,9 @@ export default function Studio() {
   const aiBusy = useS((s) => s.ai.busy);
   const errors = useS((s) => s.errorsSinceRun);
   const proposal = useS((s) => !!s.ai.proposal);
+  const split = useSpace((w) => w.split), third = useSpace((w) => w.third), files = useSpace((w) => w.files), only = useSpace((w) => w.only);
+  const wide = useWide(WIDE), room = useWide(FILES_FROM), paired = view === 'code' || view === 'ai', three = useThree() && paired;
+  const alone = wide && paired && !three && only[view] !== 'both' ? only[view] : undefined;
 
   useEffect(() => {
     init().catch((e) => { console.error(e); set({ boot: 'ready' }); });
@@ -45,13 +67,32 @@ export default function Studio() {
       }
     };
     addEventListener('keydown', pal, true);
+    // The other shortcuts (lib/core/shortcuts.ts) also come before the editor. A lab that covers the screen has keys of its own, and so has a terminal.
+    const keys = (e: KeyboardEvent) => {
+      const s = get(), at = e.target instanceof Element ? e.target : null; if (s.dialog || e.defaultPrevented || !['', 'files', 'search', 'goto', 'symbols', 'shortcuts'].includes(s.sheet || '')) return;
+      const id = findShortcut(e, MAC)?.id; if (!id || ['palette', 'run', 'save', 'ask'].includes(id)) return;                          // those are handled above and below
+      if (id === 'shortcuts' ? !!at?.closest('input, textarea, select, [contenteditable], .monaco-editor, .cm-editor, .xterm') : !!at?.closest('.xterm') && !id.startsWith('view-')) return;
+      const text = !!s.file && typeof s.project?.files[s.file] === 'string', code = s.view === 'code' || s.view === 'ai';
+      if (id.startsWith('view-')) goPane(id.slice(5) as View);
+      else if (id === 'shortcuts') set({ sheet: s.sheet === 'shortcuts' ? null : 'shortcuts' });
+      else if (!s.project) return;
+      else if (id === 'files') set({ view: s.view === 'preview' ? 'code' : s.view, sheet: 'files' });
+      else if (id === 'search') set({ sheet: 'search' });
+      else if (id === 'console') { if (!code) set({ view: 'preview' }); else if (space().only[s.view as 'code' | 'ai'] === 'main' || !isWide(WIDE)) { if (isWide(WIDE)) showOnly('both'); else set({ view: 'preview' }); } set({ consoleOpen: !s.consoleOpen }); }
+      else if (id === 'columns') { if (!isWide(FILES_FROM)) set({ sheet: 'files' }); else setSpace({ files: !space().files }); }
+      else if (id === 'tab-next' || id === 'tab-prev') stepTab(id === 'tab-next' ? 1 : -1);
+      else if ((id === 'line' || id === 'symbol') && text && s.view === 'code') set({ sheet: id === 'line' ? 'goto' : 'symbols' });
+      else return;
+      e.preventDefault(); e.stopPropagation();
+    };
+    addEventListener('keydown', keys, true);
     const k = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
       if (!mod || get().dialog) return;
       const key = e.key.toLowerCase();
       if (key === 'enter') { e.preventDefault(); run(); }
       else if (key === 's') { e.preventDefault(); flushSave(); }
-      else if (key === 'i' && !e.shiftKey) { e.preventDefault(); setView('ai'); setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(), 30); }
+      else if (key === 'i' && !e.shiftKey) { e.preventDefault(); setView('ai'); if (space().only.ai === 'preview') showOnly('both'); setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(), 30); }
       else if (key === 'p' && get().project) { e.preventDefault(); set({ view: get().view === 'preview' ? 'code' : get().view, sheet: 'files' }); }
     };
     addEventListener('keydown', k);
@@ -80,11 +121,11 @@ export default function Studio() {
       });
       navigator.serviceWorker.register('/sw.js?v=' + (process.env.NEXT_PUBLIC_BUILD || 'dev')).catch(() => {});
     }
-    return () => { removeEventListener('keydown', k); removeEventListener('keydown', pal, true); vv?.removeEventListener('resize', onVV); };
+    return () => { removeEventListener('keydown', k); removeEventListener('keydown', pal, true); removeEventListener('keydown', keys, true); vv?.removeEventListener('resize', onVV); };
   }, []);
 
   return (
-    <div className="app" data-view={view}>
+    <div className="app" data-view={view} data-only={alone} data-three={three ? '' : undefined} data-files={room && files ? '' : undefined}>
       <h1 className="sr-only">PocketStudio</h1>
       <header className={'top' + (unsafe ? ' has-savebar' : '')}>
         <button type="button" className="brand" onClick={() => setView('projects')} aria-label="PocketStudio projects">
@@ -95,6 +136,7 @@ export default function Studio() {
           </span>
         </button>
         <div className="grow" />
+        <PaneToggles />
         <button type="button" className="ibtn" aria-label={'Search and commands (' + MOD + 'K)'} title={'Search and commands (' + MOD + 'K)'} onClick={() => togglePalette()}><Icon name="search" /></button>
         {name ? <button type="button" className="btn primary run top-run" onClick={() => { run(); if (innerWidth < 1000 && get().view !== 'preview') setView('preview'); }}><Icon name="play" size={16} />Run</button> : null}
         <button type="button" className={'ibtn' + (view === 'settings' ? ' on' : '')} aria-label="Settings" title="Settings" onClick={() => setView(view === 'settings' ? (get().project ? 'code' : 'projects') : 'settings')}><Icon name="settings" /></button>
@@ -112,15 +154,19 @@ export default function Studio() {
         ))}
         <button type="button" className={'nav-btn rail-only' + (view === 'settings' ? ' on' : '')} onClick={() => setView('settings')}><span className="nav-ico"><Icon name="settings" size={22} /></span><span className="nav-label">Settings</span></button>
       </nav>
-      <main className="panes">
+      <main className="panes" style={{ '--split': split[three || view !== 'ai' ? 'code' : 'ai'] + '%', '--third': third + '%' } as CSSProperties}>
         <ProjectsPane />
         <CodePane />
+        <PaneDividers />
         <PreviewPane />
         <AIPane />
         <TerminalPane />
         <SettingsPane />
       </main>
       <HistorySheet />
+      <SearchSheet />
+      <GoSheet />
+      <ShortcutsSheet />
       <RomLab />
       <SoundLab />
       <TuneLab />

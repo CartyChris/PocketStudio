@@ -15,8 +15,10 @@ import { markdown } from '@codemirror/lang-markdown';
 import { python } from '@codemirror/lang-python';
 import { tags as t } from '@lezer/highlight';
 import { extOf } from '../core/paths';
+import type { Place } from '../core/workspace';
 import type { Prefs } from '../core/prefs';
 import { diagnosticsFor } from './lint';
+import { extras } from './cm-extras';
 import { formatCode, minimalChange } from './format';
 import type { EditorEvents, EditorHost } from './types';
 
@@ -48,6 +50,10 @@ const chrome = EditorView.theme({
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--accent)', borderLeftWidth: '2px' },
   '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: 'var(--sel)' },
   '.cm-activeLine': { backgroundColor: 'var(--active-line)' },
+  '.cm-ind': { backgroundImage: 'repeating-linear-gradient(to right, var(--border) 0 1px, transparent 1px calc(var(--tab) * 1ch))', backgroundSize: 'calc(var(--ind) * 1ch) 100%', backgroundPosition: '6px 0', backgroundRepeat: 'no-repeat' },
+  '.cm-color': { position: 'relative', display: 'inline-block', width: '1em', height: '1em', margin: '0 .35em 0 0', verticalAlign: '-.12em', borderRadius: '4px', border: '1px solid var(--muted)', cursor: 'pointer' },
+  '.cm-color input': { position: 'absolute', inset: '-6px', width: 'calc(100% + 12px)', height: 'calc(100% + 12px)', opacity: '0', cursor: 'pointer' },
+  '.cm-color:focus-within': { outline: '2px solid var(--accent)', outlineOffset: '1px' },
   '.cm-gutters': { backgroundColor: 'var(--panel)', color: 'var(--faint)', border: 'none', borderRight: '1px solid var(--border)' },
   '.cm-activeLineGutter': { backgroundColor: 'var(--active-line)', color: 'var(--muted)' },
   '.cm-lineNumbers .cm-gutterElement': { padding: '0 6px 0 10px', minWidth: '2.4em' },
@@ -147,7 +153,7 @@ export class CodeMirrorHost implements EditorHost {
         { key: 'Mod-p', run: () => { this.ev.onFiles(); return true; } }
       ])),
       keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, ...lintKeymap, indentWithTab]),
-      c.wrap.of(x.wrap), c.tab.of(x.tab), language(path), c.lint.of(x.lint), errField, chrome, syntaxHighlighting(highlight),
+      c.wrap.of(x.wrap), c.tab.of(x.tab), language(path), extras(path), c.lint.of(x.lint), errField, chrome, syntaxHighlighting(highlight),
       EditorView.contentAttributes.of({ tabindex: '0', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', 'aria-label': 'Source code for ' + path }),
       EditorView.updateListener.of((u) => {
         if (u.docChanged && this.path && !u.transactions.some((tr) => tr.isUserEvent('external'))) this.ev.onChange(this.path, u.state.doc.toString());
@@ -179,11 +185,21 @@ export class CodeMirrorHost implements EditorHost {
       if (ch) this.view.dispatch({ changes: ch, userEvent: 'external' });
     }
   }
-  reveal(line: number, col: number) {
+  reveal(line: number, col: number, len = 0) {
     const doc = this.view.state.doc, ln = doc.line(Math.max(1, Math.min(doc.lines, line || 1)));
     const pos = Math.min(ln.to, ln.from + Math.max(0, (col || 1) - 1));
-    this.view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
+    this.view.dispatch({ selection: { anchor: pos, head: Math.min(ln.to, pos + len) }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
     this.view.focus();
+  }
+  place(): Place | null {
+    if (!this.path || !this.view.scrollDOM.clientHeight) return null;                      // hidden: it has no scroll place now
+    const st = this.view.state, head = st.selection.main.head, l = st.doc.lineAt(head);
+    return [l.number, head - l.from + 1, Math.round(this.view.scrollDOM.scrollTop)];
+  }
+  goTo([line, col, top]: Place) {
+    const v = this.view, l = v.state.doc.line(Math.max(1, Math.min(v.state.doc.lines, line))), pos = Math.min(l.to, l.from + col - 1);
+    if (v.state.selection.main.head !== pos) v.dispatch({ selection: { anchor: pos } });      // a selection that ends there stays
+    requestAnimationFrame(() => { v.scrollDOM.scrollTop = top; });
   }
   setError(err: { line: number; message: string } | null) { this.view.dispatch({ effects: setErr.of(err) }); }
   async cmd(name: 'undo' | 'redo' | 'find' | 'format' | 'comment' | 'problems') {
