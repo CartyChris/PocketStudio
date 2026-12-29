@@ -56,8 +56,9 @@ jobs:
         with: { name: built, path: /tmp }
       - run: tar xzf /tmp/built.tgz
       - if: matrix.browsers
-        run: npx playwright install --with-deps ${{ matrix.browsers }}
-        timeout-minutes: 10       # a download that hangs should not hold the job for 40; a slow one has taken over 6
+        # Now and then a package or browser download hangs. Waiting longer does not help, a new try does.
+        run: for i in 1 2 3; do timeout -k 10 200 npx playwright install --with-deps ${{ matrix.browsers }} && exit 0; echo "try $i did not finish"; done; exit 1
+        timeout-minutes: 12
       - if: matrix.setup
         run: ${{ matrix.setup }}
         timeout-minutes: 6        # a download that hangs should not hold the job for 40
