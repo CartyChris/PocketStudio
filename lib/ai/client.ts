@@ -44,6 +44,8 @@ export function friendly(id: ProviderId, status: number, msg: string): string {
 
 /** What is behind an error answer: run out (no point in waiting) or a limit that passes. */
 function failure(id: ProviderId, status: number, msg: string, h?: Headers): AIError {
+  // Error texts are kept in the chat and go into backups. Some servers repeat the key in them.
+  const key = getKey(id); if (key) msg = msg.split(key).join('…');
   // Gemini and Groq say it in words: "Please retry in 23.4s". Gemini names every limit a "quota", also the one per minute.
   const said = /(?:try again|retry) in ((?:\d+(?:\.\d+)?(?:ms|[dhms]))+)/i.exec(msg), retryAfter = (h && retryAfterOf(h)) ?? waitOf(said?.[1] || null, 0), soon = retryAfter !== undefined && retryAfter <= LONGEST_WAIT;
   const out = status === 402 || /credit balance is too low|insufficient_quota/i.test(msg) || (!soon && /exceeded your current quota|per[- ]day|daily limit/i.test(msg)) || (id === 'house' && status === 429) || (retryAfter ?? 0) > LONGEST_WAIT;
