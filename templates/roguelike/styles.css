@@ -1,0 +1,39 @@
+[hidden] { display: none !important; }
+:root { color-scheme: dark; --bg: #0a0710; --panel: #1a1323; --line: #45375a; --text: #f4ecd8; --muted: #b9acc9; --gold: #fbbf24; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; overscroll-behavior: none; }
+body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+button:focus-visible, input:focus-visible, summary:focus-visible, canvas:focus-visible { outline: 3px solid var(--gold); outline-offset: -3px; }
+.game { height: 100%; display: flex; flex-direction: column; }
+.hud { display: flex; align-items: center; gap: 6px 14px; padding: 8px 12px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.hud .k { color: var(--muted); font-size: 12px; }
+.life { position: relative; flex: 1 1 130px; max-width: 300px; height: 26px; border: 1px solid var(--line); border-radius: 8px; background: #2b0f16; overflow: hidden; }
+.life span { position: absolute; inset: 0; background: #b91c1c; transform-origin: left; transition: transform .15s; }
+.life b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 14px; }
+.small { min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); margin-left: auto; }
+.stage { flex: 1; min-height: 0; position: relative; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; }
+.log { margin: 0; min-height: 44px; padding: 6px 12px; text-align: center; color: var(--text); display: grid; place-items: center; }
+.bag { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 0 12px 12px; width: 100%; max-width: 640px; margin: 0 auto; }
+.bag button { min-height: 52px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; padding: 0 4px; }
+.bag b { color: var(--gold); }
+.bag button:disabled { color: var(--muted); background: transparent; cursor: default; }
+.screen { position: fixed; inset: 0; background: rgba(10, 7, 16, .82); display: grid; padding: 16px; overflow-y: auto; }
+.card { margin: auto; width: min(460px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 22px 20px; }
+.card h1 { margin: 0 0 6px; font-size: 1.7rem; line-height: 1.15; color: var(--gold); }
+.card p { margin: 0 0 14px; }
+.card .hint { color: var(--muted); font-size: 13.5px; margin: 14px 0 0; }
+.choices { display: grid; gap: 8px; }
+.choices button { min-height: 50px; border-radius: 12px; border: 1px solid var(--line); background: transparent; font-weight: 600; }
+.choices button:first-child { background: var(--gold); color: #1c1326; border-color: transparent; font-weight: 800; }
+.seed { display: flex; align-items: center; gap: 10px; margin-top: 14px; color: var(--muted); font-size: 14px; }
+.seed input { flex: 1; min-width: 0; min-height: 44px; font: inherit; font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0 0 16px; }
+dt { color: var(--muted); } dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--muted); margin-top: 8px; }
+#beasts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 14px; }
+#beasts li { display: grid; grid-template-columns: 32px 1fr; gap: 10px; align-items: center; }
+#beasts canvas { position: static; width: 32px; height: 32px; image-rendering: pixelated; }
+@media (max-height: 460px) { .log { min-height: 28px; padding: 2px 12px; } .bag button { min-height: 42px; } .hud { padding: 4px 12px; } }
+@media (prefers-reduced-motion: reduce) { .life span { transition: none; } }
