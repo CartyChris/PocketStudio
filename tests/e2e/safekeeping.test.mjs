@@ -60,6 +60,7 @@ for (const [label, size] of [['phone', PHONE], ['laptop', LAPTOP]]) test(label +
   assert.equal(await page.locator('.prow').count(), 0);
   await page.click('.toast button:has-text("Undo")');
   await page.waitForSelector('.brand-name:has-text("Blank page")'); assert.equal(await text(page), 'precious');
+  await page.click('.nav-btn:has-text("Code")'); await page.waitForSelector('.pane-code .view-line:has-text("precious"), .pane-code .cm-line:has-text("precious")');   // the editor is back too
   await remove(page, 'Blank page');
   await page.click('.pane-projects .safe-row:has-text("Recently deleted (1)")');
   await page.waitForSelector('.trash li'); assert.match(await page.locator('.trash li').innerText(), /30 days left/); await fits(page, '.sheet');

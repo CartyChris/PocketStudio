@@ -95,4 +95,5 @@
   .tl-chan { display: grid; grid-template-columns: minmax(0, 1fr) 84px; }
   .tl-ms { border-top: 0; border-left: 1px solid var(--border); }
 }
-@media (max-width: 360px) { .tl-chan-name { font-size: .78rem; } }
+@media (max-width: 360px) { .tl-chan-name { font-size: .74rem; padding-inline: 0; letter-spacing: -.01em; } }
+@media (pointer: coarse) { .tl-slide input { min-height: 40px; } }

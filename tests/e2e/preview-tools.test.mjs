@@ -102,7 +102,7 @@ for (const [name, viewport] of [['phone', PHONE], ['laptop', LAPTOP]]) test('per
   const [pic] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), menu(page, 'Save a picture')]); assert.match(pic.suggestedFilename(), /\.png$/);
   await page.click('[aria-label="Preview options"]'); const rec = page.getByRole('menuitem', { name: 'Record a clip' });
   if (await rec.count()) { await rec.click(); await page.locator('.rec-pill', { hasText: '0:01' }).waitFor({ timeout: 8000 }); await inside(page, '.rec-pill'); const [clip] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('.rec-pill button').click()]); assert.match(clip.suggestedFilename(), /\.(mp4|webm)$/); await page.locator('.rec-pill').waitFor({ state: 'detached' }); }
-  await until(page, () => new Promise((ok) => { const r = indexedDB.open('pocketstudio-thumbs'); r.onsuccess = () => { try { const q = r.result.transaction('t').objectStore('t').getAll(); q.onsuccess = () => { r.result.close(); ok(q.result.some((u) => /^data:image\//.test(u) && u.length <= 24576)); }; } catch { r.result.close(); ok(false); } }; r.onerror = () => ok(false); }));
+  await until(page, async () => (await indexedDB.databases()).some((d) => d.name === 'pocketstudio-thumbs') && new Promise((ok) => { const r = indexedDB.open('pocketstudio-thumbs'); r.onsuccess = () => { try { const q = r.result.transaction('t').objectStore('t').getAll(); q.onsuccess = () => { r.result.close(); ok(q.result.some((u) => /^data:image\//.test(u) && u.length <= 24576)); }; } catch { r.result.close(); ok(false); } }; r.onerror = () => ok(false); }));
   await page.context().close();
 });
 

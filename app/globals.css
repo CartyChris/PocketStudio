@@ -321,7 +321,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .log.warn { color: var(--warn); }
 .log.result { color: var(--accent-text); }
 .log.info { color: var(--muted); }
-.loc { border: 0; background: none; color: var(--muted); text-decoration: underline; font: inherit; padding: 0; white-space: nowrap; }
+.loc { border: 0; background: none; color: var(--muted); text-decoration: underline; font: inherit; min-height: 24px; padding: 0; white-space: nowrap; }
 .repl { display: flex; align-items: center; gap: 8px; padding: 4px 10px calc(4px + var(--safe-b)); border-top: 1px solid var(--border); font-family: var(--mono); color: var(--accent-text); }
 .repl input { flex: 1; min-height: 38px; border: 0; background: transparent; font-family: var(--mono); font-size: 14px; outline: none; }
 
@@ -434,7 +434,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 
 /* ----- emulator bar + ROM Lab ----- */
 .emubar select { min-height: 32px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); font-size: .85rem; max-width: 44vw; }
-.emubar .check { gap: 4px; }
+.emubar .check { gap: 4px; min-height: 24px; }
 .emubar .check input { accent-color: var(--accent); width: 16px; height: 16px; }
 .romlab { display: flex; flex-direction: column; gap: 12px; }
 .seg-scroll { overflow-x: auto; scrollbar-width: none; }

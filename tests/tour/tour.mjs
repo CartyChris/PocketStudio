@@ -171,6 +171,12 @@ function measure({ w, h, touch }) {
   // With a sheet or the palette open, what lies behind it is out of play.
   const scope = [...document.querySelectorAll('.sheet, .palette, .dialog')].pop() || document.body;
   const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 2 && r.height > 2 && el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && !el.closest('.monaco-editor, .cm-editor, .xterm'); };
+  /** What a person sees of an element: its box, cut by everything around it that hides what sticks out. */
+  const cut = (el) => {
+    let { left, top, right, bottom } = el.getBoundingClientRect();
+    for (let p = el.parentElement; p && p !== doc; p = p.parentElement) { if (getComputedStyle(p).overflowX === 'visible') continue; const r = p.getBoundingClientRect(); left = Math.max(left, r.left); top = Math.max(top, r.top); right = Math.min(right, r.right); bottom = Math.min(bottom, r.bottom); }
+    return { left, top, right, bottom };
+  };
   const scrolls = (el, axis) => {
     for (let p = el.parentElement; p; p = p.parentElement) {
       const s = getComputedStyle(p), o = axis === 'x' ? s.overflowX : s.overflowY, more = axis === 'x' ? p.scrollWidth > p.clientWidth : p.scrollHeight > p.clientHeight;
@@ -192,7 +198,7 @@ function measure({ w, h, touch }) {
     }
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
     if (x < 0 || y < 0 || x >= w || y >= h) continue;
-    if (document.elementFromPoint(x, y) && el.contains(document.elementFromPoint(x, y))) seen.push([el, r]);
+    if (document.elementFromPoint(x, y) && el.contains(document.elementFromPoint(x, y))) if (!el.matches('.tl-black')) seen.push([el, cut(el)]);   // black piano keys lie on the white ones
     for (let top = document.elementFromPoint(x, y); top && !top.contains(el) && !el.contains(top); top = top.parentElement) if (getComputedStyle(top).position === 'fixed') { add('covered', el, 'by ' + say(top)); break; }
   }
   // Two controls on top of each other (one inside the other is fine: a button in a chip).

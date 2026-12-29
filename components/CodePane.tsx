@@ -46,7 +46,10 @@ export function CodePane() {
   const isText = typeof entry === 'string';
 
   // Create the editor the first time the Code view is shown (and when the engine choice changes).
+  const open = !!project;
   useEffect(() => {
+    // Without a project the editor's place on the page is gone: the next project gets a new editor.
+    if (!open) { ed.current?.dispose(); ed.current = null; setKind(null); return; }
     if (!visible && !ed.current) return;
     const want = wantMonaco ? 'monaco' : 'codemirror';
     if (ed.current && ed.current.kind === want) return;
@@ -70,7 +73,7 @@ export function CodePane() {
       }
     })();
     return () => { dead = true; };
-  }, [visible, wantMonaco]);
+  }, [visible, wantMonaco, open]);
 
   useEffect(() => { if (ed.current && file && isText) ed.current.open(file, project!.files[file] as string); }, [file, project?.id, kind, isText]);
   useEffect(() => { if (file) setRecent((r) => [file, ...r.filter((x) => x !== file && project?.files[x] !== undefined)].slice(0, 8)); }, [file, project?.id]);
