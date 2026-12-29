@@ -13,7 +13,7 @@ await build({ stdin: { contents: "export * from './lib/preview/loopguard'", reso
 const G = await import(out);
 const acorn = await import('acorn').catch(() => null), skip = !acorn && 'acorn is not installed here';
 const parse = (code) => acorn.Parser.parse(code, { ecmaVersion: 'latest', sourceType: 'script', allowAwaitOutsideFunction: true });
-const guard = (code) => G.applyEdits(code, G.loopEdits(parse(code), code, (l) => 'app.js:' + l));
+const guard = (code, all = false) => G.applyEdits(code, G.loopEdits(parse(code), code, (l) => 'app.js:' + l, all));
 /** Runs a script in its own realm, like a page. `now` replaces the clock. */
 function run(code, { now, guarded = false } = {}) {
   let tick = () => {};
@@ -55,9 +55,9 @@ const SHAPES = {
   'unicode': 'const é = "→😀"; for (const c of é) log.push(c)'
 };
 for (const [name, code] of Object.entries(SHAPES)) test('same behaviour: ' + name, { skip }, () => {
-  const g = guard(code), a = run(code), b = run(g.code, { guarded: true });
-  assert.match(g.code, /--__pfN\[0\]/); assert.equal(g.code.split('\n').length, code.split('\n').length, 'no lines added');
-  assert.deepEqual([...b.log], [...a.log]); assert.equal(b.error?.name + ': ' + b.error?.message, a.error?.name + ': ' + a.error?.message);
+  const a = run(code); for (const all of [true, false]) { const g = guard(code, all), b = run(g.code, { guarded: true });
+  if (all) assert.match(g.code, /--__pfN\[0\]/); assert.equal(g.code.split('\n').length, code.split('\n').length, 'no lines added');
+  assert.deepEqual([...b.log], [...a.log]); assert.equal(b.error?.name + ': ' + b.error?.message, a.error?.name + ': ' + a.error?.message); }
 });
 
 test('async loops: await, for await and async generators', { skip }, async () => {
@@ -79,14 +79,14 @@ test('catching the error does not keep the page hung', { skip }, () => {
 });
 
 test('giving control back starts the clock again; awaiting alone does not', { skip }, () => {
-  let t = 0; const r = run('', { guarded: true, now: () => (t += 10) }), again = guard('for (let i = 0; i < 20000; i++) ;').code;
+  let t = 0; const r = run('', { guarded: true, now: () => (t += 10) }), again = guard('{ let i = 0; while (i < 20000) i++; }').code;
   for (let i = 0; i < 60; i++) { vm.runInContext(again, r.ctx); r.tick(); }
   assert.ok(t > 5000, 'worked for longer than the limit in total: ' + t);
   assert.throws(() => { for (let i = 0; i < 400; i++) vm.runInContext(again, r.ctx); }, /without stopping/, 'without giving control back it adds up');
 });
 
 test('a dialog or a sleeping computer is not a busy loop', { skip }, () => {
-  let t = 0, n = 0; const r = run(guard('for (let i = 0; i < 9000; i++) ;').code, { guarded: true, now: () => (t += ++n === 2 ? 600000 : 1) }); assert.equal(r.error, null);
+  let t = 0, n = 0; const r = run(guard('{ let i = 0; while (i < 9000) i++; }').code, { guarded: true, now: () => (t += ++n === 2 ? 600000 : 1) }); assert.equal(r.error, null);
 });
 
 test('columns map back to the code before the guard', { skip }, () => {
@@ -107,6 +107,13 @@ test('what is left alone: large, minified, vendor and engine files', () => {
   assert.ok(G.guardable('src/game.js', loop)); assert.ok(G.guardable('lib/util.ts', loop)); assert.ok(!G.guardable('a.js', 'const x = 1;'));
   for (const p of ['vendor/three.js', 'js/phaser.min.js', 'Build/game.framework.js', 'node_modules/a/i.js', 'dist/x.js', 'a.bundle.js']) assert.ok(!G.guardable(p, loop), p);
   assert.ok(!G.guardable('a.js', loop.repeat(50000))); assert.ok(!G.guardable('a.js', ('for(;;){' + 'a=1;'.repeat(300) + '}\n').repeat(10)));
+});
+
+test('short counted loops get no check; anything that could run on does', { skip }, () => {
+  const has = (code) => /__pfL/.test(guard(code).code);
+  for (const c of ['for (let i = 0; i < 8; i++) a[i] = i;', 'for (let y = 143; y >= 0; y--) { draw(y); s += y }', 'for (let i = 0; i <= 255; ++i) { t[i]++; const [q] = p; }']) assert.ok(!has(c), c);
+  for (const c of ['for (let i = 0; i < n; i++) ;', 'for (let i = 0; i < 8; i--) ;', 'for (let i = 9; i > 0; i++) ;', 'for (let i = 0; i < 8; i++) { if (x) i = 0; }', 'for (let i = 0; i < 8; i++) { (() => i--)(); }', 'for (let i = 0; i < 8; i++) { [i] = [0]; }', 'for (var i = 0; i < 8; i++) f();', 'for (let i = 0; i < 1e9; i++) ;', 'for (let i = 0; i < 8; j++) ;', 'for (let i = 0; i < Infinity; i++) ;', 'for (let i = 0; ; i++) ;']) assert.ok(has(c), c);
+  assert.equal(guard('for (let y = 0; y < 9; y++) for (let x = 0; x < 9; x++) p(x, y)').code.split('__pfL').length, 2, 'the outer one of two keeps its check');
 });
 
 test('the cost of the guard', { skip }, () => {

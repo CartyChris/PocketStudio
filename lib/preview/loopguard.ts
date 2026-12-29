@@ -20,24 +20,38 @@ export function guardable(path: string, code: string): boolean {
   return !(code.length > 5000 && code.length / lines > 300) && !/[^\n]{20000}/.test(code);
 }
 
+const kids = (n: any): any[] => { const out: any[] = []; for (const k in n) { const v = n[k]; if (Array.isArray(v)) { for (const x of v) if (x && typeof x.type === 'string') out.push(x); } else if (v && typeof v === 'object' && typeof v.type === 'string') out.push(v); } return out; };
+/** `for (let i = 0; i < 8; i++)` with no loop inside and `i` left alone always ends, and soon. These are the hottest loops in games, so they get no check. */
+function surelyShort(n: any): boolean {
+  const d = n.type === 'ForStatement' && n.init?.type === 'VariableDeclaration' && n.init.kind === 'let' && n.init.declarations.length === 1 && n.init.declarations[0], t = n.test, u = n.update;
+  if (!d || d.id.type !== 'Identifier' || typeof d.init?.value !== 'number' || t?.type !== 'BinaryExpression' || t.left.name !== d.id.name || typeof t.right.value !== 'number' || Math.abs(t.right.value - d.init.value) > 65536) return false;
+  const i = d.id.name, up = t.operator === '<' || t.operator === '<=', down = t.operator === '>' || t.operator === '>=';
+  if (!(u?.type === 'UpdateExpression' && u.argument.name === i && (up ? u.operator === '++' : down && u.operator === '--'))) return false;
+  const todo = [n.body];
+  while (todo.length) {
+    const x = todo.pop();
+    if (LOOPS.has(x.type)) return false;
+    const to = x.type === 'AssignmentExpression' ? x.left : x.type === 'UpdateExpression' ? x.argument : null;
+    if (to && to.type !== 'MemberExpression' && (to.type !== 'Identifier' || to.name === i)) return false;
+    todo.push(...kids(x));
+  }
+  return true;
+}
+
 /** The insertions for every loop in a parsed script. `where(line)` names the place in the user's own file. `ast` is ESTree with start/end (acorn). */
-export function loopEdits(ast: unknown, code: string, where: (line: number) => string): Edit[] {
+export function loopEdits(ast: unknown, code: string, where: (line: number) => string, /** Also the loops that surely end (for tests). */ all = false): Edit[] {
   const out: Edit[] = [], starts = [0];
   for (let i = code.indexOf('\n'); i >= 0; i = code.indexOf('\n', i + 1)) starts.push(i + 1);
   const lineAt = (pos: number) => { let lo = 0, hi = starts.length; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (starts[m] <= pos) lo = m; else hi = m; } return lo + 1; };
   const todo: any[] = [ast];
   while (todo.length) {
     const n = todo.pop();
-    if (LOOPS.has(n.type)) {
+    if (LOOPS.has(n.type) && (all || !surelyShort(n))) {
       const check = 'if(--__pfN[0]<0)__pfL(' + JSON.stringify(where(lineAt(n.start))) + ');', b = n.body;
       if (b.type === 'BlockStatement') out.push({ from: b.start + 1, to: b.start + 1, text: check });
       else out.push({ from: b.start, to: b.start, text: '{' + check }, { from: b.end, to: b.end, text: '}' });
     }
-    for (const k in n) {
-      const v = n[k];
-      if (Array.isArray(v)) { for (const x of v) if (x && typeof x.type === 'string') todo.push(x); }
-      else if (v && typeof v === 'object' && typeof v.type === 'string') todo.push(v);
-    }
+    todo.push(...kids(n));
   }
   return out;
 }

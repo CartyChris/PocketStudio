@@ -40,3 +40,24 @@ test('stylesheets: an edit is swapped in, everything else starts the page again'
   assert.equal(up({}), null); assert.equal(up({ 'unused.css': 'u{a:b}' }), null); assert.equal(up({ 'mod.css': 'i{x:y}', 'm.js': '1' }), null); assert.equal(up({ 'new.css': 'a{}' }), null); assert.equal(up({ 'mod.css': 'i{background:url(nope.png)}' }), null, 'a new note is worth a restart');
   const { ['unused.css']: gone, ...less } = files; void gone; assert.equal(A.cssUpdate(r, files, less), null);
 });
+
+test('the whole runtime starts on a small fake page and reports to the studio', { skip }, async () => {
+  const { default: vm } = await import('node:vm');
+  const r = await A.assemble({ files: { 'index.html': '<p id="x">', 'data.json': '1' }, mode: 'preview', vendor: 'http://x/', getBlob: async () => undefined });
+  const w = new EventTarget(), told = [], el = () => Object.assign(new EventTarget(), { querySelectorAll: () => [], style: {}, setAttribute() {}, appendChild() {} });
+  w.parent = { postMessage: (m) => told.push(structuredClone(m)) };
+  Object.assign(w, { console: { log() {} }, document: Object.assign(el(), { URL: 'about:srcdoc', baseURI: 'https://pocketforge.invalid/', body: el(), documentElement: el() }), navigator: { onLine: true }, history: {}, performance, setTimeout, clearTimeout, URL, Blob, DOMException, structuredClone, MessageChannel: class { constructor() { this.port1 = {}; this.port2 = { postMessage: () => setTimeout(() => this.port1.onmessage?.({}), 0) }; } }, Event, Node: function Node() {}, Element: function Element() {}, HTMLAnchorElement: function A() {}, scrollY: 0, scrollX: 0,
+    location: { href: 'about:srcdoc', hash: '', replace(u) { this.href = u; this.hash = u.replace(/^[^#]*/, ''); } }, fetch: async () => ({ status: 200, type: 'basic', headers: new Headers() }), __pf: { urls: { 'data.json': 'blob:data' }, cfg: { ...r.cfg, scroll: [0, 500] } }, scrollTo(o) { this.scrollY = o.top; } });
+  w.window = w; const add = w.addEventListener, ctx = vm.createContext(w); w.addEventListener = add.bind(w); w.dispatchEvent = EventTarget.prototype.dispatchEvent.bind(w);
+  const listeners = []; w.addEventListener = (t, f) => { listeners.push([t, f]); };
+  vm.runInContext(r.files['@rt/boot.js'].text, ctx);
+  const fire = (t, ev) => listeners.filter(([x]) => x === t).forEach(([, f]) => f(ev));
+  vm.runInContext('localStorage.setItem("k", 1); console.log("hello", { a: 1 }); fetch("data.json"); history.pushState(1, "", "/a");', ctx);
+  fire('error', { target: w, message: 'Uncaught TypeError: x', filename: 'pf:index.html', lineno: 3, colno: 2 });
+  fire('message', { source: w.parent, data: { __pf: 'pf-bridge-v3', type: 'eval', code: '6*7' } }); fire('message', { source: {}, data: { __pf: 'pf-bridge-v3', type: 'eval', code: 'console.log("forged")' } });
+  fire('message', { source: w.parent, data: { __pf: 'pf-bridge-v3', type: 'css', sheets: { 'a.css': 'x' } } });
+  await new Promise((ok) => setTimeout(ok, 400));
+  assert.ok(told.every((m) => m.__pf === 'pf-bridge-v3')); assert.ok(told.some((m) => m.type === 'ready' && m.idb)); assert.ok(told.some((m) => m.type === 'kv' && m.key === 'k'));
+  const items = told.filter((m) => m.type === 'logs').flatMap((m) => m.items), text = JSON.stringify(items); assert.match(text, /hello/); assert.match(text, /"v":"42"/); assert.ok(!/forged/.test(text)); const err = items.find((e) => e.x); assert.deepEqual(err.at, ['index.html', 3, 2]);
+  const net = told.filter((m) => m.type === 'net').flatMap((m) => m.items); assert.equal(net[0].u, 'data.json'); assert.equal(net[0].own, 1); assert.equal(w.scrollY, 500);
+});

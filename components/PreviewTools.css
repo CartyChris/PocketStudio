@@ -3,8 +3,10 @@
 
 /* ----- console and network ----- */
 .pane-preview .menu { max-height: calc(100dvh - 130px); overflow-y: auto; }
-.console { max-height: 60%; container-type: inline-size; }
-.console-head { flex-wrap: wrap; padding: 4px 8px; }
+.console:not(.playtest) { max-height: 60%; container-type: inline-size; }
+@media (max-width: 640px) { .console:not(.playtest) { height: min(52dvh, 440px); } }
+@media (max-height: 520px) { .console:not(.playtest) { height: 68%; max-height: none; } }
+.console .console-head { flex-wrap: wrap; padding: 4px 8px; }
 .cv-tabs { display: flex; gap: 2px; }
 .cv-tabs button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border: 0; border-radius: 9px; background: none; color: var(--muted); font-weight: 600; }
 .cv-tabs button[aria-pressed='true'] { background: var(--panel-3); color: var(--text); }
@@ -59,7 +61,7 @@
   .cv-tabs button, .cv-filter, .cv-act, .cv-find { min-height: 40px; }
   .cv-wrap .loc { min-height: 40px; margin: -6px 0; padding: 0 2px; }
   .cv-wrap .cv-btn { display: inline-block; min-height: 40px; padding: 8px 0; }
-  .repl input { font-size: 16px; }
+  .console .repl input { font-size: 16px; }
 }
 
 /* ----- performance and recording ----- */
@@ -68,7 +70,7 @@
 .perf .slow b { color: var(--warn); }
 .perf svg { color: var(--accent-text); }
 .rec-pill { position: absolute; z-index: 5; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; border: 1px solid var(--border); border-radius: 99px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); font-size: .88rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.rec-pill .btn { border-radius: 99px; min-height: 40px; }
+.rec-pill .btn.small { border-radius: 99px; min-height: 40px; }
 .rec-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); animation: rec-blink 1.4s infinite; }
 @keyframes rec-blink { 50% { opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { .rec-dot { animation: none; } }
