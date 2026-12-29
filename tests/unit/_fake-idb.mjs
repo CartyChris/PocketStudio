@@ -4,7 +4,7 @@ const later = (f) => setTimeout(f, 0);
 
 export function fakeIDB() {
   const stores = new Map(), queue = [];
-  const world = { stores, conns: new Set(), refuse: null, version: 0 };       // refuse(store, value) -> true: this put fails as if storage were full
+  const world = { stores, conns: new Set(), refuse: null, lose: null, version: 0 };       // refuse(store, value) -> true: this put fails as if storage were full; lose: an error the next request fails with, once
   let running = false;
   const pump = () => { if (running) return; const t = queue.shift(); if (!t) return; running = true; t.start(() => { running = false; pump(); }); };
 
@@ -17,7 +17,7 @@ export function fakeIDB() {
       if (!op) { this.done = true; later(() => { this.oncomplete?.(); this.end(); }); return; }
       later(() => {
         if (this.done) return;
-        try { op.req.result = op.run(); } catch (e) { op.req.error = e; this.fail(e); return; }
+        try { if (world.lose) { const e = world.lose; world.lose = null; throw e; } op.req.result = op.run(); } catch (e) { op.req.error = e; this.fail(e); return; }
         op.req.onsuccess?.({ target: op.req });
         this.step();
       });
@@ -47,6 +47,8 @@ export function fakeIDB() {
     };
     return db;
   };
+  /** What a browser does when the person clears the site's data, or runs short of space: everything goes and the connections end. */
+  world.evict = () => { const open = [...world.conns]; open.forEach((d) => d.close()); stores.clear(); world.version = 0; open.forEach((d) => d.onclose?.()); };
   world.indexedDB = {
     open(_name, v) {
       const req = {};

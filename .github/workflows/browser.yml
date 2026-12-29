@@ -41,8 +41,8 @@ jobs:
           - { name: artifact, browsers: chromium, setup: 'pip install --user py7zr', run: 'npm run test:artifact' }
           - { name: safari-engine, setup: 'sudo apt-get update -q && sudo apt-get install -yq webkit2gtk-driver xvfb', run: 'npm run test:webkit' }
           # Sound needs a sound card in Firefox and in Safari's engine; the runner has none, so it gets a silent one.
-          - { name: firefox, browsers: firefox, setup: 'sudo apt-get install -yq pulseaudio && pulseaudio --start --exit-idle-time=-1 && pactl load-module module-null-sink', run: 'node --test --test-concurrency=1 tests/e2e/browsers.test.mjs' }
-          - { name: webkit, browsers: webkit, setup: 'sudo apt-get install -yq pulseaudio && pulseaudio --start --exit-idle-time=-1 && pactl load-module module-null-sink', run: 'node --test --test-concurrency=1 tests/e2e/browsers.test.mjs' }
+          - { name: firefox, browsers: firefox, setup: 'sudo apt-get install -yq pulseaudio && pulseaudio --start --exit-idle-time=-1 && pactl load-module module-null-sink || echo "no silent sound card"', run: 'node --test --test-concurrency=1 tests/e2e/browsers.test.mjs' }
+          - { name: webkit, browsers: webkit, setup: 'sudo apt-get install -yq pulseaudio && pulseaudio --start --exit-idle-time=-1 && pactl load-module module-null-sink || echo "no silent sound card"', run: 'node --test --test-concurrency=1 tests/e2e/browsers.test.mjs' }
           - { name: tour, browsers: chromium, run: 'node tests/tour/tour.mjs' }
     name: ${{ matrix.name }}
     steps:
