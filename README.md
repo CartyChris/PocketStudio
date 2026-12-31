@@ -75,7 +75,7 @@ It opens without a connection after one visit. The first screen loads first; the
 - **The AI agent** has the same tools: `web.search`, `web.read`, `library.find`, `library.add`. It opens only addresses that came from a search, from a page it read or from you.
 - **What is not here**: copies of commercial games, and sites that share them. Mods and patches need your own copy of the game.
 
-`/api/web` does what a browser cannot: read a page as text, ask the two sources that refuse web pages, and relay files from a fixed list of hosts. It answers this site only, limits requests, and refuses private addresses, also behind redirects and DNS names (`server/web.ts`).
+`/api/web` does what a browser cannot: read a page as text, ask a search source that refuses the browser, and relay files from a fixed list of hosts. It answers this site only, limits requests, and refuses private addresses, also behind redirects and DNS names (`server/web.ts`).
 
 The list is built by three scripts: `scripts/sweep.mjs` starts every file in PocketCore, `scripts/make-library.mjs` lists what ran and leaves out fan games of known brands, `scripts/bundle-library.mjs` adds the games whose licence allows passing them on.
 

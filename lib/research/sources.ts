@@ -1,5 +1,5 @@
-/* Free places to look things up that need no key. Most answer the browser directly; two do not and go through the site
-   (/api/web?do=find). Every adapter turns a few words into hits, and says nothing when it has nothing.
+/* Free places to look things up that need no key. Most answer the browser directly; the ones marked `relay` do not, in some
+   browser at least, and go through the site (/api/web?do=find). Every adapter turns a few words into hits, and says nothing when it has nothing.
    Checked from GitHub's network on 2026-12-30: see the PROBE list in .github/workflows/links.yml. */
 import { isPirate, webLink } from './hosts';
 
@@ -8,7 +8,7 @@ export const TOPICS: [Topic, string][] = [['games', 'Free games'], ['mods', 'Mod
 export interface Hit { title: string; url: string; text: string; from: string; topic: Topic; image?: string; /** A game in Discover's own list. */ game?: string; /** GitHub repository, for Import. */ repo?: string }
 /** Fetches an address and gives back JSON or text. */
 export type Pull = (url: string, as: 'json' | 'text') => Promise<any>;
-interface Source { id: string; name: string; topics: Topic[]; /** Only asked when the question is about this. */ when?: RegExp; /** The other server does not let web pages read it. */ relay?: true; search(q: string, pull: Pull, topic: Topic): Promise<Omit<Hit, 'from' | 'topic'>[]> }
+interface Source { id: string; name: string; topics: Topic[]; /** Only asked when the question is about this. */ when?: RegExp; /** The other server does not let web pages read it, so the site asks at once. The site is the second way for all others. */ relay?: true; search(q: string, pull: Pull, topic: Topic): Promise<Omit<Hit, 'from' | 'topic'>[]> }
 
 export const plain = (html: string): string => String(html || '').replace(/<pre[\s\S]*?<\/pre>/gi, ' [code] ').replace(/<[^>]*>/g, ' ').replace(/&#0?39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&#(\d{2,6});/g, (m, d) => { try { return String.fromCodePoint(+d); } catch { return m; } }).replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const cut = (s: string, n = 260) => (s.length > n ? s.slice(0, s.lastIndexOf(' ', n) > n / 2 ? s.lastIndexOf(' ', n) : n) + '\u2026' : s);
@@ -36,16 +36,16 @@ const wiki = (api: string) => async (q: string, pull: Pull) => {
 };
 const exchange = (site: string) => async (q: string, pull: Pull) => {
   const j = await pull(`https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=${E(q)}&site=${site}&pagesize=4&filter=withbody`, 'json');
-  return (j.items || []).map((i: any) => ({ title: plain(i.title), url: i.link, text: (i.accepted_answer_id ? 'Solved. ' : i.answer_count ? i.answer_count + ' answers. ' : 'No answer yet. ') + cut(plain(i.body), 220) }));
+  return (j.items || []).map((i: any) => ({ title: plain(i.title), url: i.link, text: (i.accepted_answer_id ? 'Solved. ' : i.answer_count ? i.answer_count + (i.answer_count === 1 ? ' answer. ' : ' answers. ') : 'No answer yet. ') + cut(plain(i.body), 220) }));
 };
 
 export const SOURCES: Source[] = [
-  { id: 'itch', name: 'itch.io', topics: ['games'], async search(q, pull) {
+  { id: 'itch', name: 'itch.io', topics: ['games'], relay: true, async search(q, pull) {
     const t = itchTags(q); if (!t.length) return [];
     const xml: string = await pull('https://itch.io/games/free/' + t.join('/') + '.xml', 'text');
     return xml.split('<item>').slice(1, 8).map((i) => ({ title: plain(tag(i, 'plainTitle') || tag(i, 'title')), url: plain(tag(i, 'link')), image: webLink(plain(tag(i, 'imageurl'))) || undefined, text: cut(plain(tag(i, 'description')), 200) || 'A free game on itch.io.' }));
   } },
-  { id: 'gamebanana', name: 'GameBanana', topics: ['mods'], async search(q, pull) {
+  { id: 'gamebanana', name: 'GameBanana', topics: ['mods'], relay: true, async search(q, pull) {
     const j = await pull('https://gamebanana.com/apiv11/Util/Search/Results?_sModelName=Mod&_sOrder=best_match&_sSearchString=' + E(q) + '&_nPage=1', 'json');
     return (j._aRecords || []).filter((r: any) => !r._bHasContentRatings).slice(0, 6).map((r: any) => { const i = r._aPreviewMedia?._aImages?.[0]; return { title: r._sName, url: r._sProfileUrl, image: i ? webLink(i._sBaseUrl + '/' + (i._sFile220 || i._sFile)) || undefined : undefined, text: 'A mod for ' + (r._aGame?._sName || 'a game') + (r._aSubmitter?._sName ? ' by ' + r._aSubmitter._sName : '') + (r._nLikeCount ? ', ' + r._nLikeCount + ' likes' : '') + '.' }; });
   } },

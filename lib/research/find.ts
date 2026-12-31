@@ -28,7 +28,8 @@ export async function look(query: string, topic: Topic, signal?: AbortSignal): P
     const web = sourcesFor(topic, q);
     const got = await Promise.all(web.map(async (s) => {
       const key = s.id + '|' + topic + '|' + words(q).join(' '), old = kept.get(key); if (old && Date.now() - old.at < 900_000) return old.hits;
-      const go = async (): Promise<Hit[]> => { if (!s.relay) return ask(s, q, topic, pull(signal)); const r = await fetch(`/api/web?do=find&src=${s.id}&topic=${topic}&q=${encodeURIComponent(q)}`, { signal }); if (!r.ok) throw new Error('status ' + r.status); return (await r.json()).hits; };
+      const site = async (): Promise<Hit[]> => { const r = await fetch(`/api/web?do=find&src=${s.id}&topic=${topic}&q=${encodeURIComponent(q)}`, { signal }); if (!r.ok) throw new Error('status ' + r.status); return (await r.json()).hits; };
+      const go = () => (s.relay ? site() : ask(s, q, topic, pull(signal)).catch((e) => { if (signal?.aborted) throw e; return site(); }));
       try { const h = await later(go(), LIMIT); if (kept.size > 200) kept.clear(); kept.set(key, { at: Date.now(), hits: h }); return h; }
       catch (e) { if (signal?.aborted) throw e; silent.push(s.name); return []; }
     }));

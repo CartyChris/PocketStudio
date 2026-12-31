@@ -57,7 +57,8 @@ export function useScout(active: boolean) {
 
 export function Scout({ chat: s, active, showGame }: { chat: ReturnType<typeof useScout>; active: boolean; showGame(id: string): void }) {
   const { provider, connected, turns, draft, setDraft, live, web, canWeb, send } = s, end = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { if (active) end.current?.scrollIntoView({ block: 'nearest' }); }, [turns.length, live?.steps.length, active]);
+  // While it works, the end is in view; a finished answer is shown from its question on.
+  useEffect(() => { if (!active) return; const mine = [...document.querySelectorAll('.sc-me')].pop(); if (live || !mine) end.current?.scrollIntoView({ block: 'nearest' }); else mine.scrollIntoView({ block: 'start' }); }, [turns.length, live?.steps.length, !live, active]);
   const link = (label: string, url: string, key: string) => url.startsWith('play:') ? <button key={key} type="button" className="link dc-play" onClick={() => showGame(url.slice(5))}>{label}</button> : url.startsWith('guide:') ? <strong key={key}>{label}</strong> : <a key={key} className="link" href={url} target="_blank" rel="noopener noreferrer">{label}</a>;
   const name = provider === 'openrouter' ? 'OpenRouter' : providerById(provider)?.name;
   return (

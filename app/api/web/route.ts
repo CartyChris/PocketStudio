@@ -1,6 +1,6 @@
 /* What the browser cannot fetch itself, because most sites do not let other pages read them:
      GET /api/web?do=read&url=…   a web page as plain text, for the research chat and the AI agent
-     GET /api/web?do=find&src=…&topic=…&q=…   one of the search sources that only answers servers
+     GET /api/web?do=find&src=…&topic=…&q=…   one of the fixed search sources, for browsers it does not answer
      GET /api/web?do=file&url=…   a game, patch or archive from the hosts in lib/research/hosts.ts
    Same-origin only, limited per visitor, public addresses only (server/web.ts). */
 import { Readable } from 'node:stream';
@@ -19,7 +19,7 @@ export async function GET(req: Request) {
   const q = new URL(req.url).searchParams, what = q.get('do'), url = (q.get('url') || '').slice(0, 2000);
   if (what === 'find') {
     const src = sourceById(q.get('src') || ''), topic = q.get('topic') as Topic, query = (q.get('q') || '').slice(0, 160);
-    if (!src?.relay || !TOPICS.some((t) => t[0] === topic) || !query) return json({ error: 'Bad request.' }, 400);
+    if (!src || !TOPICS.some((t) => t[0] === topic) || !query) return json({ error: 'Bad request.' }, 400);
     if (!takeTurn(req, 'find', 90)) return json({ error: 'That was a lot of searches. Wait a few minutes.' }, 429, { 'retry-after': '300' });
     const signal = AbortSignal.any([req.signal, AbortSignal.timeout(9000)]);
     const pull = async (u: string, as: 'json' | 'text') => { const r = await get(u, signal, { accept: as === 'json' ? 'application/json' : '*/*' }); if (r.status !== 200) { r.body.destroy(); throw new WebError('status ' + r.status, 502); } const t = (await head(r.body, 2_000_000)).toString('utf8'); return as === 'json' ? JSON.parse(t) : t; };
