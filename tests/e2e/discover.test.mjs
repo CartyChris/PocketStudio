@@ -27,6 +27,7 @@ async function open(o = {}) {
     if (u.includes('api.github.com/search')) return r.fulfill({ headers: cors, json: { items: [{ full_name: 'a/celeste-mod', html_url: 'https://github.com/a/celeste-mod', description: 'A mod loader', stargazers_count: 90, language: 'C#' }] } });
     return r.abort();
   });
+  await page.route('**/api/web?do=find**', (r) => r.fulfill({ json: { hits: r.request().url().includes('src=gamebanana') ? [{ title: 'Snowy Peaks', url: 'https://gamebanana.com/mods/1', text: 'A mod for Celeste by Ana, 12 likes.', from: 'GameBanana', topic: 'mods' }] : [] } }));
   await page.goto(URL0); await page.waitForSelector('.make-card'); return { ctx, page, errors, asked };
 }
 const snap = (page, name) => (shots ? page.screenshot({ path: join(shots, name + '.png') }) : null);
