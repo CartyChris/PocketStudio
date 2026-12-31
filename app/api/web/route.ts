@@ -23,7 +23,9 @@ export async function GET(req: Request) {
     if (!takeTurn(req, 'find', 90)) return json({ error: 'That was a lot of searches. Wait a few minutes.' }, 429, { 'retry-after': '300' });
     const signal = AbortSignal.any([req.signal, AbortSignal.timeout(9000)]);
     const pull = async (u: string, as: 'json' | 'text') => { const r = await get(u, signal, { accept: as === 'json' ? 'application/json' : '*/*' }); if (r.status !== 200) { r.body.destroy(); throw new WebError('status ' + r.status, 502); } const t = (await head(r.body, 2_000_000)).toString('utf8'); return as === 'json' ? JSON.parse(t) : t; };
-    try { return json({ hits: await ask(src, query, topic, pull) }, 200, { 'cache-control': 'private, max-age=900' }); } catch { return json({ error: src.name + ' did not answer.' }, 502); }
+    // Asked twice: some of these sites drop a request now and then.
+    const twice = () => ask(src, query, topic, pull).catch(async (e) => { if (signal.aborted) throw e; await new Promise((r) => setTimeout(r, 500)); return ask(src, query, topic, pull); });
+    try { return json({ hits: await twice() }, 200, { 'cache-control': 'private, max-age=900' }); } catch { return json({ error: src.name + ' did not answer.' }, 502); }
   }
   if ((what !== 'read' && what !== 'file') || !url) return json({ error: 'Bad request.' }, 400);
   if (!takeTurn(req, what, what === 'read' ? 60 : 80)) return json({ error: 'That was a lot of requests. Wait a few minutes.' }, 429, { 'retry-after': '300' });
