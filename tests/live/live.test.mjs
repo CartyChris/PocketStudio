@@ -70,7 +70,7 @@ for (const engine of engines) {
     }
   });
   test(name + ': Ask finds games, mods, help and lessons on the web', opt, async () => {
-    await nav('Projects'); await page.locator('.make-card', { hasText: 'Ask and find' }).click(); const all = {};
+    await nav('Projects'); await page.locator('.make-card', { hasText: 'Ask and find' }).click(); await page.locator('.sc-box textarea').waitFor(); await page.waitForTimeout(500); const all = {}; // an opening sheet moves the focus once
     for (const q of ['free puzzle game for game boy advance', 'mods for Stardew Valley', 'kaizo hacks for super mario world', 'stuck in Minecraft: how do I find diamonds?', 'tutorial for canvas game collision in javascript']) {
       const n = await page.locator('.sc-it').count(); await page.locator('.sc-box textarea').fill(q); await page.locator('.sc-box button[type=submit]').click(); await page.waitForFunction((k) => document.querySelectorAll('.sc-it:not([aria-busy])').length > k, n, { timeout: 40000 });
       const last = page.locator('.sc-it').last(); const more = last.locator('button', { hasText: 'Show all' }); if (await more.count()) await more.click(); all[q] = { from: [...new Set((await last.locator('.sc-from').allInnerTexts()).map((x) => x.split(',')[0]))], steps: await last.locator('.sc-steps').innerText() }; if (/Stardew|Minecraft/.test(q)) await shot('ask-' + (/Stardew/.test(q) ? 'mods' : 'guides'));
