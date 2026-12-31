@@ -1,5 +1,6 @@
 // The example games: complete, playable projects in C for each console (vendor/starters, built by scripts/make-starters.mjs).
 // People start from them in the gallery; the AI agent lists, reads and copies them.
+import { sturdy } from '../core/sturdy';
 import { ARTIFACT, vendorBase } from '../core/env';
 import { packedFetch } from '../forge/kit-host';
 import { FORGE_SYSTEMS } from '../forge/systems';
@@ -11,7 +12,7 @@ export type StarterFiles = Record<string, string | { b64: string }>;
 
 const cache = new Map<string, Promise<unknown>>();
 function once<T>(key: string, make: () => Promise<T>): Promise<T> { let p = cache.get(key) as Promise<T> | undefined; if (!p) { p = make(); p.catch(() => cache.delete(key)); cache.set(key, p); } return p; }
-export const starterIndex = (): Promise<StarterSystem[]> => once('index', async () => { const r = await fetch(vendorBase() + 'starters/index.json'); if (!r.ok) throw new Error('The example games could not be loaded (' + r.status + ').'); return r.json() as Promise<StarterSystem[]>; });
+export const starterIndex = (): Promise<StarterSystem[]> => once('index', async () => { const r = await sturdy(vendorBase() + 'starters/index.json'); if (!r.ok) throw new Error('The example games could not be loaded (' + r.status + ').'); return r.json() as Promise<StarterSystem[]>; });
 export const starterPack = (system: string): Promise<Pack> => once(system, async () => JSON.parse(new TextDecoder().decode(await packedFetch(vendorBase() + 'starters/' + system, '.json', ARTIFACT, 'the example games'))) as Pack);
 /** Megabytes a console's compiler takes to download, once: [on a site, in a Claude artifact, which serves no packed files]. Checked by tests/rom/kits.test.mjs. */
 export const COMPILER_MB: Record<string, [number, number]> = { nes: [1, 4], pce: [1, 4], lynx: [1, 4], a7800: [1, 4], gb: [1, 4], gbc: [1, 4], sms: [1, 4], gg: [1, 4], snes: [1, 2], genesis: [8, 25], n64: [9, 30], ps1: [9, 27] };

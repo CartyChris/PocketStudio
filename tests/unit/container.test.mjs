@@ -52,3 +52,11 @@ test('a Master System game that switches to 224 lines is shown whole, before and
   const m = await RT.Machine.create(readFileSync(join(root, 'cores', 'dist', 'genesis.wasm'))); m.load(rom, 'tall.sms');
   m.run(5); assert.equal(m.picture().h, 192); m.run(120); assert.equal(m.picture().h, 224); const s = m.saveState(); m.run(5); assert.ok(m.loadState(s)); m.run(2); assert.equal(m.picture().h, 224);
 });
+
+test('N64: header checksums as an independent program computes them, repaired after a mod in any byte order, left alone when unknown', async () => {
+  const N = await load('lib/wasm/n64sum'), sums = (z) => N.sumsFor(z, 6102, 0xf8ca4ddc), read = (b) => { const v = new DataView(b.buffer, b.byteOffset); return [v.getUint32(0x10), v.getUint32(0x14)]; };
+  const rom = Uint8Array.from({ length: 0x101000 }, (_, i) => Number((BigInt(i) * 2654435761n) >> 13n & 255n)); rom.set([0x80, 0x37, 0x12, 0x40]); assert.deepEqual(sums(rom), [0xf5ce50dc, 0x432fd320]);
+  new DataView(rom.buffer).setUint32(0x10, 0xf5ce50dc); new DataView(rom.buffer).setUint32(0x14, 0x432fd320); const mod = rom.slice(); mod[0x2000] ^= 1; assert.ok(N.fixN64(rom, mod, sums)); assert.deepEqual(read(mod), sums(mod)); assert.notDeepEqual(read(mod), read(rom));
+  for (const flip of [1, 3]) { const other = rom.map((_, i) => rom[i ^ flip]), m = other.slice(); m[0x2000 ^ flip] ^= 1; assert.ok(N.fixN64(other, m, sums)); assert.deepEqual(m.map((_, i) => m[i ^ flip]), mod); }
+  const m = rom.slice(); m[0x2000] ^= 1; assert.equal(N.fixN64(rom, m), false, 'boot code we do not know'); const far = rom.slice(); assert.equal(N.fixN64(rom, far, sums), false, 'nothing to repair');
+});

@@ -1,5 +1,6 @@
 // The studio's side of PocketCore: fetches emulators once, makes machines for the AI's test bench, and packs games into
 // single HTML files.
+import { sturdy } from '../core/sturdy';
 import { ARTIFACT } from '../core/env';
 import { packedFetch } from '../forge/kit-host';
 import { Machine } from '../pocketcore/runtime';
@@ -8,7 +9,7 @@ import { buildSingleHtml, type SingleOutput } from './single';
 
 const cache = new Map<string, Promise<unknown>>();
 function once<T>(key: string, make: () => Promise<T>): Promise<T> { let p = cache.get(key) as Promise<T> | undefined; if (!p) { p = make(); p.catch(() => cache.delete(key)); cache.set(key, p); } return p; }
-const text = async (url: string) => { const r = await fetch(url); if (!r.ok) throw new Error('Could not download part of the player (' + r.status + ').'); return r.text(); };
+const text = async (url: string) => { const r = await sturdy(url); if (!r.ok) throw new Error('Could not download part of the player (' + r.status + ').'); return r.text(); };
 
 export const coreBytes = (vendor: string, core: string): Promise<Uint8Array> => once('b:' + core, () => packedFetch(vendor + 'cores/' + core, '.wasm', ARTIFACT, 'the emulator'));
 const coreModule = (vendor: string, core: string) => once('m:' + core, async () => WebAssembly.compile((await coreBytes(vendor, core)) as BufferSource));

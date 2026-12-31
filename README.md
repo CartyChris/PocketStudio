@@ -195,7 +195,7 @@ Every edit goes into `mods/<game>.mod.json`, a plain text file the AI can also w
 ```
 
 - Every edit quotes what it replaces (`from`, or a unique `find`). An edit aimed at the wrong place is refused rather than corrupting the ROM.
-- Mods are applied to a copy at run time; your original ROM is never changed. The header checksum is repaired afterwards (GBA, GB, DS, Genesis, SNES).
+- Mods are applied to a copy at run time; your original ROM is never changed. The header checksum is repaired afterwards (GBA, GB, DS, N64, Genesis, SNES).
 - Turn a mod on or off with the Mod checkbox. Export it as a BPS or IPS patch to share it.
 - **Mod with AI**: ask "make the title say …" or "make the player pink". The AI gets the ROM's facts (system, header, text and palettes with exact offsets) and writes the mod file. Before you apply it, the review card shows a dry run against the real ROM, listing which edits apply and which were refused and why.
 
@@ -404,7 +404,7 @@ In the run of 2026-12-29 (commit 7a3db2e) every suite passed, with 26 of 26 chec
 - **3DS, GameCube, Wii, PS2**: these systems are recognised, and PocketStudio explains why they can't run. No browser emulator for them is ready to embed: Panda3DS and Dolphin have no usable web builds, and Play! (PS2) has an experimental web version, which PocketStudio links to.
 - **Tested emulators**: every PocketCore system runs a real homebrew game in the tests, in Chromium and WebKit. Of EmulatorJS, mGBA, FCEUmm, melonDS and mupen64plus were run with homebrew; the rest come from the same release but were not. No commercial games were tested. PSP, N64, DS and PlayStation are the heaviest; expect them to be slow on older phones.
 - **AI agent**: tested with scripted replies, not yet with a live model. Sound was never checked by ear, and no test ran on a real phone or console (iPhone checks use WebKit, Safari's engine, on a computer).
-- **Mod limits**: text search finds plain ASCII text. Many commercial games use their own text encodings or compress text and graphics, so their dialogue may not show up in ROM Lab. Use bytes edits from the Hex tab for those. N64 header checksums are not repaired yet; if a modded N64 ROM won't boot, that is the likely cause. AI-written cheat codes are marked unverified until you test them.
+- **Mod limits**: text search finds plain ASCII text. Many commercial games use their own text encodings or compress text and graphics, so their dialogue may not show up in ROM Lab. Use bytes edits from the Hex tab for those. N64 header checksums are repaired when the original ROM's own numbers can be reproduced; the sums were checked on six homebrew ROMs with the common 6102 boot chip, the other chips were not tried. AI-written cheat codes are marked unverified until you test them.
 - **npm imports** need esm.sh to be reachable. Packages that depend on Node built-ins (`fs`, `net`…) need the cloud terminal.
 - **Server projects** (Next.js, Express, Django…) run in the cloud terminal with "Run dev server", not in the in-browser preview.
 - **Live services**: GitHub import, the AI model list, esm.sh packages and offline start are tested on the live site after every push to `main` (`.github/workflows/live.yml`; screenshots land on the `live-check` branch). Chats with a real AI model and the Vercel Sandbox terminal are covered by mocked tests only.

@@ -2,6 +2,7 @@
    the system (by extension, or by reading the bytes when extensions are shared),
    the patched/modded ROM, multi-file discs zipped together, BIOS files, cheats,
    save states and in-game saves, and where the emulator core is served from. */
+import { remember, sturdy } from '../core/sturdy';
 import { zipper } from '../core/zip';
 import { baseName, dirOf, extOf, isBin, type BinRef, type FileMap } from '../core/paths';
 import { identify, type SysId } from '../wasm/romlab';
@@ -38,21 +39,19 @@ let manifest: Promise<string[]> | null = null;
 const vendorCache = new Map<string, Promise<Blob | null>>();
 const coreCache = new Map<string, Promise<Blob | null>>();
 function corePack(dir: string): Promise<Blob | null> {
-  if (!coreCache.has(dir)) coreCache.set(dir, (async () => {
-    const r = await fetch(dir + 'files.json'); if (!r.ok) return null;
+  return remember(coreCache, dir, async () => {
+    const r = await sturdy(dir + 'files.json'); if (!r.ok) return null;
     const names = (await r.json()) as string[], z: Record<string, Uint8Array> = {};
-    for (const n of names) { const f = await fetch(dir + n); if (!f.ok) return null; z[n] = new Uint8Array(await f.arrayBuffer()); }
+    for (const n of names) { const f = await sturdy(dir + n); if (!f.ok) return null; z[n] = new Uint8Array(await f.arrayBuffer()); }
     return new Blob([(await zipper()).zipSync(z, { level: 0 }) as BlobPart], { type: 'application/zip' });
-  })().catch(() => null));
-  return coreCache.get(dir)!;
+  });
 }
 function vendorBlob(url: string): Promise<Blob | null> {
-  if (!vendorCache.has(url)) vendorCache.set(url, fetch(url).then((r) => (r.ok ? r.blob() : null)).catch(() => null));
-  return vendorCache.get(url)!;
+  return remember(vendorCache, url, () => sturdy(url).then((r) => (r.ok ? r.blob() : null)));
 }
 /** Cores self-hosted under /vendor/emulatorjs (see scripts/build-assets.mjs); empty means use the CDN. */
 export function localCores(vendor: string): Promise<string[]> {
-  manifest ||= fetch(vendor + 'manifest.json').then((r) => (r.ok ? r.json() : {})).then((j: { emulatorjs?: { cores?: string[] } }) => (Array.isArray(j?.emulatorjs?.cores) ? j.emulatorjs.cores : [])).catch(() => []);
+  manifest ||= sturdy(vendor + 'manifest.json').then((r) => (r.ok ? r.json() : {})).then((j: { emulatorjs?: { cores?: string[] } }) => (Array.isArray(j?.emulatorjs?.cores) ? j.emulatorjs.cores : [])).catch(() => { manifest = null; return []; });
   return manifest;
 }
 

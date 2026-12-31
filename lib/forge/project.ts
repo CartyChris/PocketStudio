@@ -1,4 +1,5 @@
 // The bridge between the studio and ROM Forge: builds a project's rom.json into a cartridge image.
+import { sturdy } from '../core/sturdy';
 import { ARTIFACT } from '../core/env';
 import { isBin, type FileMap } from '../core/paths';
 import { buildRom, type KitBuilder } from './index';
@@ -11,7 +12,7 @@ export function forgeAssets(vendor: string): AssetLoader {
   const load = (name: string): Promise<Uint8Array> => {
     let p = cache.get(name);
     if (!p) {
-      p = fetch(vendor.replace(/\/?$/, '/') + 'forge/' + name).then(async (r) => {
+      p = sturdy(vendor.replace(/\/?$/, '/') + 'forge/' + name).then(async (r) => {
         if (!r.ok) throw new Error('The ROM toolchain file ' + name + ' is missing (' + r.status + ').');
         return new Uint8Array(await r.arrayBuffer());
       });

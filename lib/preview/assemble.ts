@@ -39,6 +39,7 @@ export interface AssembleInput {
   patchPath?: string;
   /** Endless-loop guard in project scripts (preview only). On unless false. */ guard?: boolean;
   /** Firefox and Safari count the lines of a script inside a page their own way, and Safari hides its errors: there each one becomes a file of its own. */ apart?: boolean;
+  /** Where npm packages come from: esm.sh unless it is down (lib/preview/cdn.ts). */ cdn?: 'jsdelivr';
   emuHtml?: string;                      // emulator host page from lib/emu/page.ts
 }
 export interface AssembleResult {
@@ -153,7 +154,7 @@ export class Assembler {
     const pins = Object.keys(this.deps).filter((d) => d !== name && d !== 'react-native' && cleanVersion(this.deps[d]) && !/^@types\//.test(d))
       .map((d) => d + '@' + cleanVersion(this.deps[d])).join(',');
     // Inside a Claude artifact only a few script CDNs are allowed; jsDelivr serves npm packages as ES modules.
-    if (ARTIFACT) return 'https://cdn.jsdelivr.net/npm/' + name + (ver ? '@' + ver : '') + sub + '/+esm';
+    if (ARTIFACT || this.input.cdn === 'jsdelivr') return 'https://cdn.jsdelivr.net/npm/' + name + (ver ? '@' + ver : '') + sub + '/+esm';
     let url = 'https://esm.sh/' + name + (ver ? '@' + ver : '') + sub;
     if (pins && pins.length < 1800) url += '?deps=' + pins;
     return url;

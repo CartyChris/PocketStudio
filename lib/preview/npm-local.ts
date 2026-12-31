@@ -1,6 +1,7 @@
 /* React without the internet: the copy of React this site ships (public/vendor/npm, made by scripts/build-assets.mjs).
    It is used only when React is the project's single npm dependency. Any other package from a CDN brings its own idea of
    where React lives, and a page with two Reacts breaks, so then everything comes from the CDN as before. */
+import { sturdy } from '../core/sturdy';
 
 /** Must match the react package in package-lock.json (checked by tests/unit/npm-local.test.mjs and by the asset build). */
 export const REACT_VERSION = '19.3.1';
@@ -28,7 +29,7 @@ export function localReact(vendor: string): Promise<Record<string, string>> {
   let p = loaded.get(base);
   if (!p) {
     p = Promise.all(['core.js', ...Object.values(LOCAL_REACT)].map(async (n) => {
-      const r = await fetch(base + n), text = r.ok ? await r.text() : '';
+      const r = await sturdy(base + n), text = r.ok ? await r.text() : '';
       if (!text || text.trimStart().startsWith('<')) throw new Error(n + ' is not on this server');
       return [n, text] as const;
     })).then((l) => Object.fromEntries(l) as Record<string, string>);

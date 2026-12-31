@@ -20,19 +20,19 @@ const load = (): Turn[] => { try { const v = JSON.parse(localStorage.getItem(KEY
 const keep = (t: Turn[]) => { try { if (t.length) localStorage.setItem(KEY, JSON.stringify(t.slice(-30))); else localStorage.removeItem(KEY); } catch { /* full or off: the chat lives until the page closes */ } };
 const topicName = (t?: string) => TOPICS.find((x) => x[0] === t)?.[1].toLowerCase() || 'the web';
 
-export function Scout({ active, showGame }: { active: boolean; showGame(id: string): void }) {
+/** The chat itself. It lives in Discover, outside the sheet, so an answer goes on while the sheet is closed. */
+export function useScout(active: boolean) {
   const provider = useS((s) => s.prefs.aiProvider), connected = useS((s) => s.aiConnected);
   const [turns, setTurns] = useState<Turn[]>([]), [draft, setDraft] = useState(''), [live, setLive] = useState<{ steps: Step[]; text: string; notice: string } | null>(null), [web, setWeb] = useState(false), [canWeb, setCanWeb] = useState(false);
-  const stop = useRef<AbortController | null>(null), end = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null);
+  const stop = useRef<AbortController | null>(null), era = useRef(0);
   useEffect(() => { setTurns(load()); try { setWeb(localStorage.getItem(WEB) === '1'); } catch { /* off */ } return () => stop.current?.abort(); }, []);
   useEffect(() => { let here = true; if (provider !== 'claude') setCanWeb(!!SEARCHES[provider]); else if (active) void sampleSearches().then((v) => { if (here) setCanWeb(v); }); return () => { here = false; }; }, [provider, active]);
-  useEffect(() => { if (active) end.current?.scrollIntoView({ block: 'nearest' }); }, [turns.length, live?.steps.length, active]);
   // Inside Claude there is no other way to look anything up, so there it is always on.
   const useWeb = canWeb && (web || provider === 'claude');
 
   const send = async (q: string) => {
     const question = q.trim(); if (!question || live) return;
-    const { aiProvider, aiModel } = get().prefs, before = turns, c = stop.current = new AbortController(), next: Turn[] = [...before, { role: 'user', text: question }];
+    const mine = era.current, { aiProvider, aiModel } = get().prefs, before = turns, c = stop.current = new AbortController(), next: Turn[] = [...before, { role: 'user', text: question }];
     setDraft(''); setTurns(next); let now = { steps: [] as Step[], text: '', notice: '' }; const show = (p: Partial<typeof now>) => { now = { ...now, ...p }; setLive(now); }; show({});
     let hits: Hit[] = [], done: Turn;
     const think = !connected ? null : async (messages: Msg[], h: { onText(t: string): void; onSource(s: { url: string; title: string }): void; onSearch(q: string): void }) => {
@@ -48,9 +48,16 @@ export function Scout({ active, showGame }: { active: boolean; showGame(id: stri
       const halted = c.signal.aborted;
       done = { role: 'assistant', text: now.text, steps: now.steps, hits: hits.slice(0, 10), note: halted ? 'Stopped.' : (e as Error).message + (hits.length ? ' Here is what the search found.' : '') };
     }
-    stop.current = null; setLive(null); const all = [...next, done]; setTurns(all); keep(all);
+    stop.current = null; setLive(null); if (era.current !== mine) return;     // a new chat was started meanwhile
+    const all = [...next, done]; setTurns(all); keep(all);
   };
-  const clear = () => { stop.current?.abort(); setTurns([]); keep([]); box.current?.focus(); };
+  const clear = () => { era.current++; stop.current?.abort(); setTurns([]); keep([]); }, choose = (on: boolean) => { setWeb(on); try { localStorage.setItem(WEB, on ? '1' : '0'); } catch { /* off */ } };
+  return { provider, connected, turns, draft, setDraft, live, web, choose, canWeb, send, clear, halt: () => stop.current?.abort() };
+}
+
+export function Scout({ chat: s, active, showGame }: { chat: ReturnType<typeof useScout>; active: boolean; showGame(id: string): void }) {
+  const { provider, connected, turns, draft, setDraft, live, web, canWeb, send } = s, end = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { if (active) end.current?.scrollIntoView({ block: 'nearest' }); }, [turns.length, live?.steps.length, active]);
   const link = (label: string, url: string, key: string) => url.startsWith('play:') ? <button key={key} type="button" className="link dc-play" onClick={() => showGame(url.slice(5))}>{label}</button> : url.startsWith('guide:') ? <strong key={key}>{label}</strong> : <a key={key} className="link" href={url} target="_blank" rel="noopener noreferrer">{label}</a>;
   const name = provider === 'openrouter' ? 'OpenRouter' : providerById(provider)?.name;
   return (
@@ -75,12 +82,12 @@ export function Scout({ active, showGame }: { active: boolean; showGame(id: stri
       <form className="sc-form" onSubmit={(e) => { e.preventDefault(); void send(draft); }}>
         <div className="sc-box">
           <textarea ref={box} rows={1} value={draft} maxLength={1000} placeholder="Games, mods, how to…" aria-label="Your question" enterKeyHint="send" onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(draft); } }} />
-          {live ? <button type="button" className="btn" onClick={() => stop.current?.abort()}><Icon name="stop" size={16} />Stop</button> : <button type="submit" className="btn primary" disabled={!draft.trim()}><Icon name="send" size={16} />Ask</button>}
+          {live ? <button type="button" className="btn" onClick={s.halt}><Icon name="stop" size={16} />Stop</button> : <button type="submit" className="btn primary" disabled={!draft.trim()}><Icon name="send" size={16} />Ask</button>}
         </div>
         <div className="sc-foot">
           <span className="muted">{connected ? 'Answers by ' + name + '. Check important facts.' : 'Search only. '}{!connected ? <button type="button" className="link" onClick={() => set({ sheet: 'providers', view: 'ai' })}>Connect an AI</button> : null}</span>
-          {connected && canWeb && provider !== 'claude' ? <label className="sc-web"><input type="checkbox" checked={web} onChange={(e) => { setWeb(e.target.checked); try { localStorage.setItem(WEB, e.target.checked ? '1' : '0'); } catch { /* off */ } }} />Search the whole web ({SEARCHES[provider]})</label> : null}
-          {turns.length ? <button type="button" className="link" onClick={clear}>New chat</button> : null}
+          {connected && canWeb && provider !== 'claude' ? <label className="sc-web"><input type="checkbox" checked={web} onChange={(e) => s.choose(e.target.checked)} />Search the whole web ({SEARCHES[provider]})</label> : null}
+          {turns.length ? <button type="button" className="link" onClick={() => { s.clear(); box.current?.focus(); }}>New chat</button> : null}
         </div>
       </form>
     </div>

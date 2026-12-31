@@ -4,7 +4,7 @@ import './Discover.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Sheet } from './ui';
 import { Icon } from './icons';
-import { Scout } from './Scout';
+import { Scout, useScout } from './Scout';
 import { ARTIFACT } from '@/lib/core/env';
 import { set, useS } from '@/lib/studio/state';
 import { SITE_GROUPS, findSites } from '@/lib/library/sites';
@@ -18,6 +18,7 @@ const readSaved = (): string[] => { try { const v = JSON.parse(localStorage.getI
 export function Discover() {
   const tab = useS((s) => s.discover), open = useS((s) => s.sheet === 'discover');
   const [lib, setLib] = useState<Library | null>(null), [error, setError] = useState(''), [pick, setPick] = useState<Game | null>(null);
+  const chat = useScout(open && tab === 'ask');
   const load = () => { setError(''); library().then(setLib, (e: Error) => setError(e.message)); };
   useEffect(() => { if (open && !lib && !error) load(); }, [open, lib, error]);
   // Back from a game leads to the same place in the list.
@@ -33,7 +34,7 @@ export function Discover() {
         <div role="tabpanel" id="dc-p" aria-labelledby={'dc-t-' + tab} className="dc-panel">
           {pick && lib ? <Details key={pick.id} l={lib} g={pick} back={() => choose(null)} /> : null}
           <div hidden={!!pick || tab !== 'games'}><Games l={lib} error={error} retry={load} choose={choose} /></div>
-          <div hidden={!!pick || tab !== 'ask'} className="dc-ask"><Scout active={open && tab === 'ask'} showGame={(id) => void show(id)} /></div>
+          <div hidden={!!pick || tab !== 'ask'} className="dc-ask"><Scout chat={chat} active={open && tab === 'ask'} showGame={(id) => void show(id)} /></div>
           {!pick && tab === 'sites' ? <Websites /> : null}
         </div>
       </div>

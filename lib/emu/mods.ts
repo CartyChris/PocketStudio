@@ -4,6 +4,7 @@
    instead of corrupting the game. Text files mean the normal AI edit/review
    flow, history and diffs all work on mods. */
 import { baseName, type FileMap } from '../core/paths';
+import { fixN64 } from '../wasm/n64sum';
 import { fixChecksum, SUPPORTED_FIX, toBgr555, bgr555, type SysId } from '../wasm/romlab';
 import { baseOf } from './systems';
 
@@ -133,6 +134,7 @@ export function applyMod(rom: Uint8Array, mod: ModFile, sys: SysId): ModResult {
     out = r.bytes; checksumFixed = r.changed;
     if (r.changed) log.push('Header checksum repaired.');
   }
+  if (applied && mod.fixChecksum !== false && sys === 'n64' && fixN64(rom, b)) { checksumFixed = true; log.push('Header checksum repaired.'); }
   return { bytes: out, applied, errors, log, checksumFixed };
 }
 
