@@ -1,0 +1,45 @@
+# Opens every website that Discover lists (lib/library/sites.ts). Runs when the list changes, or by hand.
+name: links
+on:
+  push: { branches: [main, 'upgrade/**'], paths: ['lib/library/sites.ts', 'tests/links/**', '.github/workflows/links.yml'] }
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: node tests/links/links.mjs
+        env:
+          PROBE: >-
+            [["wikipedia","https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=game+boy+homebrew&format=json&origin=*&srlimit=3"],
+            ["github","https://api.github.com/search/repositories?q=gba+homebrew+game&per_page=3"],
+            ["stackexchange","https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=sprite+flicker&site=gamedev&pagesize=3&filter=default"],
+            ["arqade","https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=zelda+walkthrough&site=gaming&pagesize=3"],
+            ["hh-search","https://hh3.gbdev.io/api/search?title=ucity"],
+            ["hh-page","https://hh.gbdev.io/game/ucity"],
+            ["itch-search","https://itch.io/search?q=game+boy+rpg",1500],
+            ["itch-xml","https://itch.io/games/free/tag-gameboy.xml",900],
+            ["ddg-html","https://html.duckduckgo.com/html/?q=stardew+valley+mods",1200],
+            ["ddg-lite","https://lite.duckduckgo.com/lite/?q=stardew+valley+mods",1200],
+            ["ddg-api","https://api.duckduckgo.com/?q=game+boy&format=json&no_html=1"],
+            ["mojeek","https://www.mojeek.com/search?q=stardew+valley+mods",1200],
+            ["bing","https://www.bing.com/search?q=stardew+valley+mods&format=rss",900],
+            ["marginalia","https://api.marginalia.nu/public/search/game%20boy%20homebrew?count=3",700],
+            ["wiby","https://wiby.me/json/?q=game+boy",500],
+            ["youtube-rss","https://www.youtube.com/feeds/videos.xml?search_query=gba+tutorial",300],
+            ["youtube","https://www.youtube.com/results?search_query=game+boy+assembly+tutorial",200],
+            ["reddit","https://www.reddit.com/search.json?q=gba+homebrew&limit=3",300],
+            ["romhackplaza","https://romhackplaza.org/?s=zelda",600],
+            ["smwcentral","https://www.smwcentral.net/ajax.php?a=getsectionlist&s=smwhacks&n=1",700],
+            ["moddb-rss","https://rss.moddb.com/mods/feed/rss.xml",500],
+            ["archive","https://archive.org/advancedsearch.php?q=game+boy+programming+manual&fl[]=identifier&rows=3&output=json",400],
+            ["raw","https://raw.githubusercontent.com/gbdev/database/85f81ef3ab6f5a66ccf4ec2c6457b48026363ef0/entries/ucity/game.json"],
+            ["jsdelivr","https://cdn.jsdelivr.net/gh/retrobrews/nes-games@d20061bf9917e8bb8b947d4dba8c59372f5762a0/README.md",200],
+            ["pdroms-search","https://pdroms.de/?s=snes",500],
+            ["wikidata","https://en.wikibooks.org/w/api.php?action=query&list=search&srsearch=game+programming&format=json&origin=*&srlimit=3"],
+            ["strategywiki","https://strategywiki.org/w/api.php?action=query&list=search&srsearch=zelda&format=json&origin=*&srlimit=3"]]
