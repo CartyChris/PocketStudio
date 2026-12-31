@@ -14,7 +14,11 @@ PocketStudio is a Next.js app. Projects live in each visitor's browser, the AI u
 |---|---|
 | ![A 3D PlayStation game built in the browser](docs/screenshots/desktop-playstation.webp) | ![A 3D Nintendo 64 game built in the browser](docs/screenshots/desktop-n64.webp) |
 
-All screenshots come from the live site, taken by the `live` workflow. They show the version before the upgrades of 2026-12-29 (Level Studio, Tune Lab, sharing, the new first screen and workspace).
+| Find a free game | Play it | Ask for mods and guides |
+|---|---|---|
+| ![A free game in Discover on an iPhone](docs/screenshots/iphone-discover.webp) | ![A Game Boy Advance game with touch buttons](docs/screenshots/iphone-library-gba.webp) | ![Search results for mods with their sources](docs/screenshots/iphone-ask.webp) |
+
+All screenshots come from the live site, taken by the `live` workflow with an iPhone profile in WebKit and with Chrome. The pictures of the code editor and of the AI list are from 2026-12-24, the others from 2026-12-30.
 
 ## Install it as an app
 
@@ -397,7 +401,7 @@ npm run test:emulator    # real EmulatorJS with self-hosted mGBA + FCEUmm: input
 cd rust/pf-core && cargo test --features ffi-check   # 18 Rust tests
 ```
 
-`npm test` ran 475 tests on GitHub on 2026-12-29: 466 passed and 9 were skipped because they need the Rust fixtures. The `preview` job makes those first, and there all 475 passed. The first screen loaded 253.2 kB of JavaScript, gzipped, out of 1,366 kB for the whole studio.
+`npm test` ran 496 tests on GitHub on 2026-12-30: 487 passed and 9 were skipped because they need the Rust fixtures, which the `preview` job makes first. The first screen loaded 256.5 kB of JavaScript, gzipped, out of 1,456 kB for the whole studio.
 
 ### Browsers tested
 
