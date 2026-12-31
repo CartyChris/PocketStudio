@@ -24,7 +24,8 @@ export function Sheet({ id, title, children, wide, onClose }: { id: string; titl
     const prev = document.activeElement as HTMLElement | null;
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
     addEventListener('keydown', k);
-    setTimeout(() => ref.current?.querySelector<HTMLElement>('input,textarea,button:not(.sheet-x)')?.focus(), 30);
+    // Not when a field in it was already tapped: the focus stays there.
+    setTimeout(() => { if (!ref.current?.contains(document.activeElement)) ref.current?.querySelector<HTMLElement>('input,textarea,button:not(.sheet-x)')?.focus(); }, 30);
     return () => { removeEventListener('keydown', k); prev?.focus?.(); };
   }, [open]);
   if (!open) return null;
