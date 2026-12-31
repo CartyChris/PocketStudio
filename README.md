@@ -71,7 +71,7 @@ It opens without a connection after one visit. The first screen loads first; the
 
 - **Games**: 1,660 free homebrew entries (1,327 of them games) for Game Boy, Game Boy Color, GBA, NES, SNES, Genesis and Master System, from [Homebrew Hub](https://hh.gbdev.io/) and [RetroBrews](https://github.com/retrobrews). Search, filter, tap **Play**: the game is fetched from its collection, checked, and opened as a project with its saves, its makers and its licence (`ABOUT.md`). Change it in ROM Lab or with the AI. 23 games come with the site and need no other server; their licence texts are in `library/bundled/LICENSES.txt`.
 - **Ask**: a research chat for free games, mods, help with a game and lessons. It searches PocketStudio's library and guides, itch.io, GameBanana, Modrinth, SMW Central, GitHub, StrategyWiki, Arqade, Wikipedia, Game Development and Retrocomputing Stack Exchange, MDN and Hacker News, reads pages, and answers with links. Any AI provider works; without one you get the plain results. Links the search did not return are removed from the answer, because models invent addresses. With a Claude, OpenAI or OpenRouter key you can switch on their own search of the whole web (about 1 cent a search).
-- **Websites**: 44 places for homebrew, web games, mods, lessons, art and sound. `node tests/links/links.mjs` opens each one.
+- **Websites**: 43 places for homebrew, web games, mods, lessons, art and sound. `node tests/links/links.mjs` opens each one.
 - **The AI agent** has the same tools: `web.search`, `web.read`, `library.find`, `library.add`. It opens only addresses that came from a search, from a page it read or from you.
 - **What is not here**: copies of commercial games, and sites that share them. Mods and patches need your own copy of the game.
 

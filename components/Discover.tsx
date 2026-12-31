@@ -60,9 +60,13 @@ export function Shot({ l, g }: { l: Library; g: Game }) {
 /* ----- games ----- */
 const KINDS: [Kind | '', string][] = [['game', 'Games'], ['demo', 'Demos'], ['tool', 'Tools'], ['music', 'Music'], ['', 'Everything']];
 const STEP = 36;
+type Only = '' | 'picks' | 'saved' | 'two' | 'code' | 'have';
+/** The search and filters stay while the studio is open: after playing a game the same list is there again. */
+let last: { ask: Ask; only: Only } = { ask: { q: '', system: '', kind: 'game', sort: 'best' }, only: ARTIFACT ? 'have' : '' };
 function Games({ l, error, retry, choose }: { l: Library | null; error: string; retry(): void; choose(g: Game): void }) {
-  const [ask, setAsk] = useState<Ask>({ q: '', system: '', kind: 'game', sort: 'best' }), [only, setOnly] = useState<'' | 'picks' | 'saved' | 'two' | 'code' | 'have'>(ARTIFACT ? 'have' : ''), [n, setN] = useState(STEP), [saved, setSaved] = useState<string[]>([]), end = useRef<HTMLDivElement>(null);
+  const [ask, setAsk] = useState<Ask>(last.ask), [only, setOnly] = useState<Only>(last.only), [n, setN] = useState(STEP), [saved, setSaved] = useState<string[]>([]), end = useRef<HTMLDivElement>(null);
   useEffect(() => { const f = () => setSaved(readSaved()); f(); addEventListener('pf-saved-games', f); return () => removeEventListener('pf-saved-games', f); }, []);
+  useEffect(() => { last = { ask, only }; }, [ask, only]);
   const [list, loose] = useMemo<[Game[], boolean]>(() => {
     if (!l) return [[], false];
     const a: Ask = { ...ask, two: only === 'two', code: only === 'code', have: only === 'have' }, cut = (g: Game[]) => (only === 'picks' ? g.filter((x) => x.star) : only === 'saved' ? g.filter((x) => saved.includes(x.id)) : g);
