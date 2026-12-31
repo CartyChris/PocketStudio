@@ -41,7 +41,7 @@ test('find a game on a phone, look at it, play it; it is a project with credits,
   assert.ok(await page.evaluate(() => { const s = document.querySelector('.sheet-body'); return s.scrollWidth <= s.clientWidth + 1; }), 'nothing sticks out sideways');
   await page.click('.dc-acts .btn.primary'); await page.waitForSelector('.sheet', { state: 'detached', timeout: 30000 });
   await page.waitForFunction((t) => document.body.innerText.includes(t), nes.t); assert.ok(asked.some((u) => u.includes('raw.githubusercontent.com/')));
-  await page.click('.nav-btn:has-text("Projects")'); await page.click('.make-card:has-text("Free games")'); await page.click('.dc-acts .btn.primary:has-text("Play on")'); await page.waitForSelector('.sheet', { state: 'detached' });
+  await page.click('.nav-btn:has-text("Projects")'); await page.click('.make-card:has-text("Free games")'); await page.click(`.dc-card:has(.dc-name:text-is("${nes.t.replace(/"/g, '\\"')}"))`); await page.click('.dc-acts .btn.primary:has-text("Play on")'); await page.waitForSelector('.sheet', { state: 'detached' });
   await page.click('.nav-btn:has-text("Projects")'); assert.equal(await page.locator('.pcard').count(), 1, 'no second copy'); assert.deepEqual(errors, []); await ctx.close();
 });
 

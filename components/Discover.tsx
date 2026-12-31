@@ -21,6 +21,7 @@ export function Discover() {
   const chat = useScout(open && tab === 'ask');
   const load = () => { setError(''); library().then(setLib, (e: Error) => setError(e.message)); };
   useEffect(() => { if (open && !lib && !error) load(); }, [open, lib, error]);
+  useEffect(() => { if (!open) setPick(null); }, [open]);
   // Back from a game leads to the same place in the list.
   const was = useRef(0), body = () => document.querySelector<HTMLElement>('.sheet[aria-label="Discover"] .sheet-body');
   const choose = (g: Game | null) => { const b = body(); if (g && b && !pick) was.current = b.scrollTop; setPick(g); const to = g ? 0 : was.current; requestAnimationFrame(() => { const el = body(); if (el) el.scrollTop = to; }); };
