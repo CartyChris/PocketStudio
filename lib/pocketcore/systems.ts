@@ -21,7 +21,7 @@ const START = b('start', 'Start'), SELECT = b('select', 'Select');
 
 export const CORE_SYSTEMS: CoreSystem[] = [
   { id: 'gba', name: 'Game Boy Advance', core: 'mgba', exts: ['gba', 'agb'], w: 240, h: 160, ramBase: 0x02000000, cpu: 'arm', face: [b('b', 'B'), b('a', 'A')], shoulder: [b('l', 'L'), b('r', 'R')], small: [SELECT, START] },
-  { id: 'gb', name: 'Game Boy / Color', core: 'mgba', exts: ['gb', 'gbc', 'sgb', 'dmg'], w: 160, h: 144, ramBase: 0xc000, cpu: 'sm83', face: [b('b', 'B'), b('a', 'A')], shoulder: [], small: [SELECT, START] },
+  { id: 'gb', name: 'Game Boy / Color', core: 'mgba', exts: ['gb', 'gbc', 'cgb', 'sgb', 'dmg'], w: 160, h: 144, ramBase: 0xc000, cpu: 'sm83', face: [b('b', 'B'), b('a', 'A')], shoulder: [], small: [SELECT, START] },
   { id: 'nes', name: 'NES / Famicom', core: 'fceumm', exts: ['nes', 'unf', 'unif'], w: 256, h: 224, ramBase: 0, cpu: '6502', face: [b('b', 'B'), b('a', 'A')], shoulder: [], small: [SELECT, START] },
   { id: 'snes', name: 'Super Nintendo', core: 'snes9x', exts: ['sfc', 'smc', 'fig', 'swc'], w: 256, h: 224, ramBase: 0x7e0000, cpu: '65816', face: [b('y', 'Y'), b('b', 'B'), b('x', 'X'), b('a', 'A')], shoulder: [b('l', 'L'), b('r', 'R')], small: [SELECT, START] },
   { id: 'segaMD', name: 'Genesis / Mega Drive', core: 'genesis', exts: ['gen', 'smd', 'mdx'], w: 320, h: 224, ramBase: 0xff0000, cpu: '68000', face: [b('y', 'A'), b('b', 'B'), b('a', 'C')], shoulder: [], small: [b('select', 'Mode'), START] },

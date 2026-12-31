@@ -736,6 +736,12 @@
     "from": "  if (bg_list_index_save != bg_list_index)\n",
     "to": "  if (0 && bg_list_index_save != bg_list_index)\n",
     "why": "loading a state always rebuilds the tile cache (it stayed blank on Game Gear)"
+   },
+   {
+    "file": "libretro/libretro.c",
+    "from": "      bitmap.viewport.changed = 9;\n\n   reg0_prev",
+    "to": "      bitmap.viewport.changed |= 9;\n\n   reg0_prev",
+    "why": "a Master System game that switches to 224 lines kept 192 and was cut off (the pending change was overwritten)"
    }
   ]
  },

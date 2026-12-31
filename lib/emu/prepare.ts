@@ -10,6 +10,7 @@ import { AMBIGUOUS, EMU_CDN, PATCH_EXT, SYSTEMS, baseOf, byId, coreFor, systemFo
 import { ARTIFACT } from '../core/env';
 import { coreSystem } from '../pocketcore/systems';
 import { applyMod, cheatsOf, findMod, parseMod } from './mods';
+import { isCartFile, isGzip, isZip, notAGame, openGame, provenSystem, type Opened } from './container';
 
 export interface EmuSettings { system?: string; core?: string; resume?: boolean; mods?: boolean; patch?: string }
 export interface PageOpts {
@@ -97,7 +98,22 @@ async function sniff(files: FileMap, game: string, deps: Deps): Promise<string> 
 export async function prepareGame(files: FileMap, game: string, settings: EmuSettings, deps: Deps): Promise<Prepared> {
   const log: string[] = [], errors: string[] = [], blobs = new Map<string, Blob>();
   const out: FileMap = { ...files };
-  let sysId = settings.system || systemForPath(game) || 'auto';
+  const e = extOf(game), isSheet = ['cue', 'm3u', 'ccd', 'gdi', 'toc'].includes(e);
+  let sysId = settings.system || systemForPath(game) || 'auto', opened: Opened | null = null, romName = baseName(game);
+  // The bytes come before the name: downloads are often packed, misnamed, or not a game at all (./container.ts).
+  const cart = isCartFile(game), arcade = /^(arcade|mame)$/.test(settings.system || '');
+  if (isBin(files[game]) && !isSheet && !arcade && (cart || /^(zip|gz|bin|md|rom)$/.test(e))) {
+    const start = await bytesOf(files, game, deps, 96 * 1024), wrong = start ? notAGame(start) : '';
+    if (wrong) return { system: byId(sysId) || null, files: out, blobs, log, errors, modPath: null, modded: false, message: { title: 'This file is not a game', body: baseName(game) + ' is ' + wrong } };
+    if (start && (isZip(start) || isGzip(start))) {
+      opened = openGame((await bytesOf(files, game, deps))!, game, await zipper());
+      if (opened) { romName = opened.name; if (opened.note) log.push(opened.note); if (!settings.system) sysId = systemForPath(opened.name) || 'auto'; }
+      else if (cart) return { system: byId(sysId) || null, files: out, blobs, log, errors, modPath: null, modded: false, message: { title: 'No game in this file', body: baseName(game) + ' is a ZIP archive without a game that PocketStudio knows. Import it with Projects > Import to see what is inside.' } };
+    }
+    const proven = !settings.system && sysId !== 'auto' ? provenSystem(opened ? opened.bytes : start || new Uint8Array(), sysId) : null;
+    if (proven) { log.push(romName + ' is a ' + (byId(proven.system)?.name || proven.system) + ' game, whatever its name says.'); sysId = proven.system; romName = baseOf(romName) + '.' + proven.ext; }
+  }
+  if (sysId === 'auto' && opened) { const id = identify(opened.bytes.subarray(0, 96 * 1024)); sysId = byId(id) ? id : 'segaMD'; }
   if (sysId === 'auto') { sysId = await sniff(files, game, deps); log.push('Detected ' + (byId(sysId)?.name || sysId) + ' from the file contents.'); }
   const system = byId(sysId) || null;
   const base: Prepared = { system, files: out, blobs, log, errors, modPath: null, modded: false };
@@ -112,8 +128,6 @@ export async function prepareGame(files: FileMap, game: string, settings: EmuSet
 
   // 1. The game data: multi-file discs are zipped (EmulatorJS unpacks them); single files may be patched and modded.
   let gamePath = game;
-  const e = extOf(game);
-  const isSheet = ['cue', 'm3u', 'ccd', 'gdi', 'toc'].includes(e);
   let modded = false;
   if (isSheet) {
     const parts = await discParts(files, game);
@@ -127,7 +141,7 @@ export async function prepareGame(files: FileMap, game: string, settings: EmuSet
     const modPath = settings.mods === false ? null : findMod(files, game);
     const patchPath = settings.patch && PATCH_EXT.includes(extOf(settings.patch)) && files[settings.patch] !== undefined ? settings.patch : null;
     if (modPath || patchPath) {
-      let rom = await bytesOf(files, game, deps);
+      let rom = opened ? opened.bytes : await bytesOf(files, game, deps);
       if (!rom) return { ...base, message: { title: 'Game data missing', body: game + ' has no stored data. Upload it again.' } };
       if (patchPath) {
         try { rom = applyPatch(rom, (await bytesOf(files, patchPath, deps))!); log.push('Applied ' + patchPath + '.'); modded = true; }
@@ -138,13 +152,15 @@ export async function prepareGame(files: FileMap, game: string, settings: EmuSet
         const { mod, error } = parseMod(await text(files, modPath));
         if (error) errors.push(modPath + ': ' + error);
         else if (mod && mod.enabled !== false && mod.ops?.length) {
-          const r = applyMod(rom, mod, (AMBIGUOUS.includes(e) ? 'unknown' : system.id) as SysId);
+          const r = applyMod(rom, mod, (AMBIGUOUS.includes(e) && !opened ? 'unknown' : system.id) as SysId);
           r.log.forEach((l) => log.push(l)); r.errors.forEach((x) => errors.push(modPath + ': ' + x));
           if (r.applied) { rom = r.bytes; modded = true; }
         }
       }
-      if (modded) { gamePath = 'pf-emu/' + baseName(game); virt(gamePath, '__emu_game__', rom); }
+      if (modded) { gamePath = 'pf-emu/' + romName; virt(gamePath, '__emu_game__', rom); }
     }
+    if (!modded && opened) { gamePath = 'pf-emu/' + romName; virt(gamePath, '__emu_game__', opened.bytes); }
+    else if (!modded && romName !== baseName(game)) { const b = await bytesOf(files, game, deps); if (b) { gamePath = 'pf-emu/' + romName; virt(gamePath, '__emu_game__', b); } }
   }
   base.modded = modded;
 
@@ -177,7 +193,7 @@ export async function prepareGame(files: FileMap, game: string, settings: EmuSet
   if (cheats.length) log.push(cheats.length + ' cheat' + (cheats.length > 1 ? 's' : '') + ' available in the emulator menu.');
 
   // Cartridges run on PocketCore: starts at once, no download beyond a small core. (.fds needs a BIOS, so it stays with EmulatorJS.)
-  if ((pocketFor(system.id) || (settings.core === POCKET && coreSystem(system.id))) && !isSheet && e !== 'fds' && !/^(zip|7z|rar)$/.test(e) && (!settings.core || settings.core === POCKET || (ARTIFACT && !(deps.localCores ?? (await localCores(deps.vendor))).includes(core)))) {
+  if ((pocketFor(system.id) || (settings.core === POCKET && coreSystem(system.id))) && !isSheet && e !== 'fds' && !/^(zip|7z|rar)$/.test(extOf(gamePath)) && (!settings.core || settings.core === POCKET || (ARTIFACT && !(deps.localCores ?? (await localCores(deps.vendor))).includes(core)))) {
     return { ...base, page: { game: gamePath, gameName: saveKey, saveKey, system: system.id, core: POCKET, dataPath: '', threads: false, state, srm, cheats } };
   }
   const local = deps.localCores ?? (await localCores(deps.vendor));

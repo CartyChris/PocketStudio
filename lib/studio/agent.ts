@@ -31,7 +31,7 @@ const files = (): FileMap => get().project?.files || {};
 const mimeOfExport = (p: string) => (/\.html?$/i.test(p) ? 'text/html' : /\.png$/i.test(p) ? 'image/png' : 'application/octet-stream');
 
 /** The open project as the agent sees it. One object per run: some tools keep a session (a running game) on it. */
-function studioContext(signal: AbortSignal, pid: string): ToolContext & Record<string, unknown> {
+function studioContext(signal: AbortSignal, pid: string, given = ''): ToolContext & Record<string, unknown> {
   const mine = () => { if (get().project?.id !== pid) throw new Error('The project was closed.'); };
   const put = (path: string, entry: FileMap[string]) => { mine(); replaceFiles({ ...files(), [path]: entry }, typeof entry === 'string' ? undefined : get().file || undefined); };
   const bytes = async (path: string) => { const e = files()[path]; if (e === undefined) return null; if (typeof e === 'string') return new TextEncoder().encode(e); const b = await Store.getBlob(e.id); return b ? new Uint8Array(await b.arrayBuffer()) : null; };
@@ -49,7 +49,7 @@ function studioContext(signal: AbortSignal, pid: string): ToolContext & Record<s
     }
   };
   return {
-    signal, studio,
+    signal, studio, given,
     list: () => Object.keys(files()).sort(),
     readText: (p) => { const e = files()[p]; return typeof e === 'string' ? e : null; },
     readBytes: bytes,
@@ -74,13 +74,13 @@ function studioContext(signal: AbortSignal, pid: string): ToolContext & Record<s
 const kindOf = (f: FileMap): ProjectKind => { const all = Object.keys(f); return f['rom.json'] !== undefined ? 'rom' : all.some((p) => isGameFile(p, all)) ? 'mod' : all.some((p) => /\.(html?|tsx?|jsx?|css)$/i.test(p)) ? 'web' : 'unknown'; };
 /** Tools worth offering for this kind of project: a short list keeps small models on track. */
 async function toolsFor(kind: ProjectKind, files: FileMap): Promise<Tool[]> {
-  const [a, b, c, d, e, f] = await Promise.all([import('../agent/tools-project'), import('../romtools/tools'), import('../kb/tools'), import('../assets/tools'), import('../agent/tools-examples'), import('../agent/tools-studio')]);
-  const project = a.projectTools, studio = f.studioTools;
-  if (kind === 'web') return [...project.filter((t) => t.name.startsWith('files.')), ...studio.filter((t) => t.name.startsWith('preview.')), ...c.kbTools, ...d.assetTools];
-  if (kind === 'mod') return [...project.filter((t) => t.name !== 'project.build'), ...b.romTools, ...studio.filter((t) => t.name === 'port.html'), ...c.kbTools, ...d.assetTools.filter((t) => t.name !== 'assets.music')];
+  const [a, b, c, d, e, f, w] = await Promise.all([import('../agent/tools-project'), import('../romtools/tools'), import('../kb/tools'), import('../assets/tools'), import('../agent/tools-examples'), import('../agent/tools-studio'), import('../agent/tools-web')]);
+  const project = a.projectTools, studio = f.studioTools, web = w.webToolsHere(), lookUp = web.filter((t) => t.name.startsWith('web.'));
+  if (kind === 'web') return [...project.filter((t) => t.name.startsWith('files.')), ...studio.filter((t) => t.name.startsWith('preview.')), ...c.kbTools, ...lookUp, ...d.assetTools];
+  if (kind === 'mod') return [...project.filter((t) => t.name !== 'project.build'), ...b.romTools, ...studio.filter((t) => t.name === 'port.html'), ...c.kbTools, ...lookUp, ...d.assetTools.filter((t) => t.name !== 'assets.music')];
   const system = (() => { try { return String(JSON.parse(String(files['rom.json'])).system).toLowerCase(); } catch { return ''; } })(), full = kind === 'rom' && !!system && !coreSystem(system);   // DS, N64: seen in the live preview
-  if (kind === 'rom') return [...project.filter((t) => !full || !t.name.startsWith('game.')), ...e.exampleTools, ...c.kbTools, ...d.assetTools, ...b.romTools.filter((t) => /^(ram\.search|rom\.tiles|rom\.disassemble)$/.test(t.name)), ...studio.filter((t) => t.name === 'port.html' || (full && t.name.startsWith('preview.')))];
-  return [...project, ...e.exampleTools, ...studio, ...c.kbTools, ...d.assetTools];
+  if (kind === 'rom') return [...project.filter((t) => !full || !t.name.startsWith('game.')), ...e.exampleTools, ...c.kbTools, ...lookUp, ...d.assetTools, ...b.romTools.filter((t) => /^(ram\.search|rom\.tiles|rom\.disassemble)$/.test(t.name)), ...studio.filter((t) => t.name === 'port.html' || (full && t.name.startsWith('preview.')))];
+  return [...project, ...e.exampleTools, ...studio, ...c.kbTools, ...web, ...d.assetTools];
 }
 
 const s = (v: unknown) => (typeof v === 'string' ? v : v === undefined ? '' : JSON.stringify(v)).slice(0, 60);
@@ -89,6 +89,7 @@ export function describe(tool: string, a: Record<string, unknown>): string {
   const L: Record<string, string> = {
     'files.list': 'Looking at the project', 'files.read': 'Reading ' + s(a.path), 'files.search': 'Searching for "' + s(a.query ?? a.text) + '"', 'files.outline': 'Mapping ' + s(a.path), 'project.build': 'Building the game', 'game.play': 'Playing the game', 'game.compare': 'Comparing two versions',
     'preview.look': 'Running the app and looking', 'preview.play': 'Trying the app out', 'port.html': 'Porting to one HTML file', 'examples.list': 'Browsing example games', 'examples.read': 'Studying ' + s(a.system) + '/' + s(a.game), 'examples.use': 'Starting from ' + s(a.system) + '/' + s(a.game),
+    'web.search': 'Searching the web for "' + s(a.query) + '"', 'web.read': 'Reading ' + s(a.url).replace(/^https?:\/\/(www\.)?/, ''), 'library.find': 'Looking for free games: ' + s(a.query), 'library.add': 'Adding a free game',
     'kb.search': 'Looking up "' + s(a.query) + '"', 'kb.read': 'Reading the guide "' + s(a.id) + '"', 'assets.search': 'Finding art: ' + s(a.query), 'assets.get': 'Getting art: ' + s(a.name ?? a.names), 'assets.convert_image': 'Converting ' + s(a.image), 'assets.music': 'Choosing music',
     'rom.info': 'Identifying the game', 'rom.find_text': 'Finding text "' + s(a.text) + '"', 'rom.disassemble': 'Reading machine code', 'rom.tiles': 'Looking at the graphics', 'ram.search': 'Searching the game\'s memory', 'rom.make_mod_op': 'Writing the mod', 'rom.cheat': 'Working out a cheat code'
   };
@@ -189,7 +190,7 @@ async function work(prompt: string, opts: RunOptions): Promise<void> {
     if (images.length) history.push({ role: 'user', content: [{ type: 'text', text: 'Pictures from the person:' }, ...images.map((url): Part => ({ type: 'image_url', image_url: { url } }))] }, { role: 'assistant', content: 'I have the pictures.' });
     // A small free window gets short results, a large one remembers more of what was read.
     const room = await contextFor(provider, model).catch(() => 32000), limits = { resultChars: Math.max(2500, Math.min(9000, Math.floor(room * 0.5))), fresh: room >= 60000 ? 5 : 2 };
-    report = await runAgent({ goal, limits, tools, ctx: studioContext(mine.signal, pid), ask, signal: mine.signal, vision: true, kind, kbIndex: kbIndex(), history, onEvent,
+    report = await runAgent({ goal, limits, tools, ctx: studioContext(mine.signal, pid, goal), ask, signal: mine.signal, vision: true, kind, kbIndex: kbIndex(), history, onEvent,
       inbox: () => { const q = get().ai.queue; if (q.length) setAI({ queue: [] }); return q.map((x) => x.text); },
       onSave: keep, ...(back ? { resume: { ...back, note: resumeNote(back, get().project!.files) } } : {}) });
     text = reportText(report); head = headline(report);

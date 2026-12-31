@@ -60,3 +60,8 @@ export function findSites(q: string, group?: SiteGroup): Site[] {
   const words = norm(q).split(/\s+/).filter(Boolean);
   return SITES.filter((s) => (!group || s.group === group) && words.every((w) => norm(s.name + ' ' + s.about + ' ' + s.tags + ' ' + SITE_GROUPS.find((g) => g[0] === s.group)![1]).includes(w)));
 }
+/** For a question in plain words: the sites that fit any of them, best first. */
+export function suggestSites(words: string[], groups: SiteGroup[]): Site[] {
+  const w = words.map(norm), has = (text: string, x: string) => new RegExp('(^|[^a-z0-9])' + x.replace(/[^a-z0-9]/g, '\\$&')).test(norm(text));
+  return SITES.filter((s) => groups.includes(s.group)).map((s): [Site, number] => [s, w.reduce((n, x) => n + (has(s.tags + ' ' + s.name, x) ? 2 : has(s.about, x) ? 1 : 0), 0)]).filter((e) => e[1]).sort((a, b) => b[1] - a[1]).map((e) => e[0]);
+}

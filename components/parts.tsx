@@ -23,6 +23,7 @@ const SHEETS: Record<string, ReturnType<typeof laterSheet>> = {
   search: laterSheet(['search'], 'Search in all files', () => import('./SearchSheet').then((m) => m.SearchSheet), true),
   go: laterSheet(['goto', 'symbols'], 'Go to', () => import('./GoSheet').then((m) => m.GoSheet)),
   share: laterSheet(['share'], 'Share project', () => import('./ShareSheet').then((m) => m.ShareSheet)),
+  discover: laterSheet(['discover'], 'Discover', () => import('./Discover').then((m) => m.Discover), true),
   console: laterSheet(['starters'], 'New console game', () => import('./StarterSheet').then((m) => m.StarterSheet), true),
   level: laterSheet(['level'], 'Level Studio', () => import('./LevelStudio').then((m) => m.default), true),
   pixel: laterSheet(['pixel'], 'Pixel Studio', () => import('./PixelStudio').then((m) => m.default), true),

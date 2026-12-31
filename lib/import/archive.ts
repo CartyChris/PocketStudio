@@ -6,6 +6,7 @@ import { zipper } from '../core/zip';
 import { BIN_MIME, LIMITS, cleanPath, extOf, isBin, looksLikeText, mimeOf, type FileMap } from '../core/paths';
 import { Store, uid } from '../core/store';
 import { ARTIFACT } from '../core/env';
+import { identify } from '../wasm/romlab';
 
 export const SKIP = /(^|\/)(node_modules|\.git|\.hg|\.svn|\.next|\.nuxt|\.turbo|\.cache|\.parcel-cache|__pycache__|\.venv|venv|\.idea|\.vscode|\.DS_Store|Thumbs\.db|__MACOSX)(\/|$)/;
 
@@ -39,7 +40,9 @@ export async function addFiles(base: FileMap, incoming: Incoming[], prefix = '')
   let added = 0, bytes = 0, count = Object.keys(files).length;
   const pre = prefix ? prefix.replace(/\/+$/, '') + '/' : '';
   for (const f of incoming) {
-    const path = cleanPath(pre + f.path);
+    let path = cleanPath(pre + f.path);
+    // .md is Markdown, and also what Mega Drive games are often called: the bytes tell them apart.
+    if (path && extOf(path) === 'md' && !looksLikeText(f.bytes) && identify(f.bytes.subarray(0, 1024)) === 'segaMD') path = path.replace(/md$/i, 'gen');
     if (!path || SKIP.test(path)) { skipped.push(f.path + ' (name not allowed)'); continue; }
     if (files[path] === undefined && count >= LIMITS.filesPerProject) { skipped.push(path + ' (project has ' + LIMITS.filesPerProject + ' files)'); continue; }
     const ext = extOf(path);

@@ -112,6 +112,14 @@ export async function auditTheme(browser, base, themeId, opts = {}) {
     const card = page.locator('.make-card', { hasText: name }).first();
     if (await card.count()) { await card.click(); await page.waitForTimeout(250); await run('sheet ' + label); await page.keyboard.press('Escape'); await page.waitForTimeout(150); }
   }
+  // Discover: the list, a game, an answer with a note and sources, and the websites
+  const disc = page.locator('.make-card', { hasText: 'Free games' }).first();
+  if (await disc.count()) {
+    await page.evaluate(() => { try { localStorage.setItem('pf.scout.chat', JSON.stringify([{ role: 'user', text: 'mods?' }, { role: 'assistant', text: 'Try [this](https://a.org/) **now**.', note: 'No AI is connected, so these are plain search results.', steps: [{ kind: 'look', text: 'x', topic: 'mods', found: 1 }], hits: [{ title: 'A mod', url: 'https://a.org/', text: 'About it', from: 'GameBanana', topic: 'mods' }, { title: 'a/b', url: 'https://github.com/a/b', repo: 'a/b', text: 'Code', from: 'GitHub', topic: 'mods' }] }])); } catch { /* storage may be blocked */ } });
+    await disc.click(); await page.locator('.dc-card').first().waitFor({ timeout: 20000 }); await page.waitForTimeout(250); await run('sheet discover games');
+    await page.locator('.dc-card').first().click(); await run('sheet discover one game'); await page.locator('.dc-tabs button', { hasText: 'Ask' }).click(); await page.locator('.sc-hits, .sc-hello').first().waitFor(); await run('sheet discover ask');
+    await page.locator('.dc-tabs button', { hasText: 'Websites' }).click(); await run('sheet discover websites'); await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+  }
   // the console game gallery: loading, then a console with pictures, and one without
   if (await page.locator('.st-open').count()) {
     await page.click('.st-open'); await page.locator('.st-card').first().waitFor({ timeout: 20000 }); await run('sheet console games');

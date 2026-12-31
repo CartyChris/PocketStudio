@@ -32,6 +32,8 @@ export function Cover({ id, name, kind, system }: { id: string; name: string; ki
 /* ----- tools: three tones that follow the theme (.i1 accent, .i2 quiet, .i0 cut-out) ----- */
 const px = (rows: string[], x: number, y: number, s: number) => rows.map((r, j) => [...r].map((c, i) => (c === '#' ? `M${x + i * s} ${y + j * s}h${s}v${s}h${-s}z` : '')).join('')).join('');
 const TOOLS: Record<string, ReactNode> = {
+  discover: <><path className="i2" d="M6 12h15v11H6zM27 12h15v11H27zM6 28h15v11H6z" /><path className="i1" d="M34.5 25.5l2.6 5.4 5.9.8-4.3 4.1 1.1 5.9-5.3-2.9-5.3 2.9 1.1-5.9-4.3-4.1 5.9-.8z" /></>,
+  scout: <><path className="i2" d="M10 7h28a4 4 0 0 1 4 4v17a4 4 0 0 1-4 4H22l-9 8v-8h-3a4 4 0 0 1-4-4V11a4 4 0 0 1 4-4z" /><path className="i1" d="M23 12a7 7 0 1 0 4 12.700l4.200 4.200 2.200-2.200-4.200-4.200A7 7 0 0 0 23 12zm0 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8z" /></>,
   console: <><rect className="i2" x="4" y="13" width="40" height="22" rx="11" /><path className="i0" d="M12 21h3v-3h4v3h3v4h-3v3h-4v-3h-3z" /><circle className="i1" cx="31" cy="26" r="3" /><circle className="i1" cx="37" cy="21" r="3" /></>,
   level: <><path className="i2" d="M4 36h40v6H4zM26 26h18v4H26z" /><path className="i2" d="M7 30h6v6H7zM13 24h6v12h-6z" /><path className="i1" d="M35 9h2v17h-2zM37 9l8 4-8 4z" /></>,
   pixel: <><rect className="i2" x="6" y="6" width="36" height="36" rx="6" /><path className="i1" d={px(['.#.#.', '#####', '#####', '.###.', '..#..'], 11.5, 12, 5)} /></>,

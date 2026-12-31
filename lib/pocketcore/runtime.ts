@@ -133,8 +133,11 @@ export class Machine {
     return this.bytes(this.stateBuf, n).slice();
   }
   loadState(s: Uint8Array): boolean {
-    const p = this.ex.pc_alloc(s.length); this.bytes(p, s.length).set(s);
-    const ok = this.ex.pc_state_load(p, s.length) !== 0; this.ex.pc_free(p); return ok;
+    const p = this.ex.pc_alloc(s.length), v = new DataView(s.buffer, s.byteOffset, s.length); this.bytes(p, s.length).set(s);
+    let ok = this.ex.pc_state_load(p, s.length) !== 0;
+    // mGBA refuses its own GBA states when they were saved while a long copy was catching up (a negative cycle count at 0x68). Zero is right.
+    if (!ok && s.length > 0x70 && v.getUint32(0, true) >>> 16 === 0x0100 && v.getInt32(0x68, true) < 0) { this.bytes(p + 0x68, 4).fill(0); ok = this.ex.pc_state_load(p, s.length) !== 0; }
+    this.ex.pc_free(p); return ok;
   }
 
   /** The battery-backed save, if the game has one. */
@@ -170,9 +173,14 @@ export class Machine {
 
 /** Small in-memory fixes that emulators need but the file itself should not carry. The ROM you download is never touched. */
 export function prepareRom(rom: Uint8Array, ext: string): Uint8Array {
-  // Homebrew Game Boy files leave the boot-logo area empty; emulators use its first bytes to recognise a cartridge.
-  if (/^(gb|gbc|sgb|cgb)$/.test(ext) && rom.length >= 0x150 && rom.subarray(0x104, 0x108).every((b) => b === 0)) { const r = rom.slice(); r.set([0xce, 0xed, 0x66, 0x66], 0x104); return r; }
-  return rom;
+  // GBA homebrew without the fixed header byte: the console would refuse it, players expect it to start.
+  if (/^(gba|agb)$/.test(ext)) { if (rom.length < 0xc0 || rom[3] !== 0xea || rom[0xb2] === 0x96) return rom; const r = rom.slice(); r[0xb2] = 0x96; return r; }
+  if (!/^(gb|gbc|sgb|cgb|dmg)$/.test(ext) || rom.length < 0x108) return rom;
+  // Homebrew and unlicensed Game Boy files leave the boot-logo area empty or put something else there. Emulators use its
+  // first bytes to recognise a cartridge, so those are filled in. A real cartridge is also never smaller than 32 KB.
+  const logo = rom[0x104] === 0xce && rom[0x105] === 0xed && rom[0x106] === 0x66 && rom[0x107] === 0x66;
+  if (logo && rom.length >= 0x8000) return rom;
+  const r = new Uint8Array(Math.max(0x8000, rom.length)); r.fill(0xff); r.set(rom); r.set([0xce, 0xed, 0x66, 0x66], 0x104); return r;
 }
 
 /** A tiny, stable fingerprint of a picture (FNV-1a), for "did anything change?" checks. */

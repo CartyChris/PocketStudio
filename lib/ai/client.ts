@@ -15,7 +15,7 @@ import { ARTIFACT } from '../core/env';
 export { houseInfo, type HouseInfo } from './house';
 export type Part = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
 export interface Msg { role: 'system' | 'user' | 'assistant'; content: string | Part[]; /** The conversation up to here stays the same in later requests, so it may be cached. */ cache?: boolean }
-export interface StreamHandlers { onText(t: string): void; onReasoning?(t: string): void; onMeta?(m: { model?: string; usage?: Usage; finish?: string }): void }
+export interface StreamHandlers { onText(t: string): void; /** A web page the answer rests on, when the provider searches the web itself. */ onSource?(s: { url: string; title: string }): void; /** What it searches for. */ onSearch?(q: string): void; onReasoning?(t: string): void; onMeta?(m: { model?: string; usage?: Usage; finish?: string }): void }
 export class AIError extends Error {
   status: number; code?: Trouble; /** Milliseconds the provider asks us to wait. */ retryAfter?: number;
   constructor(msg: string, status = 0, more: { code?: Trouble; retryAfter?: number } = {}) { super(msg); this.status = status; this.code = more.code; this.retryAfter = more.retryAfter; }
@@ -56,12 +56,13 @@ function failure(id: ProviderId, status: number, msg: string, h?: Headers): AIEr
 
 /** OpenAI-style chunks. Some providers send thinking as its own field, Mistral as typed parts of the content. */
 function openaiPiece(j: any): Piece {
+  const cited = (j.choices?.[0]?.delta?.annotations || j.choices?.[0]?.message?.annotations || []).flatMap((a: any) => (a?.type === 'url_citation' ? [{ url: a.url_citation?.url || a.url, title: a.url_citation?.title || a.title || '' }] : []));
   if (j.error) return { error: { status: Number(j.error.code) || Number(j.error.status) || 0, message: j.error.message || 'Stream error' } };
   const c = j.choices?.[0], d = c?.delta, parts = Array.isArray(d?.content) ? d.content : [], words = (x: any): string => (typeof x === 'string' ? x : Array.isArray(x) ? x.map((y) => words(y?.text)).join('') : '');
   return {
     text: typeof d?.content === 'string' ? d.content : parts.filter((p: any) => p?.type === 'text').map((p: any) => words(p.text)).join(''),
     reasoning: words(d?.reasoning ?? d?.reasoning_content) || parts.filter((p: any) => p?.type === 'thinking').map((p: any) => words(p.thinking)).join(''),
-    model: j.model, finish: c?.finish_reason || undefined, usage: readUsage(j.usage ?? j.x_groq?.usage)
+    model: j.model, finish: c?.finish_reason || undefined, usage: readUsage(j.usage ?? j.x_groq?.usage), ...(cited.length ? { sources: cited } : {})
   };
 }
 
@@ -78,6 +79,8 @@ async function readSse(res: Response, id: ProviderId, h: StreamHandlers, signal:
     if (p.error) throw failure(id, p.error.status, p.error.message);
     if (p.reasoning) h.onReasoning?.(p.reasoning);
     if (p.text) split.push(p.text);
+    if (p.search) h.onSearch?.(p.search);
+    for (const x of p.sources || []) if (x.url) h.onSource?.(x);
     if (p.model || p.usage || p.finish) h.onMeta?.({ model: p.model, usage: p.usage, finish: p.finish });
     if (p.finish === 'refusal') throw new AIError('Claude declined this request. Change what you ask for, or pick another model.', -1, { code: 'refused' });
   });
@@ -101,15 +104,19 @@ function unreachable(id: ProviderId, base: string): string {
   return 'Could not reach ' + (providerById(id)?.name || 'the provider') + '. Check your connection.';
 }
 
+/** Providers that can search the whole web themselves, and what it costs. Everywhere else lib/research looks things up with
+    free sources. Checked in the providers' documentation on 2026-12-30. */
+export const SEARCHES: Partial<Record<ProviderId, string>> = { claude: 'on your Claude account', anthropic: 'about 1 cent a search on your Claude key', openai: 'about 1 cent a search on your OpenAI key', openrouter: 'about 1 cent a search from your OpenRouter credits' };
+const OPENAI_SEARCH = 'gpt-5-search-api';
 /** Longest silence before the first sign of life and between two of them, in ms. Keep-alive lines count as life. */
 export const PATIENCE = { first: 75000, next: 45000 };
 /** OpenAI sends nothing at all while a model thinks, and a model on one's own computer may first have to load. */
 const SLOW = { first: 300000, next: 120000 };
-export interface ChatOptions { maxTokens?: number; /** This answer goes on inside a file block. */ inFile?: boolean; patience?: { first: number; next: number } }
+export interface ChatOptions { maxTokens?: number; /** Let the provider search the web itself (see SEARCHES). */ web?: boolean; /** This answer goes on inside a file block. */ inFile?: boolean; patience?: { first: number; next: number } }
 
 /** Streams one chat completion from a provider. */
 export async function chat(id: ProviderId, model: string, messages: Msg[], h: StreamHandlers, signal: AbortSignal, opts: ChatOptions = {}): Promise<string> {
-  if (id === 'claude') return claudeChat(model, messages, h, signal);
+  if (id === 'claude') return claudeChat(model, messages, h, signal, opts.web);
   // A connection that went silent is dropped, so the caller can try again.
   const quiet = new AbortController(), wait = opts.patience || (id === 'openai' || id === 'local' || id === 'custom' ? SLOW : PATIENCE), off = () => quiet.abort();
   let timer = setTimeout(off, wait.first), silent = true;
@@ -136,8 +143,8 @@ async function request(id: ProviderId, model: string, messages: Msg[], h: Stream
   // No max_tokens by default: providers use the model's own output limit; a cut-off reply is reported via finish 'length'.
   // Models that think count it towards the limit, so a short limit would leave no room for the answer.
   const most = opts.maxTokens && (id === 'openai' || p.wire) ? Math.max(8000, opts.maxTokens) : opts.maxTokens;
-  const body = JSON.stringify(p.wire === 'anthropic' ? claudeBody(model, messages, { maxTokens: most, info: cache.get(id)?.find((m) => m.id === model) })
-    : { model, messages: messages.map(({ role, content }) => ({ role, content })), stream: true, ...(p.counts ? { stream_options: { include_usage: true } } : {}), ...(most ? { [id === 'openai' ? 'max_completion_tokens' : 'max_tokens']: most } : {}) });
+  const body = JSON.stringify(p.wire === 'anthropic' ? claudeBody(model, messages, { maxTokens: most, info: cache.get(id)?.find((m) => m.id === model), web: opts.web })
+    : { model: opts.web && id === 'openai' ? OPENAI_SEARCH : model, messages: messages.map(({ role, content }) => ({ role, content })), stream: true, ...(opts.web && id === 'openai' ? { web_search_options: {} } : opts.web && id === 'openrouter' ? { tools: [{ type: 'openrouter:web_search', parameters: { max_results: 5, max_total_results: 15 } }] } : {}), ...(p.counts ? { stream_options: { include_usage: true } } : {}), ...(most ? { [id === 'openai' ? 'max_completion_tokens' : 'max_tokens']: most } : {}) });
   const relay = () => fetch('/api/ai/chat', { method: 'POST', body, signal, headers: { 'content-type': 'application/json', 'x-pf-provider': id, ...(key ? { 'x-pf-key': key } : {}) } })
     .catch((e) => { throw signal.aborted ? e : new AIError('The connection to ' + p.name + ' broke off.', 0); });   // worth another try: a phone changing networks, or this page being reloaded
   const why = async (r: Response) => { try { const raw = await r.json(), j = Array.isArray(raw) ? raw[0] : raw; return String(j.error?.message || (typeof j.error === 'string' ? j.error : '') || j.message || '') + (j.error?.code === 'insufficient_quota' ? ' (insufficient_quota)' : ''); } catch { return ''; /* not JSON */ } };
@@ -162,7 +169,7 @@ async function request(id: ProviderId, model: string, messages: Msg[], h: Stream
 
 /* ----- Claude inside a Claude artifact (the runtime's `sample` capability) ----- */
 type SampleTurn = { role: 'user' | 'assistant'; content: string };
-type SampleFn = ((input: string | SampleTurn[], opts?: Record<string, unknown>) => Promise<{ text: string; truncated?: boolean }>);
+type SampleFn = ((input: string | SampleTurn[], opts?: Record<string, unknown>) => Promise<{ text: string; truncated?: boolean; sources?: { url: string; title?: string }[] }>);
 let sampleFn: Promise<SampleFn | null> | null = null;
 export function claudeSample(): Promise<SampleFn | null> {
   const c = (globalThis as { claude?: { use(n: string): Promise<unknown> } }).claude;
@@ -209,7 +216,9 @@ const SAMPLE_ERRORS: Record<string, string> = {
   upstream_error: 'Claude had a problem answering. Try again.',
   queue_overflow: 'Too many requests at once. Wait a moment and send again.'
 };
-async function claudeChat(model: string, messages: Msg[], h: StreamHandlers, signal: AbortSignal): Promise<string> {
+/** Whether Claude may search the web in this artifact. */
+export async function sampleSearches(): Promise<boolean> { const f = await claudeSample() as (SampleFn & { limits?: () => Promise<{ webSearch?: unknown }> }) | null; return !!(await f?.limits?.().catch(() => undefined))?.webSearch; }
+async function claudeChat(model: string, messages: Msg[], h: StreamHandlers, signal: AbortSignal, web = false): Promise<string> {
   const sample = await claudeSample();
   if (!sample) throw new AIError(ARTIFACT ? 'Claude is not available in this view. Open the artifact in Claude (claude.ai or the Claude app).' : 'Claude is only available inside the Claude artifact version.', -1);
   const tier = model === 'quick' || model === 'complex' ? model : 'default';
@@ -224,10 +233,11 @@ async function claudeChat(model: string, messages: Msg[], h: StreamHandlers, sig
   sendsImages = false;
   try {
     const r = await sample(turns, {
-      signal, cache: false, modelTier: tier, ...(images.length ? { images } : {}),
+      signal, cache: false, modelTier: tier, ...(images.length ? { images } : {}), ...(web && (await sampleSearches()) ? { webSearch: true } : {}),
       onText: ({ text }: { text: string }) => { if (text.length > seen.length && text.startsWith(seen)) { h.onText(text.slice(seen.length)); seen = text; } }
     });
     if (r.text.length > seen.length) h.onText(r.text.slice(seen.length));
+    for (const x of r.sources || []) if (x?.url) h.onSource?.({ url: x.url, title: x.title || '' });
     h.onMeta?.({ model: 'Claude (' + tier + ')', finish: r.truncated ? 'length' : 'stop' });
     return r.text;
   } catch (e) {

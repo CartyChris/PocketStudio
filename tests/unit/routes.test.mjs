@@ -16,6 +16,7 @@ writeFileSync(entry, [
   "export * as chat from '../../app/api/ai/chat/route';",
   "export * as models from '../../app/api/ai/models/route';",
   "export * as github from '../../app/api/github/route';",
+  "export * as web from '../../app/api/web/route';",
   "export * as gh from '../../server/github';",
   "export * as sl from '../../lib/ai/models';",
   "export * as mock from '@vercel/sandbox';"
@@ -159,4 +160,13 @@ test('github: user token switches to the authenticated zipball API', async () =>
   const r = await R.github.GET(req('/api/github?repo=o/p', { headers: { 'x-github-token': 'ghp_' + 'x'.repeat(36) } }));
   assert.equal(r.status, 200); assert.equal(r.headers.get('x-pf-ref'), 'dev');
   assert.equal(auth, 'Bearer ghp_' + 'x'.repeat(36));
+});
+
+test('web: same origin only, fixed jobs, no private or pirate addresses, files only from the list', async () => {
+  const go = (q, h = {}) => R.web.GET(req('/api/web?' + q, { headers: h })), err = async (r) => (await r.json()).error;
+  assert.equal((await R.web.GET(new Request('https://pf.test/api/web?do=read&url=https://a.org/', { headers: { host: 'pf.test', origin: 'https://evil.org' } }))).status, 403);
+  for (const q of ['', 'do=read', 'do=steal&url=https://a.org', 'do=find&src=github&topic=mods&q=x', 'do=find&src=mdn&topic=nope&q=x', 'do=find&src=mdn&topic=making&q=']) assert.equal((await go(q)).status, 400, q);
+  let r = await go('do=read&url=' + encodeURIComponent('http://169.254.169.254/latest/meta-data/')); assert.equal(r.status, 400); assert.match(await err(r), /public internet/);
+  r = await go('do=read&url=https://vimm.net/vault'); assert.equal(r.status, 403);
+  r = await go('do=file&url=https://example.org/game.gb'); assert.equal(r.status, 403); assert.match(await err(r), /download it there/);
 });
