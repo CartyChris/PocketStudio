@@ -66,6 +66,7 @@ export interface State {
   isolated: boolean;
   liveUrl: string;                       // a sandbox dev server shown in the preview
   romlab: string;                        // ROM open in the ROM Lab sheet
+  discover: 'games' | 'ask' | 'sites';   // the open part of Discover
   level: string;                         // level file to open in Level Studio ('' keeps the one being edited)
   consoleOpen: boolean;
 }
@@ -76,7 +77,7 @@ let state: State = {
   boot: 'loading', storeMode: 'checking', storeNote: '', prefs: { ...DEFAULTS }, view: 'projects',
   projects: [], project: null, rev: 0, file: null, save: 'saved', saveErr: null, conflict: null, trash: [], backupAt: 0, backupLater: 0,
   logs: [], errorsSinceRun: 0, status: 'Idle', page: '', patch: '', rtErr: null, picked: null, picking: false,
-  toasts: [], dialog: null, sheet: null, aiConnected: false, aiReady: [], houseOn: false, ai: AI_IDLE, engine: 'typescript', isolated: false, liveUrl: '', consoleOpen: false, romlab: '', level: ''
+  toasts: [], dialog: null, sheet: null, aiConnected: false, aiReady: [], houseOn: false, ai: AI_IDLE, engine: 'typescript', isolated: false, liveUrl: '', consoleOpen: false, romlab: '', discover: 'games', level: ''
 };
 const subs = new Set<() => void>();
 

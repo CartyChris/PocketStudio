@@ -32,11 +32,11 @@ async function open(reply = () => 'Done.', viewport = { width: 1100, height: 820
   await ctx.addInitScript(() => {
     window.__sampled = []; window.__saved = [];
     const sample = Object.assign(async (input, o = {}) => {
-      window.__sampled.push({ input, tier: o.modelTier });
+      window.__sampled.push({ input, tier: o.modelTier, web: !!o.webSearch });
       const text = await window.__pfReply(input);
       for (let i = 40; i < text.length; i += 40) o.onText?.({ text: text.slice(0, i), delta: text.slice(i - 40, i) });
       o.onText?.({ text, delta: '' });
-      return { text, truncated: false };
+      return { text, truncated: false, ...(o.webSearch ? { sources: [{ url: 'https://example.org/mod', title: 'A mod' }] } : {}) };
     }, { limits: async () => ({ maxPromptBytes: 262144 }), json: async () => ({}) });
     const downloads = { save: async (r) => { window.__saved.push({ name: r.filename, size: r.data.size ?? r.data.length, head: typeof r.data === 'string' ? r.data.slice(0, 40) : r.data.text ? (await r.data.slice(0, 40).text()) : '' }); return { saved: true }; } };
     window.claude = { use: async (n) => (n === 'sample' ? sample : n === 'downloads' ? downloads : null) };
@@ -165,7 +165,7 @@ test('AI test: Claude receives real screenshots as pictures, and its button pres
       window.__shots.push((o.images || []).map((b) => ({ type: b.type, size: b.size })));
       const step = window.__shots.length;
       const text = JSON.stringify(step === 1 ? { see: 'title', action: { type: 'press', key: 'start', ms: 200 }, done: false } : { see: 'playing', action: null, done: true, verdict: 'pass' });
-      return { text, truncated: false };
+      return { text, truncated: false, ...(o.webSearch ? { sources: [{ url: 'https://example.org/mod', title: 'A mod' }] } : {}) };
     }, { limits: async () => ({ maxPromptBytes: 262144, images: { maxCount: 4, maxInputBytes: 5e6, mediaTypes: ['image/png'] } }), json: async () => ({}) });
     window.claude = { use: async (n) => (n === 'sample' ? sample : null) };
   });
@@ -289,5 +289,16 @@ test('AI agent through Claude: example, build, play, done', { skip, timeout: 200
   assert.match(await page.locator('.msg.assistant').last().innerText(), /Done and checked/); assert.equal(turn, 3);
   await page.click('.nav-btn:has-text("Preview")'); await waitLog(page, /Game started: NES/);
   assert.deepEqual(errors, []);
+  await page.context().close();
+});
+
+test('Discover: free games that come along open with a picture, the others are a link; Claude looks things up on the web', { skip, timeout: 120000 }, async () => {
+  const { page, errors } = await open(() => 'Try [this mod](https://example.org/mod) and [that](https://made-up.example/).', { width: 390, height: 844 });
+  await page.evaluate(async () => { const s = await window.claude.use('sample'); s.limits = async () => ({ webSearch: { max: 5 } }); });
+  await page.click('.make-card:has-text("Free games")'); await page.waitForSelector('.dc-shot img[src^="data:image/"]', { timeout: 20000 }); assert.equal(await page.locator('.dc-card').count() >= 20, true);
+  await page.click('.dc-chip, .chip:has-text("Works offline")'); await page.waitForFunction(() => /1,\d{3} results/.test(document.querySelector('.dc-line').innerText)); await page.fill('.dc-games .dc-find input', 'Anguna'); await page.locator('.dc-card').first().click(); assert.match(await page.locator('.dc-acts a.btn.primary').getAttribute('href'), /^https:\/\/raw\.githubusercontent\.com\//);
+  await page.click('.dc-back'); await page.fill('.dc-games .dc-find input', 'Porklike'); await page.locator('.dc-card').first().click(); await page.click('.dc-acts button.primary'); await waitLog(page, /Game started: /, 60000);
+  await page.locator('.nav-btn:visible', { hasText: 'Projects' }).first().click(); await page.click('.make-card:has-text("Ask and find")'); await page.fill('.sc-box textarea', 'a mod for celeste'); await page.keyboard.press('Enter'); await page.waitForSelector('.sc-it .rich');
+  assert.match(JSON.stringify(await page.evaluate(() => window.__sampled.at(-1))), /"web":true/); const html = await page.locator('.sc-it').innerHTML(); assert.match(html, /href="https:\/\/example\.org\/mod"/); assert.doesNotMatch(html, /made-up/); assert.deepEqual(errors, []);
   await page.context().close();
 });

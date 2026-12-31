@@ -86,6 +86,8 @@ export function DetailsSheet({ id }: { id: string }) {
 /* ----- tools ----- */
 /** Picture, name, blurb, what it opens, class. The picture's name is also the part to fetch (components/parts.tsx). */
 const TOOLS: [string, string, string, () => void, string?][] = [
+  ['discover', 'Free games', 'Find one, play it, change it', () => set({ sheet: 'discover', discover: 'games' })],
+  ['scout', 'Ask and find', 'Mods, guides, tutorials, games', () => set({ sheet: 'discover', discover: 'ask' })],
   ['console', 'New console game', '60 complete games to start from', () => set({ sheet: 'starters' }), 'st-open'],
   ['level', 'Level Studio', 'Paint a level and play it', () => set({ sheet: 'level', level: '' })],
   ['pixel', 'Pixel Studio', 'Draw and animate sprites', () => set({ sheet: 'pixel' })],
@@ -100,7 +102,7 @@ export const MakeSection = memo(function MakeSection() {
       <h2 className="h2" id="home-make">Make something</h2>
       <div className="make-row">
         {TOOLS.map(([art, name, blurb, open, cls]) => (
-          <button key={art} type="button" className={'make-card ' + (cls || '')} data-later={art} onClick={open}>
+          <button key={art} type="button" className={'make-card ' + (cls || '')} data-later={art === 'scout' ? 'discover' : art} onClick={open}>
             <ToolArt name={art} />
             <span className="make-text"><span className="make-name">{name}</span><span className="make-blurb">{blurb}</span></span>
           </button>

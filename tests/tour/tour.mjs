@@ -156,6 +156,10 @@ const SCREENS = [
   }],
   ['pixel', sheet('.make-card:has-text("Pixel Studio")', 'Pixel Studio', 'canvas')],
   ['engines', sheet('.make-card:has-text("Game engines")', 'Game engines', '.el')],
+  ['discover', sheet('.make-card:has-text("Free games")', 'Discover', '.dc-card')],
+  ['discover-game', async (page, snap) => { await sheet('.make-card:has-text("Free games")', 'Discover', '.dc-card')(page, async () => {}); await page.click('.dc-card'); await page.waitForSelector('.dc-one'); await snap(); }],
+  ['ask', sheet('.make-card:has-text("Ask and find")', 'Discover', '.sc-hello')],
+  ['websites', async (page, snap) => { await sheet('.make-card:has-text("Free games")', 'Discover', '.dc-card')(page, async () => {}); await page.click('.dc-tabs button:has-text("Websites")'); await page.waitForSelector('.dc-site'); await snap(); }],
   ['starters', sheet('.make-card.st-open', 'New console game', '.st-card')],
   ['game-to-html', sheet('.make-card.port-open', 'Game to one HTML file', '.port')]
 ];

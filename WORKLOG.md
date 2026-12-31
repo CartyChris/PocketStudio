@@ -191,3 +191,12 @@ State of the tests on GitHub at commit 7a3db2e: every job passes. Unit 472, and 
 Not verified:
 - The faster start in Firefox and Safari with a failed download or without a connection: tests/e2e/faststart.test.mjs runs in Chromium only.
 - A live key of any provider, saving to the real GitHub from the share sheet, a real phone, a real MIDI keyboard or gamepad, real consoles, sound by ear.
+
+## 2026-12-30 Discover and engine reliability (branch upgrade/discover-dec30)
+- Measured first: 1,970 real homebrew ROMs through PocketCore (scripts/sweep.mjs). 91.1% -> 97.6%, no file that worked before stopped working. Causes and fixes in lib/emu/container.ts, lib/pocketcore/runtime.ts (headers), cores/cores.json (genesis: 224-line Master System picture was cut off).
+- Library = metadata only, at pinned commits; ROMs fetched from raw.githubusercontent.com (CORS *), relay /api/web?do=file as second way. Bundled games: permissive licence AND licence text found in the game's own repository.
+- Search sources were probed from GitHub Actions (links.yml PROBE). DuckDuckGo, Mojeek, Reddit, ModDB, Romhack Plaza refuse servers; Bing's RSS terms forbid this use. So no general web search without a key: free sources by topic, or the provider's own search.
+- A regular expression in the first page reader hung on a page made for it (unit test with 300,000 "<"). Replaced by a one-pass scanner.
+- Caches no longer remember failures (lib/core/sturdy.ts): one dropped connection used to leave an emulator core missing until a reload.
+- N64 checksums (lib/wasm/n64sum.ts): equal to the header of six public ROMs with the 6102 chip; repaired only when the original's own numbers can be reproduced.
+

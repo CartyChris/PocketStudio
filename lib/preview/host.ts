@@ -1,5 +1,7 @@
 /* PreviewHost: owns one sandboxed iframe. Assembles, boots, validates every
    message, maps error locations back to source, keeps preview localStorage. */
+import { ARTIFACT } from '../core/env';
+import { esmShWorks } from './cdn';
 import { LIMITS, type FileMap } from '../core/paths';
 import type { AssembleInput, AssembleResult } from './assemble';
 import { BRIDGE_MARK, IDB_PREFIX, LOADER_MARK } from './marks';
@@ -81,7 +83,9 @@ export class PreviewHost {
     let r: AssembleResult, kit: Kit;
     try {
       kit = this.kit ||= await loadAssemble(); if (id !== this.runId) return null;
-      r = await kit.assemble({ ...input, mode: 'preview', kv: this.kv, apart: /Firefox|AppleWebKit/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent) });
+      const make = (cdn?: 'jsdelivr') => kit.assemble({ ...input, cdn, mode: 'preview', kv: this.kv, apart: /Firefox|AppleWebKit/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent) });
+      r = await make();
+      if (!ARTIFACT && Object.values(r.imports || {}).some((u) => u.startsWith('https://esm.sh/')) && !(await esmShWorks())) { r = await make('jsdelivr'); r.notes.push('esm.sh does not answer, so the npm packages come from jsDelivr for now.'); }
     }
     catch (e) { this.log('error', 'The preview could not be built: ' + ((e as Error).message || e), null); this.ev.onStatus('Build failed'); return null; }
     if (id !== this.runId) return null;                     // a newer run started

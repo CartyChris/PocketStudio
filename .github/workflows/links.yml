@@ -1,0 +1,37 @@
+# Opens every website that Discover lists (lib/library/sites.ts). Runs when the list changes, or by hand.
+name: links
+on:
+  push: { branches: [main, 'upgrade/**'], paths: ['lib/library/sites.ts', 'tests/links/**', '.github/workflows/links.yml'] }
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: node tests/links/links.mjs
+        env:
+          PROBE: >-
+            [["modrinth","https://api.modrinth.com/v2/search?query=shaders&limit=3",700],
+            ["gamebanana","https://gamebanana.com/apiv11/Util/Search/Results?_sModelName=Mod&_sOrder=best_match&_sSearchString=celeste&_nPage=1",900],
+            ["smwc-name","https://www.smwcentral.net/ajax.php?a=getsectionlist&s=smwhacks&u=0&f[name]=kaizo&n=1",1500],
+            ["sm64hacks","https://www.smwcentral.net/ajax.php?a=getsectionlist&s=sm64hacks&u=0&n=1",300],
+            ["retrocomputing","https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=nes+mapper&site=retrocomputing&pagesize=2&filter=withbody",900],
+            ["strategywiki","https://strategywiki.org/w/api.php?action=query&generator=search&gsrsearch=minecraft+walkthrough&gsrlimit=4&prop=extracts|info&exintro=1&explaintext=1&exchars=300&inprop=url&format=json&origin=*",1200],
+            ["strategywiki-parse","https://strategywiki.org/w/api.php?action=parse&page=Minecraft&prop=text&format=json&origin=*",300],
+            ["itch-two-tags","https://itch.io/games/free/tag-gameboy/tag-rpg.xml",700],
+            ["itch-html5","https://itch.io/games/free/platform-web/tag-puzzle.xml",300],
+            ["gh-readme","https://api.github.com/repos/AntonioND/ucity/readme",300],
+            ["gh-release","https://github.com/AntonioND/ucity/releases",100],
+            ["thunderstore","https://thunderstore.io/api/experimental/frontend/frontpage/",200],
+            ["tcrf-api","https://tcrf.net/api.php?action=query&list=search&srsearch=zelda&format=json&origin=*",300],
+            ["pcgw","https://www.pcgamingwiki.com/w/api.php?action=query&list=search&srsearch=skyrim+mods&format=json&origin=*&srlimit=3",600],
+            ["openlibrary-fandom","https://minecraft.fandom.com/api.php?action=query&list=search&srsearch=redstone&format=json&origin=*&srlimit=2",300],
+            ["minecraft-wiki","https://minecraft.wiki/api.php?action=query&list=search&srsearch=redstone&format=json&origin=*&srlimit=2",300],
+            ["mdn-search","https://developer.mozilla.org/api/v1/search?q=canvas+game&locale=en-US",500],
+            ["opengameart","https://opengameart.org/art-search-advanced?keys=knight&field_art_type_tid%5B%5D=9",100],
+            ["hn","https://hn.algolia.com/api/v1/search?query=game+boy+tutorial&tags=story&hitsPerPage=3",700]]

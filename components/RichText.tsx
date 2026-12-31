@@ -5,14 +5,17 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './icons';
 
 
-function inline(s: string, key: string): ReactNode[] {
+/** Draws a [label](address). Only given where the addresses were checked first (lib/research/scout.ts): in other replies links stay text. */
+export type DrawLink = (label: string, url: string, key: string) => ReactNode;
+function inline(s: string, key: string, link?: DrawLink): ReactNode[] {
   const out: ReactNode[] = [];
-  const re = /(`[^`\n]+`|\*\*[^*\n]+\*\*)/g;
+  const re = link ? /(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\))/g : /(`[^`\n]+`|\*\*[^*\n]+\*\*)/g;
   let last = 0, m: RegExpExecArray | null, i = 0;
   while ((m = re.exec(s))) {
     if (m.index > last) out.push(s.slice(last, m.index));
     const t = m[0];
-    out.push(t[0] === '`' ? <code key={key + i++}>{t.slice(1, -1)}</code> : <strong key={key + i++}>{t.slice(2, -2)}</strong>);
+    const a = t[0] === '[' ? /^\[([^\]]+)\]\(([^)]+)\)$/.exec(t) : null;
+    out.push(a ? link!(a[1].replace(/\*\*/g, ''), a[2], key + i++) : t[0] === '`' ? <code key={key + i++}>{t.slice(1, -1)}</code> : <strong key={key + i++}>{inline(t.slice(2, -2), key + 'b' + i, link)}</strong>);
     last = m.index + t.length;
   }
   if (last < s.length) out.push(s.slice(last));
@@ -35,7 +38,7 @@ function Code({ text }: { text: string }) {
   );
 }
 
-export function RichText({ text }: { text: string }) {
+export function RichText({ text, link }: { text: string; link?: DrawLink }) {
   const blocks: ReactNode[] = [];
   const parts = text.split(/```[\w.+-]*\n?/);
   parts.forEach((part, i) => {
@@ -44,9 +47,9 @@ export function RichText({ text }: { text: string }) {
       const p = para.trim(); if (!p) return;
       const lines = p.split('\n');
       if (lines.every((l) => /^\s*([-*•]|\d+[.)])\s+/.test(l))) {
-        blocks.push(<ul key={i + '-' + j}>{lines.map((l, k) => <li key={k}>{inline(l.replace(/^\s*([-*•]|\d+[.)])\s+/, ''), i + '-' + j + '-' + k)}</li>)}</ul>);
-      } else if (/^#{1,4}\s/.test(p)) blocks.push(<p key={i + '-' + j}><strong>{p.replace(/^#+\s*/, '')}</strong></p>);
-      else blocks.push(<p key={i + '-' + j}>{lines.flatMap((l, k) => (k ? [<br key={'br' + k} />, ...inline(l, i + '-' + j + '-' + k)] : inline(l, i + '-' + j + '-' + k)))}</p>);
+        blocks.push(<ul key={i + '-' + j}>{lines.map((l, k) => <li key={k}>{inline(l.replace(/^\s*([-*•]|\d+[.)])\s+/, ''), i + '-' + j + '-' + k, link)}</li>)}</ul>);
+      } else if (/^#{1,4}\s/.test(p)) blocks.push(<p key={i + '-' + j}><strong>{inline(p.replace(/^#+\s*/, '').replace(/\*\*/g, ''), i + '-' + j, link)}</strong></p>);
+      else blocks.push(<p key={i + '-' + j}>{lines.flatMap((l, k) => (k ? [<br key={'br' + k} />, ...inline(l, i + '-' + j + '-' + k, link)] : inline(l, i + '-' + j + '-' + k, link)))}</p>);
     });
   });
   return <div className="rich">{blocks}</div>;

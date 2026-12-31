@@ -67,6 +67,18 @@ It opens without a connection after one visit. The first screen loads first; the
 - **Command palette**: press **Ctrl/⌘+K**, or tap the search button on a phone. Fuzzy search covers every action, view, file, project, template and theme. Anything that isn't a command becomes an AI prompt. **Ctrl/⌘+I** jumps to the AI composer, and **?** lists every shortcut.
 - **Themes and app**: 15 themes, a custom accent, and text size and spacing settings. Every theme is automatically adjusted to meet WCAG AA contrast (4.5:1) for text, muted text, accent text, status colours and syntax colours, on every surface and on translucent tints. A browser audit (`tests/audit/contrast.mjs`) measures every visible text node in every theme, including the Claude artifact build, and a test fails if one is below 4.5:1 (3:1 for large text). Screen-reader and keyboard use are checked with axe-core on every view at phone and desktop width. It installs as an app (PWA) and works offline after the first visit.
 
+## Discover: free games, answers and websites
+
+- **Games**: 1,660 free homebrew entries (1,327 of them games) for Game Boy, Game Boy Color, GBA, NES, SNES, Genesis and Master System, from [Homebrew Hub](https://hh.gbdev.io/) and [RetroBrews](https://github.com/retrobrews). Search, filter, tap **Play**: the game is fetched from its collection, checked, and opened as a project with its saves, its makers and its licence (`ABOUT.md`). Change it in ROM Lab or with the AI. 23 games come with the site and need no other server; their licence texts are in `library/bundled/LICENSES.txt`.
+- **Ask**: a research chat for free games, mods, help with a game and lessons. It searches PocketStudio's library and guides, itch.io, GameBanana, Modrinth, SMW Central, GitHub, StrategyWiki, Arqade, Wikipedia, Game Development and Retrocomputing Stack Exchange, MDN and Hacker News, reads pages, and answers with links. Any AI provider works; without one you get the plain results. Links the search did not return are removed from the answer, because models invent addresses. With a Claude, OpenAI or OpenRouter key you can switch on their own search of the whole web (about 1 cent a search).
+- **Websites**: 43 places for homebrew, web games, mods, lessons, art and sound. `node tests/links/links.mjs` opens each one.
+- **The AI agent** has the same tools: `web.search`, `web.read`, `library.find`, `library.add`. It opens only addresses that came from a search, from a page it read or from you.
+- **What is not here**: copies of commercial games, and sites that share them. Mods and patches need your own copy of the game.
+
+`/api/web` does what a browser cannot: read a page as text, ask the two sources that refuse web pages, and relay files from a fixed list of hosts. It answers this site only, limits requests, and refuses private addresses, also behind redirects and DNS names (`server/web.ts`).
+
+The list is built by three scripts: `scripts/sweep.mjs` starts every file in PocketCore, `scripts/make-library.mjs` lists what ran and leaves out fan games of known brands, `scripts/bundle-library.mjs` adds the games whose licence allows passing them on.
+
 ## Workspace and shortcuts
 
 - **Wide screens**: from 1000 px, Code or AI sits beside Preview with a divider you can drag, move with the arrow keys, and reset with a double-click. Buttons show code only, preview only or both. From 1400 px a files column can stay open; from 1700 px AI can sit beside Code and Preview.
@@ -175,6 +187,8 @@ Limits you should know: the Godot pack writer was written from the published for
 - **Saves**: the emulator's save-state button stores `saves/<game>.state` in the project; the next run resumes from it (Preview → Resume). In-game saves are kept as `saves/<game>.srm`.
 - **Threads**: PSP and DOS need `SharedArrayBuffer`, which the cross-origin-isolated preview provides.
 
+**How reliable it is.** On 2026-12-30 a script started 1,970 ROM files from Homebrew Hub and RetroBrews in PocketCore and played each for 18 seconds. 1,922 (97.6%) drew and kept running, up from 1,795 (91.1%) before that day's fixes; of the 1,510 marked as games, 1,501 (99.4%). Many of the rest are tools and test programs with one still picture. 1,960 of 1,964 save states brought back exactly the same half second. The fixes: ZIP and gzip files named like cartridges, wrong extensions, `.cgb`, unusual headers, and Master System games with a taller picture. A file that is no game is now explained in words.
+
 **ROM Lab** (Preview → ROM Lab, or tap a ROM in Code) shows a ROM's header and checksum, and lets you edit it:
 - **Text**: the text found in the ROM, with offsets. Edit a line in place.
 - **Colours**: 15-bit palettes (GBA, DS, SNES). Pick a swatch and change it.
@@ -195,7 +209,7 @@ Every edit goes into `mods/<game>.mod.json`, a plain text file the AI can also w
 ```
 
 - Every edit quotes what it replaces (`from`, or a unique `find`). An edit aimed at the wrong place is refused rather than corrupting the ROM.
-- Mods are applied to a copy at run time; your original ROM is never changed. The header checksum is repaired afterwards (GBA, GB, DS, Genesis, SNES).
+- Mods are applied to a copy at run time; your original ROM is never changed. The header checksum is repaired afterwards (GBA, GB, DS, N64, Genesis, SNES).
 - Turn a mod on or off with the Mod checkbox. Export it as a BPS or IPS patch to share it.
 - **Mod with AI**: ask "make the title say …" or "make the player pink". The AI gets the ROM's facts (system, header, text and palettes with exact offsets) and writes the mod file. Before you apply it, the review card shows a dry run against the real ROM, listing which edits apply and which were refused and why.
 
@@ -311,6 +325,7 @@ In a cloud terminal the tool downloads compilers from the studio's own address o
 - **npm imports**: go through jsDelivr's ES-module builds.
 - **Downloads**: ZIP and HTML exports, and files a previewed page wants to save, use the artifact's downloads permission.
 - **Dialogs**: `alert()` in your own page shows a message inside the preview; `confirm()` and `prompt()` cannot wait there, answer at once and say so in the console.
+- **Discover**: 23 games open with one tap; the others are a link to their file, because the page may not download from other sites. **Ask** uses Claude's own web search.
 - **Missing**: the cloud terminal and GitHub import, which need the server. Import a ZIP instead.
 - **Self-check**: Settings → *This copy* checks what the host allows, live.
 
@@ -371,7 +386,7 @@ node tests/audit/size.mjs   # how much JavaScript the first screen loads, after 
 npm run test:rom         # one game per console is compiled, booted and played (13), and the starter templates in real cores
 npm run test:prepare     # Rust fixtures + ABI stub + browser harness (needs cargo, clang)
 npm run test:browser     # preview engine (67), terminal transport (21), Playwright; the React Native web template (10) only where react-native-web is installed, so not on GitHub
-npm run build && npm run test:e2e        # end-to-end flows against `next start`, in Chromium: app, first screen, workspace, AI, templates, preview tools, player, Level Studio, Tune Lab, sharing, safekeeping, consoles
+npm run build && npm run test:e2e        # end-to-end flows against `next start`, in Chromium: app, first screen, workspace, AI, templates, Discover, preview tools, player, Level Studio, Tune Lab, sharing, safekeeping, consoles
 BROWSER=firefox node --test tests/e2e/browsers.test.mjs   # one tour of the studio in Firefox (or webkit, or chromium)
 npm run build && node --test tests/e2e/faststart.test.mjs # parts that are fetched later: a failed download, and opening everything without the server
 npm run test:webkit      # HTML ports of 11 consoles, and the studio with SNES, Genesis, PlayStation, DS and N64 games, in WebKit, Safari's engine (apt install webkit2gtk-driver xvfb)
@@ -398,14 +413,14 @@ In the run of 2026-12-29 (commit 7a3db2e) every suite passed, with 26 of 26 chec
 
 ## Limits and honest notes
 
-- **Never tried**: a real iPhone, iPad or Android phone; a chat or an agent run with a live key of any provider, Claude and OpenAI included; saving to the real GitHub from the share sheet (tested against a stand-in); a real MIDI keyboard or gamepad; sound by ear.
+- **Never tried**: the research chat with a live model, and the providers' own web search (built from their documentation, tested with stand-ins); a real iPhone, iPad or Android phone; a chat or an agent run with a live key of any provider, Claude and OpenAI included; saving to the real GitHub from the share sheet (tested against a stand-in); a real MIDI keyboard or gamepad; sound by ear.
 - **Unreal Engine** has had no web export since 4.24, so Unreal games cannot run in a browser. Godot and Unity web builds do.
 - **ROMs**: PocketStudio ships no commercial ROMs or BIOS files. The NES and GBA templates are homebrew written for PocketStudio (`homebrew/`). EmulatorJS (GPL-3.0) and ten of its cores are installed from npm at build time and served by your site; they are not in the source tree. Other systems load their core from the EmulatorJS CDN.
 - **3DS, GameCube, Wii, PS2**: these systems are recognised, and PocketStudio explains why they can't run. No browser emulator for them is ready to embed: Panda3DS and Dolphin have no usable web builds, and Play! (PS2) has an experimental web version, which PocketStudio links to.
 - **Tested emulators**: every PocketCore system runs a real homebrew game in the tests, in Chromium and WebKit. Of EmulatorJS, mGBA, FCEUmm, melonDS and mupen64plus were run with homebrew; the rest come from the same release but were not. No commercial games were tested. PSP, N64, DS and PlayStation are the heaviest; expect them to be slow on older phones.
 - **AI agent**: tested with scripted replies, not yet with a live model. Sound was never checked by ear, and no test ran on a real phone or console (iPhone checks use WebKit, Safari's engine, on a computer).
-- **Mod limits**: text search finds plain ASCII text. Many commercial games use their own text encodings or compress text and graphics, so their dialogue may not show up in ROM Lab. Use bytes edits from the Hex tab for those. N64 header checksums are not repaired yet; if a modded N64 ROM won't boot, that is the likely cause. AI-written cheat codes are marked unverified until you test them.
-- **npm imports** need esm.sh to be reachable. Packages that depend on Node built-ins (`fs`, `net`…) need the cloud terminal.
+- **Mod limits**: text search finds plain ASCII text. Many commercial games use their own text encodings or compress text and graphics, so their dialogue may not show up in ROM Lab. Use bytes edits from the Hex tab for those. N64 header checksums are repaired when the original ROM's own numbers can be reproduced; the sums were checked on six homebrew ROMs with the common 6102 boot chip, the other chips were not tried. AI-written cheat codes are marked unverified until you test them.
+- **npm imports** come from esm.sh, or from jsDelivr while esm.sh does not answer. Packages that depend on Node built-ins (`fs`, `net`…) need the cloud terminal.
 - **Server projects** (Next.js, Express, Django…) run in the cloud terminal with "Run dev server", not in the in-browser preview.
 - **Live services**: GitHub import, the AI model list, esm.sh packages and offline start are tested on the live site after every push to `main` (`.github/workflows/live.yml`; screenshots land on the `live-check` branch). Chats with a real AI model and the Vercel Sandbox terminal are covered by mocked tests only.
 

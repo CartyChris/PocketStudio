@@ -15,7 +15,7 @@ export interface EmuSystem {
 export const SYSTEMS: EmuSystem[] = [
   { id: 'nes', name: 'NES / Famicom', maker: 'Nintendo', exts: ['nes', 'fds', 'unf', 'unif'], cores: ['fceumm', 'nestopia'] },
   { id: 'snes', name: 'Super Nintendo', maker: 'Nintendo', exts: ['sfc', 'smc', 'fig', 'swc', 'bs'], cores: ['snes9x'] },
-  { id: 'gb', name: 'Game Boy / Color', maker: 'Nintendo', exts: ['gb', 'gbc', 'sgb', 'dmg'], cores: ['gambatte'] },
+  { id: 'gb', name: 'Game Boy / Color', maker: 'Nintendo', exts: ['gb', 'gbc', 'cgb', 'sgb', 'dmg'], cores: ['gambatte'] },
   { id: 'gba', name: 'Game Boy Advance', maker: 'Nintendo', exts: ['gba', 'agb'], cores: ['mgba'] },
   { id: 'nds', name: 'Nintendo DS', maker: 'Nintendo', exts: ['nds', 'dsi', 'ids'], cores: ['melonds', 'desmume', 'desmume2015'] },
   { id: 'n64', name: 'Nintendo 64', maker: 'Nintendo', exts: ['n64', 'z64', 'v64', 'ndd'], cores: ['mupen64plus_next', 'parallel_n64'] },

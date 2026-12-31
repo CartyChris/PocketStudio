@@ -1,9 +1,10 @@
 /* Loads the console compilers in a browser: gzip-packed modules under vendor/kits, fetched when a console is first used.
    Used inside the worker (kit-worker.ts) and, where workers are not allowed, on the page itself. */
+import { sturdy } from '../core/sturdy';
 import type { EmFactory, KitHost, Pack, Tool } from './tool-runner';
 
 export async function gunzipFetch(url: string, what: string): Promise<Uint8Array> {
-  const r = await fetch(url); if (!r.ok) throw new Error('Could not download ' + what + ' (' + r.status + '). Check the connection and try again.');
+  const r = await sturdy(url); if (!r.ok) throw new Error('Could not download ' + what + ' (' + r.status + '). Check the connection and try again.');
   const d = new Uint8Array(await r.arrayBuffer());
   if (d[0] !== 0x1f || d[1] !== 0x8b) return d;                       // the server already unpacked it
   if (typeof DecompressionStream === 'undefined') { const { gunzipSync } = await import('fflate'); return gunzipSync(d); }

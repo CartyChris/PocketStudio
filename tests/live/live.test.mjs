@@ -62,6 +62,23 @@ for (const engine of engines) {
   test(name + ': GitHub import through the server', opt, async () => {
     const r = await page.evaluate(async () => { const x = await fetch('/api/github?repo=octocat/Hello-World'); return { s: x.status, n: (await x.arrayBuffer()).byteLength }; }); assert.equal(r.s, 200); assert.ok(r.n > 100);
   });
+  test(name + ': Discover downloads and plays free games from their collections', opt, async () => {
+    for (const [title, sys] of phone ? [['Tobu Tobu Girl Deluxe', 'Game Boy Color'], ['Anguna', 'Game Boy Advance']] : [['Twin Dragons', 'NES'], ["Dragon's Castle", 'Genesis'], ['N-Warp Daisakusen', 'SNES'], ['Silver Valley', 'Master System']]) {
+      await nav('Projects'); await page.locator('.make-card', { hasText: 'Free games' }).click(); await page.locator('.dc-games .dc-find input').fill(title); if (sys === 'Game Boy Color' || sys === 'NES') { await page.waitForTimeout(2500); await shot('discover-' + sys.replace(/\W+/g, '').toLowerCase()); }
+      const card = page.locator('.dc-card', { hasText: title }).first(); await card.click(); if (sys === 'Game Boy Advance' || sys === 'SNES') { await page.waitForTimeout(1500); await shot('discover-game'); }
+      await page.locator('.dc-acts .btn.primary').click(); await opened(title); await until(/Game started: /, 90000); await page.waitForTimeout(3500); assert.doesNotMatch(await logs(), /^error/m); await shot('library-' + sys.replace(/\W+/g, '').toLowerCase());
+    }
+  });
+  test(name + ': Ask finds games, mods, help and lessons on the web', opt, async () => {
+    await nav('Projects'); await page.locator('.make-card', { hasText: 'Ask and find' }).click(); const all = {};
+    for (const q of ['free puzzle game for game boy advance', 'mods for Stardew Valley', 'kaizo hacks for super mario world', 'stuck in Minecraft: how do I find diamonds?', 'tutorial for canvas game collision in javascript']) {
+      const n = await page.locator('.sc-it').count(); await page.locator('.sc-box textarea').fill(q); await page.locator('.sc-box button[type=submit]').click(); await page.waitForFunction((k) => document.querySelectorAll('.sc-it:not([aria-busy])').length > k, n, { timeout: 40000 });
+      const last = page.locator('.sc-it').last(); const more = last.locator('button', { hasText: 'Show all' }); if (await more.count()) await more.click(); all[q] = { from: [...new Set((await last.locator('.sc-from').allInnerTexts()).map((x) => x.split(',')[0]))], steps: await last.locator('.sc-steps').innerText() }; if (/Stardew|Minecraft/.test(q)) await shot('ask-' + (/Stardew/.test(q) ? 'mods' : 'guides'));
+    }
+    console.log(JSON.stringify(all, null, 1)); const seen = new Set(Object.values(all).flatMap((x) => x.from)); assert.ok(seen.has('PocketStudio library') && seen.size >= 5, 'sources that answered: ' + [...seen]); assert.ok(Object.values(all).every((x) => x.from.length), 'every question found something');
+    const web = await page.evaluate(async () => { const g = async (q) => { const r = await fetch('/api/web?' + q); return { s: r.status, j: await r.json().catch(() => null) }; }; return { read: await g('do=read&url=' + encodeURIComponent('https://gbdev.io/pandocs/')), private: (await g('do=read&url=' + encodeURIComponent('http://169.254.169.254/'))).s, mdn: await g('do=find&src=mdn&topic=making&q=canvas'), file: (await (await fetch('/api/web?do=file&url=' + encodeURIComponent('https://raw.githubusercontent.com/gbdev/database/HEAD/README.md'))).arrayBuffer()).byteLength }; });
+    console.log(JSON.stringify(web).slice(0, 700)); assert.equal(web.read.s, 200); assert.match(web.read.j.text, /Game Boy/); assert.equal(web.private, 400); assert.ok(web.mdn.j.hits.length); assert.ok(web.file > 500); await page.locator('.sc-foot button', { hasText: 'New chat' }).click(); await page.keyboard.press('Escape');
+  });
   test(name + ': screens for AI, code and settings', opt, async () => {
     await nav('Code'); await page.waitForTimeout(2500); await shot('code'); await nav('AI'); await shot('ai'); await nav('Terminal'); await shot('terminal');
   });

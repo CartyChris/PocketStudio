@@ -58,6 +58,8 @@ rmSync(join(out, 'forge'), { recursive: true, force: true });
   // TinyCC is LGPL: its licence and the exact source revision ship with the compiled compiler.
   writeFileSync(join(to, 'tinycc-license.txt'), 'tcc-arm.wasm is TinyCC (https://repo.or.cz/tinycc.git, commit 3d75aa81765c1231b00a54249e3febb3619f0fb0), built unmodified by scripts/build-toolchain.mjs.\n\n' + readFileSync(join(root, 'toolchain', 'src', 'TINYCC-COPYING.LGPL'), 'utf8'));
 }
+// The list of free games in Discover (scripts/make-library.mjs).
+rmSync(join(out, 'library'), { recursive: true, force: true }); cpSync(join(root, 'library'), join(out, 'library'), { recursive: true });
 // Console compilers, PocketCore emulators, the single-file player and the example games.
 await (await import('./build-kits.mjs')).buildKits(out);
 // Optional: self-host EmulatorJS and any installed cores (npm run emu:install -- mgba fceumm …).

@@ -3,6 +3,7 @@ Source: https://github.com/libretro/Genesis-Plus-GX at commit 51348f65738b0c75f4
 Licence: Genesis Plus GX licence (non-commercial)
 Built by scripts/build-cores.mjs with cores/shim/pocketcore.c as the front end.
 Changed: core/vdp_ctrl.c, loading a state always rebuilds the tile cache (it stayed blank on Game Gear)
+Changed: libretro/libretro.c, a Master System game that switches to 224 lines kept 192 and was cut off (the pending change was overwritten)
 
 ==== LICENSE.txt ====
 Unless otherwise explicitly stated, all code in Genesis Plus GX is released

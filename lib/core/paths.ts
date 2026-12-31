@@ -39,7 +39,8 @@ export const BIN_MIME: Record<string, string> = {
   sms: 'application/octet-stream', gg: 'application/octet-stream', pce: 'application/octet-stream', ws: 'application/octet-stream',
   wsc: 'application/octet-stream', ngp: 'application/octet-stream', ngc: 'application/octet-stream', a26: 'application/octet-stream',
   lnx: 'application/octet-stream', vb: 'application/octet-stream', cue: 'text/plain', iso: 'application/octet-stream', chd: 'application/octet-stream',
-  ips: 'application/octet-stream', ups: 'application/octet-stream', bps: 'application/octet-stream'
+  ips: 'application/octet-stream', ups: 'application/octet-stream', bps: 'application/octet-stream',
+  ...Object.fromEntries(['cgb', 'sgb', 'dmg', 'agb', 'fds', 'unf', 'unif', 'fig', 'swc', 'lyx', 'a78', 'a52', 'sgx', 'j64', 'jag', 'col', '32x', 'psexe', 'psx', 'mdx', 'dsi', 'ngpc'].map((e) => [e, 'application/octet-stream']))
 };
 
 export const TEXT_MIME: Record<string, string> = {
